@@ -6345,6 +6345,85 @@ async function formBoleto(x, depois){
       return r; }; }
 })();
 
+/* =================== Saldos dos bancos pelo extrato OFX (script 110, 30/11 — Júlio: "pode começar pela OFX") ===================
+   Em Caixa e bancos:
+   - "📥 Importar extratos (OFX)": escolhe um ou vários arquivos de uma vez (Itaú, Bradesco, XP…). Cada arquivo vai sozinho para a
+     conta certa (pelo banco e número da conta que vêm no arquivo); se não reconhecer, pergunta uma vez e guarda para as próximas.
+     Importa as linhas (casando com o Caixa, como o Extrato do banco já fazia) e o SALDO que o banco informa.
+   - Quadro "Saldos nos bancos": saldo no banco (data do último extrato) × saldo no ERP × diferença, por conta. */
+function ofxSaldo(txt){
+  const bloco = t => { const m = txt.match(new RegExp('<' + t + '>([\\s\\S]*?)(?:</' + t + '>|(?=<(?:AVAILBAL|LEDGERBAL|/STMTRS|/CCSTMTRS)>))', 'i')); return m ? m[1] : ''; };
+  const tag = (b, t) => { const m = b.match(new RegExp('<' + t + '>([^<\\r\\n]*)', 'i')); return m ? m[1].trim() : ''; };
+  const dt = d => /^\d{8}/.test(d) ? d.slice(0, 4) + '-' + d.slice(4, 6) + '-' + d.slice(6, 8) : null;
+  const L = bloco('LEDGERBAL'), A = bloco('AVAILBAL'), n = v => v === '' ? null : Number(v.replace(',', '.'));
+  return { saldo: n(tag(L, 'BALAMT')), data: dt(tag(L, 'DTASOF')) || dt(tag(txt, 'DTEND')), disponivel: n(tag(A, 'BALAMT')) };
+}
+const ofxContasBanco = () => (ST.fin?.contas || []).filter(c => c.ativo && contaEmpresa(c) && ['banco', 'aplicacao'].includes(c.tipo));
+function ofxAchaConta(banco, conta){
+  const id = (banco || '').replace(/^0+/, '') + '|' + dig(conta || ''), d = dig(conta || ''), L = ofxContasBanco();
+  return L.find(c => c.ofx_id === id) || (d.length >= 4 ? L.find(c => { const n = dig(c.numero || ''); if(n.length < 4) return false;
+    const mesmoBanco = !c.banco || !banco || String(c.banco).replace(/^0+/, '') === banco.replace(/^0+/, '') || (['341', '409'].includes(String(c.banco)) && ['341', '409'].includes(banco.replace(/^0+/, '')));
+    return mesmoBanco && (d.endsWith(n) || n.endsWith(d) || d.replace(/^0+/, '') === n.replace(/^0+/, '')); }) : null) || null;
+}
+async function importarExtratosOFX(arquivos){
+  const res = [];
+  for(const f of arquivos){
+    const buf = await f.arrayBuffer(); let txt = new TextDecoder('utf-8').decode(buf); if(/�/.test(txt)) txt = new TextDecoder('windows-1252').decode(buf);
+    const o = lerOFX(txt), s = ofxSaldo(txt);
+    if(!o.linhas.length && s.saldo === null){ res.push({ f: f.name, erro: 'não parece um extrato OFX (sem lançamentos nem saldo)' }); continue; }
+    const ident = (o.banco || '').replace(/^0+/, '') + '|' + dig(o.conta || '');
+    let C = ofxAchaConta(o.banco, o.conta);
+    if(!C){
+      const L = ofxContasBanco();
+      const pr = modal('De qual conta é este extrato?', `<div style="font-size:13px;margin-bottom:8px"><b>${esc(f.name)}</b><br>No arquivo: banco ${esc(o.banco || '?')} · conta ${esc(o.conta || '?')}${s.saldo !== null ? ' · saldo ' + R$(s.saldo) : ''}</div>
+        <select id="ofxC">${L.map(c => `<option value="${c.id}">${esc(rotConta(c))}${c.numero ? ' · ' + esc(c.numero) : ''}</option>`).join('')}</select>
+        <p class="muted" style="font-size:12px">O ERP guarda a escolha: da próxima vez este banco/conta vai sozinho para a conta escolhida.</p>`, [['Pular este arquivo', false], ['Importar nesta conta', true, 'pri']]);
+      if(!await pr){ res.push({ f: f.name, erro: 'pulado' }); continue; }
+      C = L.find(c => c.id === $('#ofxC').value);
+    }
+    let r = { data: { linhas: 0, novas: 0, casadas: 0 } };
+    if(o.linhas.length){ r = await sb.rpc('fin_extrato_importar', { p_conta: C.id, p_linhas: o.linhas }); if(r.error){ res.push({ f: f.name, C, erro: erroBanco(r.error) }); continue; } }
+    const x = await sb.rpc('fin_extrato_saldo', { p_conta: C.id, p_data: s.data, p_saldo: s.saldo, p_disponivel: s.disponivel, p_ofx_id: ident.length > 2 ? ident : null, p_arquivo: f.name });
+    if(x.error){ res.push({ f: f.name, C, erro: erroBanco(x.error) }); continue; }
+    C.ofx_id = ident; res.push({ f: f.name, C, r: r.data, s });
+  }
+  await aviso('Extratos importados', `<table class="reg"><thead><tr><th>Arquivo</th><th>Conta</th><th style="text-align:right">Saldo no banco</th><th>Lançamentos</th></tr></thead><tbody>${res.map(x => `<tr><td style="font-size:12px">${esc(x.f)}</td>
+    <td>${x.C ? esc(rotConta(x.C)) : '—'}</td><td style="text-align:right">${x.s && x.s.saldo !== null ? R$(x.s.saldo) + `<div class="muted" style="font-size:11px">em ${dataBR(x.s.data)}</div>` : '—'}</td>
+    <td style="font-size:12px">${x.erro ? `<span style="color:var(--verm)">${esc(x.erro)}</span>` : `${x.r.linhas} no arquivo · ${x.r.novas} nova(s) · ${x.r.casadas} conferida(s)`}</td></tr>`).join('')}</tbody></table>`);
+  if(ST.aba === 'fn_caixa') telaCaixa();
+}
+async function quadroSaldosBancos(){
+  const L = ofxContasBanco(); if(!L.length) return '';
+  const ids = L.map(c => c.id), iniMin = L.map(c => c.saldo_em).filter(Boolean).sort()[0] || '2000-01-01';
+  const [s, m] = await Promise.all([ sb.from('fin_extrato_saldos').select('conta_id,data,saldo,disponivel').in('conta_id', ids).order('data', { ascending: false }),
+    sb.from('fin_movimentos').select('conta_id,natureza,valor,data').in('conta_id', ids).gte('data', iniMin) ]);
+  if(s.error) return '';
+  const ult = {}; (s.data || []).forEach(x => { if(!ult[x.conta_id]) ult[x.conta_id] = x; });
+  const erpAte = (c, ate) => Number(c.saldo_inicial || 0) + (m.data || []).filter(x => x.conta_id === c.id && (!c.saldo_em || x.data >= c.saldo_em) && (!ate || x.data <= ate))
+    .reduce((t, x) => t + (x.natureza === 'entrada' ? 1 : -1) * Number(x.valor), 0);
+  const linhas = L.map(c => { const u = ult[c.id], erp = erpAte(c, u ? u.data : null), dif = u ? Number(u.saldo) - erp : null;
+    return `<tr><td><b>${esc(rotConta(c))}</b>${c.numero ? `<div class="muted" style="font-size:11px">${esc(c.numero)}</div>` : ''}</td>
+      <td style="text-align:right">${u ? R$(u.saldo) : '<span class="muted">sem extrato</span>'}${u ? `<div class="muted" style="font-size:11px">em ${dataBR(u.data)}${u.disponivel !== null && Number(u.disponivel) !== Number(u.saldo) ? ' · disponível ' + R$(u.disponivel) : ''}</div>` : ''}</td>
+      <td style="text-align:right">${R$(erp)}${u ? `<div class="muted" style="font-size:11px">até ${dataBR(u.data)}</div>` : ''}</td>
+      <td style="text-align:right;${dif !== null && Math.abs(dif) >= 0.01 ? 'color:var(--verm);font-weight:600' : ''}">${dif === null ? '' : Math.abs(dif) < 0.01 ? '<span class="tag ok">✓ bate</span>' : R$(dif)}</td></tr>`; }).join('');
+  const tot = L.reduce((t, c) => t + (ult[c.id] ? Number(ult[c.id].saldo) : 0), 0);
+  return `<div class="card" id="cxSaldosBancos"><div class="barra" style="margin-bottom:6px"><h2 style="flex:1;margin:0">Saldos nos bancos <span class="muted" style="font-weight:400;font-size:13px">· pelo último extrato (OFX) importado</span></h2>
+      <label class="btn pri" style="cursor:pointer">📥 Importar extratos (OFX)<input type="file" id="cxOfxVarios" accept=".ofx,.OFX,.txt" multiple style="display:none"></label></div>
+    <div style="overflow:auto"><table class="reg"><thead><tr><th>Conta</th><th style="text-align:right">No banco</th><th style="text-align:right">No ERP (Caixa)</th><th style="text-align:right">Diferença</th></tr></thead><tbody>${linhas}
+      <tr><td><b>Total nos bancos</b></td><td style="text-align:right"><b>${R$(tot)}</b></td><td></td><td></td></tr></tbody></table></div>
+    <p class="muted" style="font-size:12px;margin:6px 0 0">No site de cada banco, baixe o extrato em <b>OFX</b> (às vezes "Money" ou "Quicken") e escolha os arquivos aqui, todos de uma vez. Diferença = o que está no banco e ainda não foi lançado no Caixa (ou vice-versa): abra 📥 Extrato do banco da conta para conferir linha a linha.</p></div>`;
+}
+(() => { const orig = window.telaCaixa; if(typeof orig !== 'function') return;
+  window.telaCaixa = async function(){
+    await orig.apply(this, arguments);
+    if(ST.aba !== 'fn_caixa' || !$('#cxConta') || $('#cxSaldosBancos')) return;
+    const h = await quadroSaldosBancos(); if(!h || ST.aba !== 'fn_caixa' || $('#cxSaldosBancos')) return;
+    const k = document.querySelector('#conteudo > .kpis'); (k || $('#conteudo').firstElementChild).insertAdjacentHTML('beforebegin', h);
+    $('#cxOfxVarios').onchange = e => { const fs = [...e.target.files]; e.target.value = ''; if(fs.length) importarExtratosOFX(fs); };
+  };
+  Object.assign(TELAS, { fn_caixa: window.telaCaixa });
+})();
+
 /* ================== Contas a receber único (script 68) ==================
    Uma tela só para projetos, obras/pedidos, OS, manutenções e preventivas (docs/analise_financeiro_apps.md).
    Abas: Precisa de você · Por cliente · Lista (a tabela de sempre, com lote, boleto e renegociação) ·
