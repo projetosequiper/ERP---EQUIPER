@@ -5726,13 +5726,13 @@ async function telaPosicao(){
 /* =================== Recibos =================== */
 async function telaRecibos(){
   carregandoTela();
-  const r = await sb.from('fin_recibos').select('id,numero,modelo,recebido_de,data,total,pessoa_id').order('numero', { ascending:false });
+  const r = await sb.from('fin_recibos').select('id,numero,modelo,empresa,recebido_de,data,total,pessoa_id').order('numero', { ascending:false });
   if(r.error) return $('#conteudo').innerHTML = semScript22();
   const l = (r.data || []).filter(x => !ST.busca || norm(x.recebido_de + ' ' + x.numero).temTudo(ST.busca));
   $('#conteudo').innerHTML = `<div class="card"><h2>Recibos</h2>
     <div class="barra"><input type="search" id="busca" placeholder="Cliente ou número…" value="${esc(ST.busca)}"><label style="display:none"><input type="checkbox" id="vInat"></label><button class="btn" id="recModelos">Modelos</button><button class="btn pri" id="btnNovo">+ Novo recibo</button></div>
-    <table class="reg"><thead><tr><th>Nº</th><th>Data</th><th>Recebido de</th><th>Modelo</th><th style="text-align:right">Total</th></tr></thead><tbody>
-    ${l.map(x => `<tr data-rb="${x.id}" style="cursor:pointer"><td>${x.numero}</td><td>${dataBR(x.data)}</td><td><b>${esc(x.recebido_de)}</b></td><td>${{ projetos:'Projetos', equipamentos:'Equipamentos', eqp:'EQP' }[x.modelo]}</td><td style="text-align:right">${R$(x.total)}</td></tr>`).join('') || '<tr><td colspan="5" class="vazio">Nenhum recibo ainda. Os recibos também saem pela Posição do cliente.</td></tr>'}</tbody></table></div>`;
+    <table class="reg"><thead><tr><th>Nº</th><th>Data</th><th>Recebido de</th><th>Empresa · tipo</th><th style="text-align:right">Total</th></tr></thead><tbody>
+    ${l.map(x => `<tr data-rb="${x.id}" style="cursor:pointer"><td>${x.numero}</td><td>${dataBR(x.data)}</td><td><b>${esc(x.recebido_de)}</b></td><td>${recEmpDe(x)} · ${x.modelo === 'projetos' ? 'Projetos' : 'Equipamentos'}</td><td style="text-align:right">${R$(x.total)}</td></tr>`).join('') || '<tr><td colspan="5" class="vazio">Nenhum recibo ainda. Os recibos também saem pela Posição do cliente.</td></tr>'}</tbody></table></div>`;
   ligaBarra(() => formRecibo(null));
   $('#recModelos').onclick = formModelosRecibo;
   document.querySelectorAll('[data-rb]').forEach(tr => tr.onclick = () => formRecibo(null, tr.dataset.rb));
@@ -5751,10 +5751,11 @@ async function formRecibo(pessoaId, reciboId){
   const end = pessoaId ? ((await priv().from('pessoas_dados').select('*').eq('pessoa_id', pessoaId).maybeSingle()).data || {}) : {};
   const enderecoCobranca = e => [[e.logradouro, e.numero].filter(Boolean).join(', '), e.complemento, e.bairro, [e.municipio, e.uf].filter(Boolean).join('/'), e.cep ? 'CEP ' + String(e.cep).replace(/^(\d{5})(\d{3})$/, '$1-$2') : ''].filter(Boolean).join(' · ');
   const local = R ? '' : (creditos[0]?.obra || [end.logradouro, end.numero, end.complemento, end.bairro].filter(Boolean).join(' ').toUpperCase());
-  const modeloPadrao = R?.modelo || (creditos[0]?.origem === 'projeto' ? 'projetos' : 'equipamentos');
+  const empPadrao = R ? recEmpDe(R) : 'Equiper', tipoPadrao = R ? (R.modelo === 'projetos' ? 'projetos' : 'equipamentos') : (creditos[0]?.origem === 'projeto' ? 'projetos' : 'equipamentos');
   abrirPainel(`<div class="cab"><h2>${R ? 'Recibo nº ' + R.numero : 'Novo recibo'}</h2><button class="btn peq" style="margin-left:auto" data-fechar>Fechar</button></div>
     <div class="card"><div class="grade">
-      <label class="campo">Modelo<select id="rbMod">${mods.map(m => `<option value="${m.modelo}" ${m.modelo === modeloPadrao ? 'selected' : ''}>${{ projetos:'Projetos', equipamentos:'Equipamentos', eqp:'EQP' }[m.modelo]}</option>`).join('')}</select></label>
+      <label class="campo">Empresa que emite<select id="rbEmp">${['Equiper', 'EQP'].map(e => `<option ${e === empPadrao ? 'selected' : ''}>${e}</option>`).join('')}</select></label>
+      <label class="campo">Recibo de<select id="rbTipo"><option value="equipamentos" ${tipoPadrao === 'equipamentos' ? 'selected' : ''}>Equipamentos</option><option value="projetos" ${tipoPadrao === 'projetos' ? 'selected' : ''}>Projetos</option></select></label>
       <label class="campo">Data do recibo<input id="rbData" type="date" value="${R?.data || hojeISO()}"></label>
       <label class="campo largo">Recebido de<input id="rbDe" value="${esc(R?.recebido_de || pe?.nome || '')}"></label>
       <label class="campo">CPF / CNPJ<input id="rbDocCli" inputmode="numeric" value="${esc(R ? (R.documento ? fmtDoc(R.documento) : '') : (end.documento ? fmtDoc(end.documento) : ''))}"></label>
@@ -5769,25 +5770,29 @@ async function formRecibo(pessoaId, reciboId){
           <td><input data-rf="data" type="date" value="${it.data || ''}"></td><td><input data-rf="vencimento" type="date" value="${it.vencimento || ''}"></td><td><input data-rf="historico" value="${esc(it.historico)}"></td><td><input data-rf="valor" inputmode="decimal" value="${numFmt(it.valor)}" style="width:100px;text-align:right"></td></tr>`).join('')
         || `<tr><td colspan="7" class="vazio">Nenhum recebimento lançado para este cliente. Dê baixa primeiro (Cobrança ou A receber).</td></tr>`}</tbody></table>
       <button class="btn peq" id="rbLinha" style="margin-top:8px">+ linha</button></div>
-    <div class="card"><div class="grade"><label class="campo">Assinatura (nome)<input id="rbAss" value="${esc(R?.assinatura || '')}"></label><label class="campo">Empresa embaixo da assinatura<input id="rbRazao" value="${esc(R?.razao || '')}"></label><label class="campo largo">Dados para depósito<select id="rbConta"><option value="">— manter o texto abaixo —</option>${(ST.fin?.contas || []).filter(c => c.ativo && contaEmpresa(c) && c.tipo === 'banco' && c.numero).map(c => `<option value="${c.id}">${rotConta(c)} · ag. ${esc(c.agencia || '')} · c/c ${esc(c.numero)}</option>`).join('')}</select></label>
-      <label class="campo largo">Rodapé (dados para depósito)<textarea id="rbRod" rows="3">${esc(R?.rodape || '')}</textarea></label></div></div>
+    <div class="card"><div class="grade"><label class="campo">Assinatura (nome)<input id="rbAss" value="${esc(R?.assinatura || '')}"></label><label class="campo">Empresa embaixo da assinatura<input id="rbRazao" value="${esc(R?.razao || '')}"></label><label class="campo largo">Trocar a conta para depósito (opcional)<select id="rbConta"></select></label>
+      <label class="campo largo">Dados para depósito (vai no fim do recibo)<textarea id="rbRod" rows="6">${esc(R?.rodape || '')}</textarea></label></div></div>
     <div class="rodape"><button class="btn" id="rbVer">Ver como fica</button><button class="btn pri" id="rbSalvar">${R ? 'Salvar alterações e imprimir' : 'Salvar e imprimir'}</button></div>`);
   $('#folha').style.width = 'min(980px,100%)';
-  const mod = () => mods.find(m => m.modelo === $('#rbMod').value) || {};
+  const mod = () => recEmpDados(mods, $('#rbEmp').value), txtTipo = () => (mods.find(m => m.modelo === $('#rbTipo').value) || {}).texto || '';
   const itens = () => [...document.querySelectorAll('#rbItens [data-ri]')].filter(tr => tr.querySelector('[data-rs]')?.checked).map(tr => { const g = k => tr.querySelector(`[data-rf="${k}"]`).value; return { proposta: g('proposta'), lancamento: g('lancamento'), data: g('data'), vencimento: g('vencimento'), historico: g('historico'), valor: num(g('valor')) }; });
   const total = () => itens().reduce((s, x) => s + Number(x.valor || 0), 0);
-  const aplica = (forca) => { if(R && !forca) return; const m = mod(), dc = $('#rbDocCli').value.trim();
-    if(!$('#rbTxt').value || forca === 'modelo') $('#rbTxt').value = recTexto(m.texto, { cliente: $('#rbDe').value.trim(), documento: dc, valor: R$(total()), local: $('#rbLocal').value.trim() || 'obra' });
-    if(!$('#rbAss').value || forca === 'modelo') $('#rbAss').value = m.assinatura || ''; if(!$('#rbRazao').value || forca === 'modelo') $('#rbRazao').value = m.razao || '';
-    if(!$('#rbRod').value || forca === 'modelo') $('#rbRod').value = m.rodape || ''; };
-  aplica();
-  $('#rbMod').onchange = () => aplica('modelo');
-  const BANCOS = { '341':'Itaú', '409':'Itaú', '237':'Bradesco', '104':'Caixa Econômica Federal', '001':'Banco do Brasil', '033':'Santander', '102':'XP' };
-  $('#rbConta').onchange = () => { const c = (ST.fin?.contas || []).find(x => x.id === $('#rbConta').value); if(!c) return; const m = mod().empresa === c.empresa ? mod() : (mods.find(x => x.empresa === c.empresa) || {});
-    $('#rbRod').value = `Quitação através de depósito na seguinte conta:\n${BANCOS[String(c.banco || '').trim()] || c.nome}${c.banco ? ' - ' + String(c.banco).trim() : ''} · Agência ${c.agencia || '—'} · Conta ${c.numero}\n${m.razao || ''}${m.cnpj ? ' · CNPJ ' + m.cnpj : ''}`; };
-  if(!R){ ['#rbDe','#rbLocal','#rbDocCli'].forEach(q => $(q).onchange = () => aplica('modelo')); document.querySelectorAll('#rbItens [data-rs], #rbItens [data-rf="valor"]').forEach(e => e.onchange = () => aplica('modelo')); }
+  const BANCOS = { '341':'Itaú', '409':'Itaú', '237':'Banco Bradesco', '104':'Caixa Econômica Federal', '001':'Banco do Brasil', '033':'Santander', '102':'XP Investimentos' };
+  const contasDaEmp = () => { const e = $('#rbEmp').value; $('#rbConta').innerHTML = `<option value="">— conta padrão da ${e} —</option>` + (ST.fin?.contas || []).filter(c => c.ativo && contaEmpresa(c) && !c.socio && c.empresa === e && ['banco', 'aplicacao'].includes(c.tipo) && c.numero)
+    .map(c => `<option value="${c.id}">${esc(c.nome)} · ag. ${esc(c.agencia || '')} · c/c ${esc(c.numero)}</option>`).join(''); };
+  /* o que muda sozinho: 'texto' = o parágrafo (cliente, documento, valor, local, tipo); 'empresa' = também assinatura, razão social e conta */
+  const aplica = (forca) => { if(R && !forca) return; const m = mod();
+    if(!$('#rbTxt').value || forca) $('#rbTxt').value = recTexto(txtTipo(), { cliente: $('#rbDe').value.trim(), documento: $('#rbDocCli').value.trim(), valor: R$(total()), local: $('#rbLocal').value.trim() || 'obra' });
+    if(!$('#rbAss').value || forca === 'empresa') $('#rbAss').value = m.assinatura || ''; if(!$('#rbRazao').value || forca === 'empresa') $('#rbRazao').value = m.razao || '';
+    if(!$('#rbRod').value || forca === 'empresa') $('#rbRod').value = m.rodape || ''; };
+  contasDaEmp(); aplica();
+  $('#rbEmp').onchange = () => { contasDaEmp(); aplica('empresa'); }; $('#rbTipo').onchange = () => aplica('texto');
+  $('#rbConta').onchange = () => { const c = (ST.fin?.contas || []).find(x => x.id === $('#rbConta').value), m = mod(); if(!c) return $('#rbRod').value = m.rodape || '';
+    const b = String(c.banco || '').trim();
+    $('#rbRod').value = `Quitação através de depósito na seguinte conta:\n${BANCOS[b] || c.nome}${b ? ' (' + b + ')' : ''}\nAgência: ${c.agencia || '—'}\nC/C: ${c.numero}\n${m.razao || ''}${m.cnpj ? '\nCNPJ: ' + m.cnpj : ''}`; };
+  if(!R){ ['#rbDe','#rbLocal','#rbDocCli'].forEach(q => $(q).onchange = () => aplica('texto')); $('#rbItens').addEventListener('change', e => { if(e.target.matches('[data-rs],[data-rf="valor"]')) aplica('texto'); }); }
   { $('#rbLinha').onclick = () => { const tb = $('#rbItens'); const i = tb.querySelectorAll('[data-ri]').length; tb.insertAdjacentHTML('beforeend', `<tr data-ri="${i}"><td><input type="checkbox" data-rs checked style="width:auto"></td><td><input data-rf="proposta" style="width:80px"></td><td><input data-rf="lancamento" style="width:80px"></td><td><input data-rf="data" type="date" value="${hojeISO()}"></td><td><input data-rf="vencimento" type="date" value="${hojeISO()}"></td><td><input data-rf="historico"></td><td><input data-rf="valor" inputmode="decimal" style="width:100px;text-align:right"></td></tr>`); }; }
-  const doc = () => ({ modelo: $('#rbMod').value, empresa: mod().empresa, pessoa_id: pessoaId || null, recebido_de: $('#rbDe').value.trim(), documento: dig($('#rbDocCli').value) || null, endereco: $('#rbEndCli').value.trim() || null, texto: $('#rbTxt').value.trim(), data: $('#rbData').value, itens: itens(), total: total(), assinatura: $('#rbAss').value.trim(), razao: $('#rbRazao').value.trim() || null, rodape: $('#rbRod').value.trim() });
+  const doc = () => ({ modelo: $('#rbTipo').value, empresa: $('#rbEmp').value, pessoa_id: pessoaId || null, recebido_de: $('#rbDe').value.trim(), documento: dig($('#rbDocCli').value) || null, endereco: $('#rbEndCli').value.trim() || null, texto: $('#rbTxt').value.trim(), data: $('#rbData').value, itens: itens(), total: total(), assinatura: $('#rbAss').value.trim(), razao: $('#rbRazao').value.trim() || null, rodape: $('#rbRod').value.trim() });
   $('#rbVer').onclick = () => imprimirRecibo({ ...doc(), numero: R ? R.numero : '—' }, mod());
   $('#rbSalvar').onclick = async () => {
     const d = doc(); if(!d.recebido_de || !d.itens.length || !(d.total > 0)) return aviso('Faltam dados', 'Marque pelo menos um pagamento e confira o nome.');
@@ -5798,13 +5803,16 @@ async function formRecibo(pessoaId, reciboId){
 /* 30/11 (Júlio mandou os modelos das duas empresas): recibo no formato de sempre — "Recibo", data à direita, parágrafo
    "Recebemos de…", tabela Proposta · Lanç. · Data · Vencimento · Histórico · Valor, total, assinatura e empresa no centro,
    dados para depósito embaixo. Tudo vem do que está na tela (editável). */
+const recEmpDe = R => R.empresa || (R.modelo === 'eqp' ? 'EQP' : 'Equiper');
+/* dados de cada empresa (assinatura, razão social, CNPJ, conta): ficam guardados no modelo 'eqp' (EQP) e 'equipamentos' (Equiper) */
+const recEmpDados = (mods, emp) => { const m = mods.find(x => x.modelo === (emp === 'EQP' ? 'eqp' : 'equipamentos')) || {}; return { empresa: emp, razao: m.razao, cnpj: m.cnpj, assinatura: m.assinatura, rodape: m.rodape }; };
 function recTexto(t, v){
   let x = String(t || '');
   if(!v.documento) x = x.replace(/,?\s*\{documento\}\s*,?/g, ' ');
   return x.replace(/\{cliente\}/g, v.cliente || '').replace(/\{documento\}/g, v.documento || '').replace(/\{valor\}/g, v.valor || '').replace(/\{local\}/g, v.local || '').replace(/\s{2,}/g, ' ').replace(/\s+,/g, ',').trim();
 }
 function imprimirRecibo(R, M){
-  const eqp = R.modelo === 'eqp' || R.empresa === 'EQP' || M.empresa === 'EQP', n = v => Number(v || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const eqp = recEmpDe(R) === 'EQP', n = v => Number(v || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const td = 'border:1px solid #141414;padding:6px 8px;text-align:center;vertical-align:top';
   const corpo = `<div style="font-family:'Times New Roman',Times,serif;font-size:14px;color:#141414;line-height:1.35;padding:0 26px">
     <div style="text-align:center;font-size:24px;margin:18px 0 20px">Recibo</div>
@@ -5820,17 +5828,23 @@ function imprimirRecibo(R, M){
     corpo, arquivo: 'Recibo ' + (R.numero || '') + ' - ' + (R.recebido_de || '') });
 }
 async function formModelosRecibo(){
-  const mods = (await sb.from('fin_recibo_modelos').select('*').order('modelo')).data || [];
+  const mods = (await sb.from('fin_recibo_modelos').select('*').order('modelo')).data || [], tx = k => (mods.find(m => m.modelo === k) || {}).texto || '';
   abrirPainel(`<div class="cab"><h2>Modelos de recibo</h2><button class="btn peq" style="margin-left:auto" data-fechar>Fechar</button></div>
-    <p class="muted" style="font-size:12px">No texto, {cliente}, {documento} (CPF/CNPJ), {valor} e {local} são trocados pelos dados do recibo. Tudo continua editável em cada recibo.</p>
-    ${mods.map(m => `<div class="card" data-md="${m.modelo}"><h2 style="font-size:15px">${{ projetos:'Projetos', equipamentos:'Equipamentos', eqp:'EQP' }[m.modelo]}</h2><div class="grade">
-      <label class="campo">Empresa<select data-f="empresa">${['Equiper','EQP'].map(e => `<option ${m.empresa === e ? 'selected' : ''}>${e}</option>`).join('')}</select></label>
-      <label class="campo">Razão social<input data-f="razao" value="${esc(m.razao)}"></label><label class="campo">CNPJ<input data-f="cnpj" value="${esc(m.cnpj || '')}"></label>
-      <label class="campo">Assinatura<input data-f="assinatura" value="${esc(m.assinatura || '')}"></label>
-      <label class="campo largo">Texto<textarea data-f="texto" rows="2">${esc(m.texto)}</textarea></label><label class="campo largo">Rodapé<textarea data-f="rodape" rows="3">${esc(m.rodape || '')}</textarea></label></div></div>`).join('')}
+    <p class="muted" style="font-size:12px">O recibo junta duas coisas: os <b>dados da empresa</b> que emite (assinatura e conta) e o <b>texto</b> do tipo de recibo. Tudo continua editável em cada recibo.</p>
+    ${['Equiper', 'EQP'].map(e => { const m = recEmpDados(mods, e); return `<div class="card" data-me="${e}"><h2 style="font-size:15px">Empresa: ${e}</h2><div class="grade">
+      <label class="campo">Razão social (embaixo da assinatura)<input data-f="razao" value="${esc(m.razao || '')}"></label><label class="campo">CNPJ<input data-f="cnpj" value="${esc(m.cnpj || '')}"></label>
+      <label class="campo">Quem assina<input data-f="assinatura" value="${esc(m.assinatura || '')}"></label>
+      <label class="campo largo">Dados para depósito<textarea data-f="rodape" rows="6">${esc(m.rodape || '')}</textarea></label></div></div>`; }).join('')}
+    <div class="card"><h2 style="font-size:15px">Texto do recibo</h2><p class="muted" style="font-size:12px;margin-top:0">{cliente}, {documento} (CPF/CNPJ), {valor} e {local} são trocados pelos dados do recibo.</p><div class="grade">
+      <label class="campo largo">Recibo de equipamentos<textarea id="mdTxE" rows="3">${esc(tx('equipamentos'))}</textarea></label>
+      <label class="campo largo">Recibo de projetos<textarea id="mdTxP" rows="3">${esc(tx('projetos'))}</textarea></label></div></div>
     <div class="rodape"><button class="btn pri" id="mdSalvar">Salvar</button></div>`);
-  $('#mdSalvar').onclick = async () => { for(const c of document.querySelectorAll('#folha [data-md]')){ const d = {}; c.querySelectorAll('[data-f]').forEach(e => d[e.dataset.f] = e.value.trim() || null);
-      const x = await sb.from('fin_recibo_modelos').update(d).eq('modelo', c.dataset.md); if(x.error) return aviso('Erro', esc(erroBanco(x.error))); }
+  $('#mdSalvar').onclick = async () => {
+    const dados = e => { const d = {}; document.querySelectorAll(`#folha [data-me="${e}"] [data-f]`).forEach(x => d[x.dataset.f] = x.value.trim() || null); return d; };
+    const E = dados('Equiper'), Q = dados('EQP'), tE = $('#mdTxE').value.trim(), tP = $('#mdTxP').value.trim();
+    if(!E.razao || !Q.razao || !tE || !tP) return aviso('Faltam dados', 'Preencha a razão social das duas empresas e os dois textos.');
+    for(const [k, d] of [['equipamentos', { ...E, empresa: 'Equiper', texto: tE }], ['projetos', { ...E, empresa: 'Equiper', texto: tP }], ['eqp', { ...Q, empresa: 'EQP', texto: tE }]]){
+      const x = await sb.from('fin_recibo_modelos').update(d).eq('modelo', k); if(x.error) return aviso('Erro', esc(erroBanco(x.error))); }
     toast('Modelos salvos.'); fecharPainel(); };
 }
 async function escolherCliente(){
@@ -6358,6 +6372,39 @@ function ofxSaldo(txt){
   const L = bloco('LEDGERBAL'), A = bloco('AVAILBAL'), n = v => v === '' ? null : Number(v.replace(',', '.'));
   return { saldo: n(tag(L, 'BALAMT')), data: dt(tag(L, 'DTASOF')) || dt(tag(txt, 'DTEND')), disponivel: n(tag(A, 'BALAMT')) };
 }
+/* extrato em planilha (Excel/CSV) — para banco que não exporta OFX (ex.: XP). Acha sozinho as colunas de data, descrição, valor
+   (ou crédito/débito) e saldo pelo cabeçalho. Devolve o mesmo formato do lerOFX + o saldo da última data. */
+async function lerPlanilhaExtrato(f){
+  if(!window.XLSX){ try{ await carregarScript('https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js'); }catch(_){ throw new Error('Não consegui carregar o leitor de planilhas (precisa de internet).'); } }
+  const buf = await f.arrayBuffer(), wb = /\.csv$/i.test(f.name) ? XLSX.read(new TextDecoder(/�/.test(new TextDecoder('utf-8').decode(buf)) ? 'windows-1252' : 'utf-8').decode(buf), { type: 'string', raw: true }) : XLSX.read(buf, { type: 'array' });
+  const N = s => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
+  const data = v => { if(v instanceof Date) return v.toISOString().slice(0, 10); if(typeof v === 'number' && v > 20000 && v < 80000) return new Date(Math.round((v - 25569) * 864e5)).toISOString().slice(0, 10);
+    const m = String(v ?? '').trim().match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{2,4})/); if(m) return `${m[3].length === 2 ? '20' + m[3] : m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
+    const i = String(v ?? '').match(/^(\d{4})-(\d{2})-(\d{2})/); return i ? i[0] : null; };
+  const val = v => { if(typeof v === 'number') return v; let s = String(v ?? '').replace(/[R$\s]/g, ''); if(!s) return null; const neg = /^\(.*\)$/.test(s) || /-$/.test(s) || /D$/i.test(s); s = s.replace(/[()CD]/gi, '').replace(/-$/, '');
+    if(/,\d{1,2}$/.test(s)) s = s.replace(/\./g, '').replace(',', '.'); else s = s.replace(/,/g, ''); const n = Number(s); return isNaN(n) ? null : (neg && n > 0 ? -n : n); };
+  for(const nome of wb.SheetNames){
+    const R = XLSX.utils.sheet_to_json(wb.Sheets[nome], { header: 1, raw: true, defval: '' });
+    for(let h = 0; h < Math.min(R.length, 40); h++){
+      const H = R[h].map(N), ach = re => H.findIndex(x => re.test(x));
+      const cD = ach(/^data|liquida|^dt\b|movimenta(cao|do) em/), cV = ach(/^valor|valor \(r\$\)|^montante/), cC = ach(/credito|entrada/), cDb = ach(/debito|saida/), cS = ach(/^saldo/);
+      if(cD < 0 || (cV < 0 && cC < 0)) continue;
+      const livre = i => i !== cD && i !== cV && i !== cS && i !== cC && i !== cDb && !R.slice(h + 1, h + 6).some(r => data(r[i]));
+      let cT = H.findIndex((x, i) => livre(i) && /descri|historico|lancamento|detalhe/.test(x)); if(cT < 0) cT = H.findIndex((x, i) => livre(i) && /movimenta|^tipo/.test(x));
+      const linhas = [], vistos = {}; let saldo = null, dSaldo = null;
+      for(const r of R.slice(h + 1)){
+        const d = data(r[cD]); if(!d) continue;
+        let v = cV >= 0 ? val(r[cV]) : (val(r[cC]) || 0) - Math.abs(val(r[cDb]) || 0); const s = cS >= 0 ? val(r[cS]) : null;
+        if(s !== null && (!dSaldo || d >= dSaldo)){ saldo = s; dSaldo = d; }
+        if(!v) continue; const desc = cT >= 0 ? String(r[cT] ?? '').trim() : '';
+        const k = d + '|' + v.toFixed(2) + '|' + desc; vistos[k] = (vistos[k] || 0) + 1;
+        linhas.push({ fitid: 'pl|' + k + '|' + vistos[k], data: d, valor: Math.round(v * 100) / 100, descricao: desc, documento: '' });
+      }
+      if(linhas.length || saldo !== null) return { banco: '', conta: '', linhas, saldo: { saldo, data: dSaldo, disponivel: null } };
+    }
+  }
+  return { banco: '', conta: '', linhas: [], saldo: { saldo: null, data: null, disponivel: null } };
+}
 const ofxContasBanco = () => (ST.fin?.contas || []).filter(c => c.ativo && contaEmpresa(c) && ['banco', 'aplicacao'].includes(c.tipo));
 function ofxAchaConta(banco, conta){
   const id = (banco || '').replace(/^0+/, '') + '|' + dig(conta || ''), d = dig(conta || ''), L = ofxContasBanco();
@@ -6368,15 +6415,21 @@ function ofxAchaConta(banco, conta){
 async function importarExtratosOFX(arquivos){
   const res = [];
   for(const f of arquivos){
-    const buf = await f.arrayBuffer(); let txt = new TextDecoder('utf-8').decode(buf); if(/�/.test(txt)) txt = new TextDecoder('windows-1252').decode(buf);
-    const o = lerOFX(txt), s = ofxSaldo(txt);
-    if(!o.linhas.length && s.saldo === null){ res.push({ f: f.name, erro: 'não parece um extrato OFX (sem lançamentos nem saldo)' }); continue; }
+    let o, s;
+    if(/\.(xlsx|xls|csv)$/i.test(f.name)){
+      try { o = await lerPlanilhaExtrato(f); s = o.saldo; } catch(e){ res.push({ f: f.name, erro: e.message }); continue; }
+      if(!o.linhas.length && s.saldo === null){ res.push({ f: f.name, erro: 'não achei as colunas de data e valor nesta planilha' }); continue; }
+    } else {
+      const buf = await f.arrayBuffer(); let txt = new TextDecoder('utf-8').decode(buf); if(/�/.test(txt)) txt = new TextDecoder('windows-1252').decode(buf);
+      o = lerOFX(txt); s = ofxSaldo(txt);
+      if(!o.linhas.length && s.saldo === null){ res.push({ f: f.name, erro: 'não parece um extrato OFX (sem lançamentos nem saldo)' }); continue; }
+    }
     const ident = (o.banco || '').replace(/^0+/, '') + '|' + dig(o.conta || '');
     let C = ofxAchaConta(o.banco, o.conta);
     if(!C){
       const L = ofxContasBanco();
-      const pr = modal('De qual conta é este extrato?', `<div style="font-size:13px;margin-bottom:8px"><b>${esc(f.name)}</b><br>No arquivo: banco ${esc(o.banco || '?')} · conta ${esc(o.conta || '?')}${s.saldo !== null ? ' · saldo ' + R$(s.saldo) : ''}</div>
-        <select id="ofxC">${L.map(c => `<option value="${c.id}">${esc(rotConta(c))}${c.numero ? ' · ' + esc(c.numero) : ''}</option>`).join('')}</select>
+      const pr = modal('De qual conta é este extrato?', `<div style="font-size:13px;margin-bottom:8px"><b>${esc(f.name)}</b><br>${o.banco || o.conta ? `No arquivo: banco ${esc(o.banco || '?')} · conta ${esc(o.conta || '?')}` : 'Planilha (sem número da conta)'}${s.saldo !== null ? ' · saldo ' + R$(s.saldo) : ''}</div>
+        <select id="ofxC">${L.sort((a, b) => (!o.banco && /xp/i.test(b.nome) ? 1 : 0) - (!o.banco && /xp/i.test(a.nome) ? 1 : 0)).map(c => `<option value="${c.id}">${esc(rotConta(c))}${c.numero ? ' · ' + esc(c.numero) : ''}</option>`).join('')}</select>
         <p class="muted" style="font-size:12px">O ERP guarda a escolha: da próxima vez este banco/conta vai sozinho para a conta escolhida.</p>`, [['Pular este arquivo', false], ['Importar nesta conta', true, 'pri']]);
       if(!await pr){ res.push({ f: f.name, erro: 'pulado' }); continue; }
       C = L.find(c => c.id === $('#ofxC').value);
@@ -6408,10 +6461,10 @@ async function quadroSaldosBancos(){
       <td style="text-align:right;${dif !== null && Math.abs(dif) >= 0.01 ? 'color:var(--verm);font-weight:600' : ''}">${dif === null ? '' : Math.abs(dif) < 0.01 ? '<span class="tag ok">✓ bate</span>' : R$(dif)}</td></tr>`; }).join('');
   const tot = L.reduce((t, c) => t + (ult[c.id] ? Number(ult[c.id].saldo) : 0), 0);
   return `<div class="card" id="cxSaldosBancos"><div class="barra" style="margin-bottom:6px"><h2 style="flex:1;margin:0">Saldos nos bancos <span class="muted" style="font-weight:400;font-size:13px">· pelo último extrato (OFX) importado</span></h2>
-      <label class="btn pri" style="cursor:pointer">📥 Importar extratos (OFX)<input type="file" id="cxOfxVarios" accept=".ofx,.OFX,.txt" multiple style="display:none"></label></div>
+      <label class="btn pri" style="cursor:pointer">📥 Importar extratos<input type="file" id="cxOfxVarios" accept=".ofx,.OFX,.txt,.xlsx,.xls,.csv" multiple style="display:none"></label></div>
     <div style="overflow:auto"><table class="reg"><thead><tr><th>Conta</th><th style="text-align:right">No banco</th><th style="text-align:right">No ERP (Caixa)</th><th style="text-align:right">Diferença</th></tr></thead><tbody>${linhas}
       <tr><td><b>Total nos bancos</b></td><td style="text-align:right"><b>${R$(tot)}</b></td><td></td><td></td></tr></tbody></table></div>
-    <p class="muted" style="font-size:12px;margin:6px 0 0">No site de cada banco, baixe o extrato em <b>OFX</b> (às vezes "Money" ou "Quicken") e escolha os arquivos aqui, todos de uma vez. Diferença = o que está no banco e ainda não foi lançado no Caixa (ou vice-versa): abra 📥 Extrato do banco da conta para conferir linha a linha.</p></div>`;
+    <p class="muted" style="font-size:12px;margin:6px 0 0">No site de cada banco, baixe o extrato em <b>OFX</b> (às vezes "Money" ou "Quicken") — ou em <b>Excel/CSV</b> quando o banco não tiver OFX (ex.: XP) — e escolha os arquivos aqui, todos de uma vez. Diferença = o que está no banco e ainda não foi lançado no Caixa (ou vice-versa): abra 📥 Extrato do banco da conta para conferir linha a linha.</p></div>`;
 }
 (() => { const orig = window.telaCaixa; if(typeof orig !== 'function') return;
   window.telaCaixa = async function(){
