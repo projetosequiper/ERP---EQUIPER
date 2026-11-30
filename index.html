@@ -7495,27 +7495,30 @@ async function importarProdutos(){
 /* =================== Orçamentos =================== */
 ST.orc = { tipo:'', etapa:'todos' };   // 25/11 (Júlio): abre mostrando tudo que já foi orçado, aprovados inclusive
 async function telaOrc(){
-  carregandoTela();
-  /* 26/11: em blocos — primeiro os 300 orçamentos mais recentes; a lista inteira chega em seguida e a tela se completa sozinha */
-  const [r, rpo] = await Promise.all([ blocos('orc', () => sb.from('orcamentos_resumo').select('*').order('numero', { ascending:false }), 300), sb.from('propostas_online').select('orcamento_id,situacao,ativa') ]);
-  if(r.error) return aviso('Erro ao carregar', esc(erroBanco(r.error)));
-  if(ST.aba !== 'orc') return;
+  /* 30/11 (Júlio): só os 50 mais recentes; o resto vem do banco quando pesquisa (nº, cliente, obra, título) ou filtra — script 111 */
+  const f = ST.orc, mes = hojeISO().slice(0,7), seq = ST._orcSeq = (ST._orcSeq || 0) + 1, chave = [ST.busca, f.tipo, f.etapa, ST.mostrarInativos].join('|');
+  if(f._chave !== chave){ f._chave = chave; f.lim = 0; }
+  const lim = f.lim || (ST.busca.trim() ? 500 : 50);
+  if(!$('#busca') || !$('#oEtapa')) carregandoTela();
+  const rq = await sb.rpc('orcamentos_lista', { p_busca: ST.busca || '', p_tipo: f.tipo || '', p_etapa: f.etapa || 'todos', p_inativos: !!ST.mostrarInativos, p_limite: lim, p_mes: mes });
+  if(seq !== ST._orcSeq || ST.aba !== 'orc') return;
+  if(rq.error) return aviso('Erro ao carregar', esc(erroBanco(rq.error)));
+  const l = rq.data.linhas || [], totalL = Number(rq.data.total) || 0, K = rq.data.kpis || {}, ids = l.map(o => o.id);
+  const [rpo, gq] = ids.length ? await Promise.all([ sb.from('propostas_online').select('orcamento_id,situacao,ativa').in('orcamento_id', ids),
+    sb.from('orcamento_grupos').select('orcamento_id,titulo,total,aprovado,ordem').in('orcamento_id', l.filter(o => o.etapa === 'aprovado_parcial').map(o => o.id).concat(['00000000-0000-0000-0000-000000000000'])).order('ordem') ]) : [{}, {}];
+  if(seq !== ST._orcSeq || ST.aba !== 'orc') return;
   const PO = Object.fromEntries((rpo.data || []).map(p => [p.orcamento_id, p]));
   /* aprovado em parte: o valor que conta é o que foi aprovado (com o desconto proporcional), não o orçado inteiro */
-  const parc = (r.data || []).filter(o => o.etapa === 'aprovado_parcial').map(o => o.id), GP = {};
-  if(parc.length){ const gq = await sb.from('orcamento_grupos').select('orcamento_id,titulo,total,aprovado,ordem').in('orcamento_id', parc).order('ordem'); (gq.data || []).forEach(g => (GP[g.orcamento_id] ||= []).push(g)); }
-  (r.data || []).forEach(o => { const gs = GP[o.id]; if(!gs) return; const f = Number(o.total_bruto) ? Number(o.total) / Number(o.total_bruto) : 1;
-    o.orcado = Number(o.total); o.total = Math.round(gs.filter(g => g.aprovado).reduce((s, g) => s + Number(g.total), 0) * f * 100) / 100;
+  const GP = {}; (gq.data || []).forEach(g => (GP[g.orcamento_id] ||= []).push(g));
+  l.forEach(o => { const gs = GP[o.id]; if(!gs) return; const fz = Number(o.total_bruto) ? Number(o.total) / Number(o.total_bruto) : 1;
+    o.orcado = Number(o.total); o.total = Math.round(gs.filter(g => g.aprovado).reduce((s, g) => s + Number(g.total), 0) * fz * 100) / 100;
     const fora = gs.filter(g => g.aprovado === false); o.grupos = gs.filter(g => g.aprovado).map(g => g.titulo).join(' · ') + (fora.length ? ` · <span class="muted">${fora.length} não contratado(s)</span>` : ''); o.gruposHtml = true; });
-  const f = ST.orc, mes = hojeISO().slice(0,7), todos = (r.data || []).filter(o => ST.mostrarInativos || o.status !== 'inativo').filter(o => !f.tipo || o.tipo === f.tipo);
-  const FILT = { abertos: o => ['elaboracao','enviado'].includes(o.etapa), elaboracao: o => o.etapa === 'elaboracao', enviado: o => o.etapa === 'enviado', aprovados: o => o.etapa.startsWith('aprovado'), perdidos: o => ['perdido','cancelado'].includes(o.etapa), todos: () => true };
-  const l = todos.filter(FILT[f.etapa]).filter(o => !ST.busca || norm(numOrc(o.numero) + ' ' + (o.obra||'') + ' ' + (o.pagador||'') + ' ' + (o.pagador_apelido||'') + ' ' + ((o.pagador_codigos||[]).join(' ')) + ' ' + (o.referencia||'') + ' ' + (o.grupos||'')).temTudo(ST.busca));
-  const soma = fn => todos.filter(fn).reduce((s, o) => s + Number(o.total), 0), hoje = hojeISO(), aprMes = o => o.etapa.startsWith('aprovado') && String(o.aprovado_em).slice(0,7) === mes;   // 27/11 (Júlio): cartões em quantidade + valor aprovado no mês
+  const hoje = hojeISO(), nK = v => Number(v || 0).toLocaleString('pt-BR');
   $('#conteudo').innerHTML = `<div class="kpis" style="margin-bottom:14px">
-      <div class="kpi" data-fe="todos"><span class="muted">Total de orçamentos</span><b>${todos.length.toLocaleString('pt-BR')}</b></div>
-      <div class="kpi" data-fe="todos"><span class="muted">Feitos no mês</span><b style="color:#1d4ed8">${todos.filter(o => String(o.data_orcamento).slice(0,7) === mes).length.toLocaleString('pt-BR')}</b></div>
-      <div class="kpi" data-fe="aprovados"><span class="muted">Aprovados no mês</span><b style="color:var(--verde)">${todos.filter(aprMes).length.toLocaleString('pt-BR')}</b></div>
-      <div class="kpi" data-fe="aprovados"><span class="muted">Valor aprovado no mês</span><b style="color:var(--verde);font-size:clamp(15px,1.35vw,21px);line-height:1.5">${R$(soma(aprMes))}</b></div></div>
+      <div class="kpi" data-fe="todos"><span class="muted">Total de orçamentos</span><b>${nK(K.todos)}</b></div>
+      <div class="kpi" data-fe="todos"><span class="muted">Feitos no mês</span><b style="color:#1d4ed8">${nK(K.feitos_mes)}</b></div>
+      <div class="kpi" data-fe="aprovados"><span class="muted">Aprovados no mês</span><b style="color:var(--verde)">${nK(K.aprovados_mes)}</b></div>
+      <div class="kpi" data-fe="aprovados"><span class="muted">Valor aprovado no mês</span><b style="color:var(--verde);font-size:clamp(15px,1.35vw,21px);line-height:1.5">${R$(K.valor_aprovado_mes || 0)}</b></div></div>
     <div class="card"><h2>Orçamentos</h2>
     <div class="chips" style="margin-bottom:10px">${[['','Todos'],...Object.entries(TIPOS_ORC).map(([k,[r,i]]) => [k, i + ' ' + r])].map(([k,r]) => `<button class="chip ${f.tipo===k?'on':''}" data-ft="${k}">${r}</button>`).join('')}</div>
     <div class="barra"><input type="search" id="busca" placeholder="Buscar nº, cliente, sistema…" value="${esc(ST.busca)}">
@@ -7523,8 +7526,9 @@ async function telaOrc(){
       <label class="muted" style="display:flex;gap:6px;align-items:center;font-size:13px;white-space:nowrap"><input type="checkbox" id="vInat" style="width:auto" ${ST.mostrarInativos?'checked':''}> inativos</label>
       ${nivelTela('orc') === 4 ? '<button class="btn" id="btnRegPO" title="Aumento por item retirado na proposta online">⚙ Regras da proposta online</button>' : ''}<button class="btn pri" id="btnNovo">+ Novo orçamento</button></div>
     <table class="reg"><thead><tr><th>Nº</th><th>Tipo</th><th>Cliente · obra</th><th>Título do pedido</th><th>Data</th><th style="text-align:right">Total</th><th>Situação</th></tr></thead><tbody>
-    ${l.slice(0, 500).map(o => `<tr data-orc2="${o.id}" style="cursor:pointer"><td><b>${numOrc(o.numero)}</b></td><td>${TIPOS_ORC[o.tipo][1]} ${TIPOS_ORC[o.tipo][0]}</td><td><b>${esc(o.pagador || o.obra)}</b>${tagStatus(o.status)}${o.obra && o.pagador ? `<div class="muted" style="font-size:12px">🏠 ${esc(o.obra)}</div>` : !o.obra ? '<div class="muted" style="font-size:12px">obra criada ao aprovar</div>' : ''}</td>
-      <td style="font-size:12px;font-weight:600">${(o.gruposHtml ? o.grupos : esc(o.grupos||'')).replace(/^Itens$/i, '<span class="muted" style="font-weight:400">sem título</span>')}</td><td>${dataBR(o.data_orcamento)}${o.etapa==='enviado'&&o.validade&&o.validade<hoje?'<div style="color:var(--verm);font-size:11px">validade vencida</div>':''}</td><td style="text-align:right">${R$(o.total)}${o.orcado != null ? '<div class="muted" style="font-size:11px">valor aprovado</div>' : ''}</td><td>${tagOrc(o.etapa)}${PO[o.id] && PO[o.id].situacao !== 'rascunho' && (PO[o.id].situacao !== 'confirmada' || !o.etapa.startsWith('aprovado')) ? '<div>' + tagPO(PO[o.id].situacao) + '</div>' : ''}</td></tr>`).join('') || '<tr><td colspan="7" class="vazio">Nenhum orçamento.</td></tr>'}</tbody></table>${l.length > 500 ? `<p class="muted" style="font-size:12px">Mostrando os 500 mais novos de ${l.length.toLocaleString('pt-BR')} orçamentos — use a busca (cliente, obra, nº, título) ou a situação para achar os outros.</p>` : `<p class="muted" style="font-size:12px">${l.length.toLocaleString('pt-BR')} orçamento(s).</p>`}</div>`;
+    ${l.map(o => `<tr data-orc2="${o.id}" style="cursor:pointer"><td><b>${numOrc(o.numero)}</b></td><td>${TIPOS_ORC[o.tipo][1]} ${TIPOS_ORC[o.tipo][0]}</td><td><b>${esc(o.pagador || o.obra)}</b>${tagStatus(o.status)}${o.obra && o.pagador ? `<div class="muted" style="font-size:12px">🏠 ${esc(o.obra)}</div>` : !o.obra ? '<div class="muted" style="font-size:12px">obra criada ao aprovar</div>' : ''}</td>
+      <td style="font-size:12px;font-weight:600">${(o.gruposHtml ? o.grupos : esc(o.grupos||'')).replace(/^Itens$/i, '<span class="muted" style="font-weight:400">sem título</span>')}</td><td>${dataBR(o.data_orcamento)}${o.etapa==='enviado'&&o.validade&&o.validade<hoje?'<div style="color:var(--verm);font-size:11px">validade vencida</div>':''}</td><td style="text-align:right">${R$(o.total)}${o.orcado != null ? '<div class="muted" style="font-size:11px">valor aprovado</div>' : ''}</td><td>${tagOrc(o.etapa)}${PO[o.id] && PO[o.id].situacao !== 'rascunho' && (PO[o.id].situacao !== 'confirmada' || !o.etapa.startsWith('aprovado')) ? '<div>' + tagPO(PO[o.id].situacao) + '</div>' : ''}</td></tr>`).join('') || '<tr><td colspan="7" class="vazio">Nenhum orçamento.</td></tr>'}</tbody></table>${totalL > l.length ? `<p class="muted" style="font-size:12px" id="orcResto">Mostrando os ${l.length} mais recentes de ${totalL.toLocaleString('pt-BR')} orçamentos. Para achar os outros, pesquise pelo nº, cliente, obra ou título. <button class="btn peq" id="orcMais">Mostrar mais ${Math.min(200, totalL - l.length)}</button></p>` : `<p class="muted" style="font-size:12px">${l.length.toLocaleString('pt-BR')} orçamento(s).</p>`}</div>`;
+  if($('#orcMais')) $('#orcMais').onclick = () => { f.lim = l.length + 200; telaOrc(); };
   ligaBarra(() => novoOrcamento(null));
   if($('#btnRegPO')) $('#btnRegPO').onclick = formRegrasProposta;
   document.querySelectorAll('[data-ft]').forEach(b => b.onclick = () => { f.tipo = b.dataset.ft; telaOrc(); });
