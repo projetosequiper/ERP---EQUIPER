@@ -4824,17 +4824,22 @@ function campoAtividade(A){
 /* =================== Ordens de serviço (cobrar ou não) =================== */
 ST.osAba = 'a_decidir';
 async function telaOS(){
-  carregandoTela();
-  const [r] = await Promise.all([ blocos('sv_os', () => sb.from('agenda_servicos').select('id,obra_id,cliente,data,descricao,tecnicos_nomes,os_situacao,os_numero,os_valor,os_empresa,concluido_em,status,contrato_id').eq('etapa', 'concluido').order('concluido_em', { ascending:false }), 400), carregaTecnicos() ]);   // 26/11: em blocos
-  if(r.error) return aviso('Erro ao carregar', esc(erroBanco(r.error)));
-  const todas = (r.data || []).filter(a => a.status !== 'inativo'), cont = k => todas.filter(a => a.os_situacao === k).length;
-  const l = todas.filter(a => a.os_situacao === ST.osAba && (!ST.busca || norm(a.cliente + ' ' + a.descricao + ' ' + (a.os_numero||'')).temTudo(ST.busca)));
+  /* 30/11 (Júlio): só as 50 mais recentes da aba; a busca e as contagens são feitas no banco (script 112) */
+  const seq = ST._osSeq = (ST._osSeq || 0) + 1, chave = ST.osAba + '|' + ST.busca;
+  if(ST._osChave !== chave){ ST._osChave = chave; ST._osLim = 0; }
+  if(!document.querySelector('[data-os]')) carregandoTela();
+  const [rq] = await Promise.all([ sb.rpc('os_servicos_lista', { p_aba: ST.osAba, p_busca: ST.busca || '', p_limite: ST._osLim || (ST.busca.trim() ? 300 : 50) }), carregaTecnicos() ]);
+  if(seq !== ST._osSeq) return;
+  if(rq.error) return aviso('Erro ao carregar', esc(erroBanco(rq.error)));
+  const l = rq.data.linhas || [], totalL = Number(rq.data.total) || 0, cont = k => Number((rq.data.cont || {})[k] || 0);
   $('#conteudo').innerHTML = `<div class="card"><h2>Ordens de serviço <span class="muted" style="font-weight:400">· serviços concluídos: cobrar ou não</span></h2>
     <div class="chips" style="margin-bottom:10px">${[['a_decidir','A decidir'],['cobrar','Cobradas (no financeiro)'],['nao_cobrar','Não cobrar']].map(([k,r]) => `<button class="chip ${ST.osAba===k?'on':''}" data-os="${k}">${r} (${cont(k)})</button>`).join('')}</div>
     <div class="barra"><input type="search" id="busca" placeholder="Buscar cliente, serviço, nº da OS…" value="${esc(ST.busca)}"><label style="display:none"><input type="checkbox" id="vInat"></label></div>
     <table class="reg"><thead><tr><th>Concluída</th><th>Cliente</th><th>Serviço</th><th>Técnicos</th><th>OS</th><th style="text-align:right">Valor</th></tr></thead><tbody>
-    ${l.map(a => `<tr data-osa="${a.id}" style="cursor:pointer"><td>${dataBR(String(a.concluido_em||'').slice(0,10))}</td><td><b>${esc(a.cliente)}</b>${a.contrato_id?'<span class="tag">preventiva</span>':''}</td><td>${esc(a.descricao)}</td><td>${esc(a.tecnicos_nomes||'')}</td><td>${esc(a.os_numero||'')}${a.os_empresa?` <span class="tag">${a.os_empresa}</span>`:''}</td><td style="text-align:right">${a.os_valor?R$(a.os_valor):''}</td></tr>`).join('') || '<tr><td colspan="6" class="vazio">Nada aqui.</td></tr>'}</tbody></table></div>`;
+    ${l.map(a => `<tr data-osa="${a.id}" style="cursor:pointer"><td>${dataBR(String(a.concluido_em||'').slice(0,10))}</td><td><b>${esc(a.cliente)}</b>${a.contrato_id?'<span class="tag">preventiva</span>':''}</td><td>${esc(a.descricao)}</td><td>${esc(a.tecnicos_nomes||'')}</td><td>${esc(a.os_numero||'')}${a.os_empresa?` <span class="tag">${a.os_empresa}</span>`:''}</td><td style="text-align:right">${a.os_valor?R$(a.os_valor):''}</td></tr>`).join('') || '<tr><td colspan="6" class="vazio">Nada aqui.</td></tr>'}</tbody></table>
+    ${totalL > l.length ? `<p class="muted" style="font-size:12px">Mostrando as ${l.length} mais recentes de ${totalL.toLocaleString('pt-BR')} — pesquise pelo cliente, serviço ou nº da OS para achar as outras. <button class="btn peq" id="listaMais">Mostrar mais ${Math.min(200, totalL - l.length)}</button></p>` : ''}</div>`;
   ligaBarra(null);
+  if($('#listaMais')) $('#listaMais').onclick = () => { ST._osLim = l.length + 200; telaOS(); };
   document.querySelectorAll('[data-os]').forEach(b => b.onclick = () => { ST.osAba = b.dataset.os; telaOS(); });
   document.querySelectorAll('[data-osa]').forEach(t => t.onclick = () => formOS(t.dataset.osa));
 }
@@ -8682,55 +8687,47 @@ function importarPedidosCigam(){
         if(r.error){ b.disabled = false; return aviso('Parou no meio', esc(erroBanco(r.error)) + `<br>Já foram ${i} pedidos. Pode importar de novo: o que já entrou só é atualizado.`); }
         Object.keys(t).forEach(k => t[k] += r.data[k] || 0); }
       $('#icProg').innerHTML = `✅ ${t.novos} novos · ${t.atualizados} atualizados${t.sem_empresa ? ` · ${t.sem_empresa} sem empresa ligada` : ''}`;
-      ST.pedCigam = null; toast('Pedidos importados.'); if(ST.aba === 'ped_cigam') telaPedCigam();
+      toast('Pedidos importados.'); if(ST.aba === 'ped_cigam') telaPedCigam();
     };
   };
 }
 
-async function carregaPedCigam(forcar){
-  if(ST.pedCigam && !forcar) return ST.pedCigam;
-  /* 26/11: em blocos — os 500 pedidos mais recentes aparecem primeiro; os quase 10 mil chegam em seguida e a tela se completa sozinha */
-  const r = await blocos('ped_cigam', () => sb.from('pedidos_cigam').select('numero,unidade,situacao,tipo,tipo_operacao,data_pedido,cliente_codigo,cliente_nome,pessoa_id,pagador_id,sistema,total,total_faturado,faturado,nota_fiscal,condicao_descricao,usuario_criacao').order('numero', { ascending:false }), 500);
-  if(r.error){ aviso('Erro ao carregar os pedidos', esc(erroBanco(r.error)) + '<br>Rodou o script 19 no Supabase?'); return []; }
-  if(r.parcial) return r.data || [];          // só o bloco recente: não guarda como lista completa
-  return ST.pedCigam = r.data || [];
-}
-
+/* 30/11 (Júlio): a lista não baixa mais os ~10 mil pedidos — o banco devolve os 50 mais recentes e faz a busca, os filtros e as contagens (script 112) */
+const pedCigamPede = lim => sb.rpc('pedidos_cigam_lista', { p_busca: ST.busca || '', p_ano: ST.pcAno || '', p_sit: ST.pcSit || '', p_tipo: ST.pcTipo || '', p_limite: lim });
 ST.pcSit = ''; ST.pcTipo = ''; ST.pcAno = '';
 async function telaPedCigam(){
-  $('#conteudo').innerHTML = '<div class="card"><p class="muted">Carregando os pedidos…</p></div>';
-  const todos = await carregaPedCigam(), pode = ['diretoria','administrativo'].includes(ST.eu.perfil);
-  if(ST.aba !== 'ped_cigam') return;   // 25/11: a carga é demorada — se a pessoa já foi para outra tela, não desenha por cima
-  const b = norm(ST.busca).split(/\s+/).filter(Boolean);
+  const seq = ST._pcSeq = (ST._pcSeq || 0) + 1, chave = [ST.busca, ST.pcAno, ST.pcSit, ST.pcTipo].join('|'), pode = ['diretoria','administrativo'].includes(ST.eu.perfil);
+  if(ST._pcChave !== chave){ ST._pcChave = chave; ST._pcLim = 0; }
+  if(!$('#pcAno')) $('#conteudo').innerHTML = '<div class="card"><p class="muted">Carregando os pedidos…</p></div>';
+  const rq = await pedCigamPede(ST._pcLim || (chave.replace(/\|/g, '').trim() ? 300 : 50));
+  if(seq !== ST._pcSeq || ST.aba !== 'ped_cigam') return;   // resposta atrasada ou a pessoa já foi para outra tela
+  if(rq.error) return aviso('Erro ao carregar os pedidos', esc(erroBanco(rq.error)) + '<br>Rodou o script 112 no Supabase?');
+  const D = rq.data, l = D.linhas || [], totalL = Number(D.total) || 0, soma = Number(D.soma) || 0, anos = D.anos || [], nBase = Number(D.base) || 0, nTodos = Number(D.todos) || 0;
   const nomeCli = x => (pessoa(x.pessoa_id) || {}).nome || x.cliente_nome || '';
-  const base = todos.filter(x => !b.length || b.every(w => (x._b || (x._b = norm([x.numero, x.cliente_codigo, nomeCli(x), (pessoa(x.pessoa_id) || {}).apelido, x.sistema, x.nota_fiscal].join(' ')))).includes(w)))
-                    .filter(x => !ST.pcAno || (x.data_pedido || '').startsWith(ST.pcAno));
-  const l = base.filter(x => (!ST.pcSit || x.situacao === ST.pcSit) && (!ST.pcTipo || x.tipo === ST.pcTipo));
-  const n = f => base.filter(f).length, soma = l.reduce((s, x) => s + Number(x.total || 0), 0), MAX = 300;
-  const anos = [...new Set(todos.map(x => (x.data_pedido || '').slice(0, 4)).filter(Boolean))].sort().reverse();
-  $('#conteudo').innerHTML = `<div class="card"><h2>Pedidos <span class="muted" style="font-weight:400">· ${todos.length.toLocaleString('pt-BR')} pedidos</span></h2>
+  $('#conteudo').innerHTML = `<div class="card"><h2>Pedidos <span class="muted" style="font-weight:400">· ${nTodos.toLocaleString('pt-BR')} pedidos</span></h2>
     <div class="barra"><input type="search" id="busca" placeholder="Buscar nº do pedido, cliente, código, sistema ou nota…" value="${esc(ST.busca)}">
       <select id="pcAno" style="width:auto"><option value="">Todos os anos</option>${anos.map(a => `<option ${ST.pcAno === a ? 'selected' : ''}>${a}</option>`).join('')}</select>
       ${pode ? '<button class="btn" id="pcRel" title="Liga de novo cada pedido à empresa pelo código">Religar às empresas</button><button class="btn pri" id="pcImp">⤵ Importar pedidos</button>' : ''}</div>
-    <div class="chips" style="margin:2px 0 6px"><button class="chip ${!ST.pcSit ? 'on' : ''}" data-pcs="">Todas <span class="muted">${base.length.toLocaleString('pt-BR')}</span></button>${Object.entries(SIT_CIGAM).map(([k, [r]]) => n(x => x.situacao === k) ? `<button class="chip ${ST.pcSit === k ? 'on' : ''}" data-pcs="${k}">${r} <span class="muted">${n(x => x.situacao === k).toLocaleString('pt-BR')}</span></button>` : '').join('')}</div>
-    <div class="chips" style="margin:0 0 12px"><button class="chip ${!ST.pcTipo ? 'on' : ''}" data-pct="">Todos os tipos</button>${Object.entries(TIPO_PED).map(([k, r]) => n(x => x.tipo === k) ? `<button class="chip ${ST.pcTipo === k ? 'on' : ''}" data-pct="${k}">${r} <span class="muted">${n(x => x.tipo === k).toLocaleString('pt-BR')}</span></button>` : '').join('')}</div>
-    ${!todos.length ? `<div class="vazio">Nenhum pedido importado ainda.${pode ? ' Use “Importar pedidos”.' : ''}</div>` : `
-    <p class="muted" style="font-size:13px;margin:0 0 8px">${l.length.toLocaleString('pt-BR')} pedido(s) · total ${R$(soma)}</p>
+    <div class="chips" style="margin:2px 0 6px"><button class="chip ${!ST.pcSit ? 'on' : ''}" data-pcs="">Todas <span class="muted">${nBase.toLocaleString('pt-BR')}</span></button>${Object.entries(SIT_CIGAM).map(([k, [r]]) => D.sit[k] ? `<button class="chip ${ST.pcSit === k ? 'on' : ''}" data-pcs="${k}">${r} <span class="muted">${Number(D.sit[k]).toLocaleString('pt-BR')}</span></button>` : '').join('')}</div>
+    <div class="chips" style="margin:0 0 12px"><button class="chip ${!ST.pcTipo ? 'on' : ''}" data-pct="">Todos os tipos</button>${Object.entries(TIPO_PED).map(([k, r]) => D.tipo[k] ? `<button class="chip ${ST.pcTipo === k ? 'on' : ''}" data-pct="${k}">${r} <span class="muted">${Number(D.tipo[k]).toLocaleString('pt-BR')}</span></button>` : '').join('')}</div>
+    ${!nTodos ? `<div class="vazio">Nenhum pedido importado ainda.${pode ? ' Use “Importar pedidos”.' : ''}</div>` : `
+    <p class="muted" style="font-size:13px;margin:0 0 8px">${totalL.toLocaleString('pt-BR')} pedido(s) · total ${R$(soma)}</p>
     <div style="overflow:auto"><table class="reg"><thead><tr><th>Pedido</th><th>Data</th><th>Cliente · sistema</th><th>Tipo</th><th>Situação</th><th style="text-align:right">Total</th></tr></thead><tbody>
-    ${l.slice(0, MAX).map(x => `<tr data-pc="${x.numero}" style="cursor:pointer"><td><b>${x.numero}</b>${x.unidade === '2' ? ' <span class="muted" style="font-size:11px">UN 2</span>' : ''}</td><td>${dataBR(x.data_pedido)}</td>
+    ${l.map(x => `<tr data-pc="${x.numero}" style="cursor:pointer"><td><b>${x.numero}</b>${x.unidade === '2' ? ' <span class="muted" style="font-size:11px">UN 2</span>' : ''}</td><td>${dataBR(x.data_pedido)}</td>
       <td><b>${esc(nomeCli(x))}</b>${x.pessoa_id ? '' : ' <span class="muted" style="font-size:11px">(sem empresa)</span>'}<div class="muted" style="font-size:12px">${esc(x.sistema || '')}</div></td>
       <td>${TIPO_PED[x.tipo] || ''}</td><td>${tagSitCigam(x.situacao)}${x.nota_fiscal ? `<div class="muted" style="font-size:11px">NF ${esc(x.nota_fiscal)}</div>` : ''}</td><td style="text-align:right;white-space:nowrap">${R$(x.total)}</td></tr>`).join('')}
     </tbody></table></div>
-    ${l.length > MAX ? `<p class="muted" style="font-size:12px">Mostrando ${MAX} de ${l.length.toLocaleString('pt-BR')} — use a busca, o ano ou os filtros. (O Relatório e o Excel saem com todos.)</p>` : ''}`}</div>`;
-  expRegistra(() => [expCols('Pedidos', [['Pedido', x => x.numero], ['Data', x => dataBR(x.data_pedido)], ['Cliente', nomeCli], ['Código', x => x.cliente_codigo], ['Sistema', x => x.sistema], ['Tipo', x => TIPO_PED[x.tipo] || x.tipo],
-    ['Situação', x => (SIT_CIGAM[x.situacao] || [x.situacao])[0]], ['Nota fiscal', x => x.nota_fiscal], ['Unidade', x => x.unidade], ['Total', x => R$(x.total)]], l, [['Total', '', '', '', '', '', '', '', '', R$(soma)]])]);
+    ${totalL > l.length ? `<p class="muted" style="font-size:12px">Mostrando os ${l.length} mais recentes de ${totalL.toLocaleString('pt-BR')} pedidos — pesquise ou use os filtros para achar os outros. (O Relatório e o Excel saem com todos.) <button class="btn peq" id="listaMais">Mostrar mais ${Math.min(200, totalL - l.length)}</button></p>` : ''}`}</div>`;
+  if($('#listaMais')) $('#listaMais').onclick = () => { ST._pcLim = l.length + 200; telaPedCigam(); };
+  expRegistra(async () => { const tudoL = totalL > l.length ? ((await pedCigamPede(1000000)).data || {}).linhas || l : l; return [expCols('Pedidos', [['Pedido', x => x.numero], ['Data', x => dataBR(x.data_pedido)], ['Cliente', nomeCli], ['Código', x => x.cliente_codigo], ['Sistema', x => x.sistema], ['Tipo', x => TIPO_PED[x.tipo] || x.tipo],
+    ['Situação', x => (SIT_CIGAM[x.situacao] || [x.situacao])[0]], ['Nota fiscal', x => x.nota_fiscal], ['Unidade', x => x.unidade], ['Total', x => R$(x.total)]], tudoL, [['Total', '', '', '', '', '', '', '', '', R$(soma)]])]; });
   let t; $('#busca').oninput = e => { clearTimeout(t); t = setTimeout(() => { ST.busca = e.target.value; telaPedCigam().then(() => { const i = $('#busca'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }); }, 250); };
   $('#pcAno').onchange = e => { ST.pcAno = e.target.value; telaPedCigam(); };
   document.querySelectorAll('[data-pcs]').forEach(x => x.onclick = () => { ST.pcSit = x.dataset.pcs; telaPedCigam(); });
   document.querySelectorAll('[data-pct]').forEach(x => x.onclick = () => { ST.pcTipo = x.dataset.pct; telaPedCigam(); });
   document.querySelectorAll('[data-pc]').forEach(x => x.onclick = () => verPedCigam(+x.dataset.pc));
   if($('#pcImp')) $('#pcImp').onclick = importarPedidosCigam;
-  if($('#pcRel')) $('#pcRel').onclick = async () => { const r = await sb.rpc('religar_pedidos_cigam'); if(r.error) return aviso('Erro', esc(erroBanco(r.error))); toast(`${r.data} pedidos religados.`); await carregaPedCigam(true); telaPedCigam(); };
+  if($('#pcRel')) $('#pcRel').onclick = async () => { const r = await sb.rpc('religar_pedidos_cigam'); if(r.error) return aviso('Erro', esc(erroBanco(r.error))); toast(`${r.data} pedidos religados.`); telaPedCigam(); };
 }
 
 async function verPedCigam(numero){
@@ -8832,37 +8829,32 @@ IC.os_cigam = '<path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5
 // 19/11 (Júlio): grupo lateral "Serviços" no Administrativo, com as ordens de serviço (antes de Suprimentos)
 (() => { const i = MENU.findIndex(x => x.area === 'Suprimentos'); MENU.splice(i < 0 ? MENU.length : i, 0, { area: 'Serviços', itens: [['os_cigam', '🧾', 'Ordens de serviço', 'DAS']] }); })();
 ST.osc = { ano: '', serie: '' };
-let _oscCache = null;
+/* 30/11 (Júlio): não baixa mais todas as OS — o banco devolve as 50 mais recentes e faz a busca (nº, cliente, responsável), o ano e o nº de série (script 112) */
+const oscPede = lim => sb.rpc('os_cigam_lista', { p_busca: ST.busca || '', p_ano: ST.osc.ano || '', p_serie: ST.osc.serie || '', p_limite: lim });
 async function telaOSCigam(){
-  carregandoTela();
-  const seq = ST._oscSeq = (ST._oscSeq || 0) + 1, f = ST.osc;
-  let _oscParcial = null;   // 26/11: em blocos — as 500 OS mais recentes primeiro, o restante em seguida
-  if(!_oscCache){ const r = await blocos('os_cigam', () => sb.from('os_cigam').select('numero,situacao,data,cliente_nome,pessoa_id,responsavel,total,conferir').order('numero', { ascending: false }), 500);
-    if(r.error) return $('#conteudo').innerHTML = '<div class="card"><h2>Ordens de serviço</h2><p>Rode o script 79_os_cigam.sql no Supabase.</p></div>';
-    if(r.parcial) _oscParcial = r.data || []; else _oscCache = r.data || []; }
-  let porSerie = null;
-  if(f.serie.trim().length >= 3){ const r = await sb.from('os_cigam_itens').select('os_numero').ilike('serie', '%' + f.serie.trim() + '%').limit(500); porSerie = new Set((r.data || []).map(x => x.os_numero)); }
+  const seq = ST._oscSeq = (ST._oscSeq || 0) + 1, f = ST.osc, chave = [ST.busca, f.ano, f.serie].join('|');
+  if(f._chave !== chave){ f._chave = chave; f.lim = 0; }
+  if(!$('#oscAno')) carregandoTela();
+  const rq = await oscPede(f.lim || (chave.replace(/\|/g, '').trim() ? 300 : 50));
   if(seq !== ST._oscSeq) return;
-  const OSL = _oscCache || _oscParcial || [];   // lista completa, ou só o bloco recente enquanto o resto chega
-  const q = norm(ST.busca || ''), anos = [...new Set(OSL.map(o => String(o.data || '').slice(0, 4)).filter(Boolean))].sort().reverse();
+  if(rq.error) return $('#conteudo').innerHTML = '<div class="card"><h2>Ordens de serviço</h2><p>Rode os scripts 79_os_cigam.sql e 112_listas_50.sql no Supabase.</p></div>';
+  const D = rq.data, l = D.linhas || [], totalL = Number(D.total) || 0, soma = Number(D.soma) || 0, anos = D.anos || [];
   const nome = o => { const p = pessoa(o.pessoa_id); return p ? (p.apelido || p.nome) : (o.cliente_nome || ''); };
-  const l = OSL.filter(o => (!f.ano || String(o.data || '').startsWith(f.ano)) && (!porSerie || porSerie.has(o.numero))
-    && (!q || norm([o.numero, o.cliente_nome, nome(o), o.responsavel].join(' ')).temTudo(q)));
-  const MAX = 300, soma = l.reduce((s, o) => s + Number(o.total || 0), 0);
   $('#conteudo').innerHTML = `<div class="card"><h2>Ordens de serviço <span class="muted" style="font-weight:400">· cliente, itens, serviços executados e materiais de cada OS</span></h2>${barraBusca()}
     <div class="chips" style="margin:-4px 0 10px;align-items:center"><select id="oscAno" style="max-width:130px"><option value="">Todos os anos</option>${anos.map(a => `<option ${f.ano === a ? 'selected' : ''}>${a}</option>`).join('')}</select>
       <input id="oscSerie" placeholder="Nº de série do equipamento" value="${esc(f.serie)}" style="max-width:230px">
-      <span class="muted" style="font-size:12px;margin-left:auto">${l.length.toLocaleString('pt-BR')} OS · ${R$(soma)}</span></div>
+      <span class="muted" style="font-size:12px;margin-left:auto">${totalL.toLocaleString('pt-BR')} OS · ${R$(soma)}</span></div>
     <div style="overflow-x:auto"><table class="reg"><thead><tr><th>OS</th><th>Data</th><th>Cliente</th><th>Responsável</th><th>Situação</th><th style="text-align:right">Total</th></tr></thead><tbody>
-    ${l.slice(0, MAX).map(o => `<tr data-osc="${o.numero}" style="cursor:pointer"><td><b>${o.numero}</b>${o.conferir ? ' <span title="Conferir" style="color:var(--amar)">⚠</span>' : ''}</td><td>${dataBR(o.data)}</td>
+    ${l.map(o => `<tr data-osc="${o.numero}" style="cursor:pointer"><td><b>${o.numero}</b>${o.conferir ? ' <span title="Conferir" style="color:var(--amar)">⚠</span>' : ''}</td><td>${dataBR(o.data)}</td>
       <td>${esc(nome(o))}${o.pessoa_id ? '' : ' <span class="tag" title="Cliente não ligado ao cadastro">sem cadastro</span>'}</td><td style="font-size:12px">${esc(o.responsavel || '')}</td><td>${esc(o.situacao || '')}</td><td style="text-align:right">${R$(o.total || 0)}</td></tr>`).join('')
       || '<tr><td colspan="6" class="vazio">Nenhuma OS encontrada.</td></tr>'}</tbody></table></div>
-    ${l.length > MAX ? `<p class="muted" style="font-size:12px">Mostrando ${MAX} de ${l.length.toLocaleString('pt-BR')} — use a busca, o ano ou o nº de série.</p>` : ''}</div>`;
+    ${totalL > l.length ? `<p class="muted" style="font-size:12px">Mostrando as ${l.length} mais recentes de ${totalL.toLocaleString('pt-BR')} OS — pesquise ou use os filtros para achar os outros. (O Relatório e o Excel saem com todos.) <button class="btn peq" id="listaMais">Mostrar mais ${Math.min(200, totalL - l.length)}</button></p>` : ''}</div>`;
+  if($('#listaMais')) $('#listaMais').onclick = () => { f.lim = l.length + 200; telaOSCigam(); };
   ligaBarra(null);
   $('#oscAno').onchange = e => { f.ano = e.target.value; telaOSCigam(); };
   let t; $('#oscSerie').oninput = e => { clearTimeout(t); t = setTimeout(() => { f.serie = e.target.value; telaOSCigam().then(() => { const i = $('#oscSerie'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }); }, 400); };
   document.querySelectorAll('[data-osc]').forEach(tr => tr.onclick = () => verOSCigam(+tr.dataset.osc));
-  expRegistra(() => [expCols('Ordens de serviço', [['OS', o => o.numero], ['Data', o => dataBR(o.data)], ['Cliente', nome], ['Responsável', o => o.responsavel], ['Situação', o => o.situacao], ['Total', o => Number(o.total || 0)], ['Conferir', o => o.conferir]], l)]);
+  expRegistra(async () => { const tudoL = totalL > l.length ? ((await oscPede(1000000)).data || {}).linhas || l : l; return [expCols('Ordens de serviço', [['OS', o => o.numero], ['Data', o => dataBR(o.data)], ['Cliente', nome], ['Responsável', o => o.responsavel], ['Situação', o => o.situacao], ['Total', o => Number(o.total || 0)], ['Conferir', o => o.conferir]], tudoL)]; });
 }
 async function verOSCigam(numero){
   const [o, it, sv, mt] = await Promise.all([sb.from('os_cigam').select('*').eq('numero', numero).maybeSingle(), sb.from('os_cigam_itens').select('*').eq('os_numero', numero).order('item'),
