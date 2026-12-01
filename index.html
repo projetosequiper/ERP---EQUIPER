@@ -877,7 +877,7 @@ function desenhar(){
   const fechados = menuFechados();
   $('#menu').innerHTML = vis.map(g => { const fch = g.area && fechados.includes(g.area);
     return (g.area?`<div class="area grupo${fch?' fechado':''}" data-grupo="${esc(g.area)}" title="${fch?'Abrir':'Fechar'} o grupo"><span>${g.area}</span><span class="gSeta">▾</span></div>`:'') + g.itens.map(([k,ic,r,,fase]) =>
-    `<button data-aba="${k}" class="${ST.aba===k?'ativo':''}${fch && ST.aba!==k?' hidden':''}">${IC[k] ? ico(k) : `<span class="ic">${ic}</span>`}<span>${r}</span>${k==='fila'&&ST.fila.length?`<span class="cont">${ST.fila.length}</span>`:''}${fase&&!TELAS[k]?'<span class="breve">em breve</span>':''}</button>`).join(''); }).join('');
+    `<button data-aba="${k}" class="${ST.aba===k || (window.MENU_PAI && MENU_PAI[ST.aba]===k)?'ativo':''}${fch && ST.aba!==k && !(window.MENU_PAI && MENU_PAI[ST.aba]===k)?' hidden':''}">${IC[k] ? ico(k) : `<span class="ic">${ic}</span>`}<span>${r}</span>${k==='fila'&&ST.fila.length?`<span class="cont">${ST.fila.length}</span>`:''}${fase&&!TELAS[k]?'<span class="breve">em breve</span>':''}</button>`).join(''); }).join('');
   $('#menu').querySelectorAll('[data-grupo]').forEach(a => a.onclick = () => { const g = a.dataset.grupo, l = menuAbertos(); const i = l.indexOf(g); if(i >= 0) l.splice(i, 1); else l.push(g);
     try{ localStorage.setItem('erp-menu-abertos', JSON.stringify(l)); }catch(e){} desenhaSoMenu(); });
   $('#menu').querySelectorAll('button').forEach(b=>b.onclick=async()=>{ ST.aba=b.dataset.aba; ST.busca=''; $('#menu').classList.remove('aberto'); if(!ehTelaApp(ST.aba)) await carregarSeVelho(); desenhar(); });
@@ -13877,7 +13877,7 @@ async function acCopiarDe(u){
    Os grupos "Projetos" e "Serviços (apps)" (telas internas, escondidas pelos setores) ficam como estão. */
 window.MENU_GUARDADAS = {};
 (() => {
-  const ROTULO = { cp_precos: 'Tabela de preços de compra', fn_pagar: 'A pagar e lançamentos', ped_cigam: 'Pedidos', os_cigam: 'Ordens de serviço', fs_notas_cigam: 'Notas fiscais (entrada e saída)',
+  const ROTULO = { cp_precos: 'Tabela de preços de compra', fn_pagar: 'A pagar e lançamentos', ped_cigam: 'Pedidos', os_cigam: 'Ordens de serviço', fs_notas_cigam: 'Notas fiscais (entrada e saída)', fn_notas_entrada: 'Notas fiscais',
     es_mov_cigam: 'Estoque e movimentos', vinculos: 'Vínculos com os apps' };
   const GRUPOS = [
     ['', ['inicio', 'chat']],
@@ -13885,15 +13885,16 @@ window.MENU_GUARDADAS = {};
     ['Vendas', ['orc', 'vd_express', 'pv_precos', 'vd_express_cfg']],
     ['Compras', ['cp_compras', 'cp_controle', 'cp_contatos', 'cp_precos', 'es_mov_cigam']],
     ['Serviços', ['os_cigam']],   // 25/11 (Júlio): nada de "Histórico do CIGAM" à parte — as telas fazem parte do ERP
-    ['Financeiro', ['fn_receber', 'fn_pedidos', 'fn_pagar', 'fn_fluxo', 'fn_caixa', 'fn_recibos', 'fn_pendencias', 'fn_notas_entrada', 'fn_notas_saida', 'fs_xml_cigam', 'fin_servicos', 'fin_projetos']],
-    ['Fiscal', ['fn_notas', 'fn_recebidas', 'fn_contabil', 'adm_fiscal', 'adm_cert', 'adm_regras']],
+    ['Financeiro', ['fn_receber', 'fn_pedidos', 'fn_pagar', 'fn_fluxo', 'fn_caixa', 'fn_recibos', 'fn_pendencias', 'fin_servicos', 'fin_projetos']],
+    ['Fiscal', ['fn_notas_entrada', 'fn_contabil',   // 01/12 (Júlio): um lugar só para nota fiscal — as outras telas viraram abas (NOTAS_ABAS, no fim deste arquivo)
+       'adm_fiscal', 'adm_cert', 'adm_regras']],
     ['Relatórios', ['fn_painel', 'fn_gerencial', 'fn_cnpj']],
     ['Administração', ['adm_usuarios', 'adm_menu', 'fn_plano', 'registro', 'adm_backup', 'vinculos', 'projetos', 'servicos']]
   ];
   /* fora do menu: Contatos (vazia; o contato fica na ficha da empresa) · Cobrança e Posição do cliente (estão dentro de A receber:
      "Precisa de você" e "Por cliente"; a posição também abre pela ficha da empresa) · Status das ordens de compra (mesmos dados de
      Ordens de compra) · Estoque antigo do ERP (vazio; o estoque em uso é o do app de Serviços) */
-  const GUARDAR = ['contatos', 'fn_cobranca', 'fn_posicao', 'cp_status', 'sv_estoque', 'obras', 'fila', 'cp_requisicoes', 'fs_notas_cigam', 'ped_cigam'];   // 26/11 (Júlio): Pedidos saiu do menu — repetia Orçamentos (9.860 de 9.880 já são orçamentos); abre pela lupa e pelos links   // notas juntas: abre pela ficha da empresa; no menu ficam Notas de entrada e Notas de saída   // 25/11: Obras e Aprovação saíram do menu (abrem por link, sino e busca)
+  const GUARDAR = ['contatos', 'fn_cobranca', 'fn_posicao', 'cp_status', 'sv_estoque', 'obras', 'fila', 'cp_requisicoes', 'fs_notas_cigam', 'ped_cigam', 'fn_notas_saida', 'fs_xml_cigam', 'fn_notas', 'fn_recebidas'];   // 26/11 (Júlio): Pedidos saiu do menu — repetia Orçamentos (9.860 de 9.880 já são orçamentos); abre pela lupa e pelos links   // notas juntas: abre pela ficha da empresa; no menu ficam Notas de entrada e Notas de saída   // 25/11: Obras e Aprovação saíram do menu (abrem por link, sino e busca)
   const INTERNOS = ['Projetos', 'Serviços (apps)'];
   const item = new Map(MENU.flatMap(g => g.itens.map(i => [i[0], i])));
   Object.entries(ROTULO).forEach(([k, r]) => { if(item.has(k)) item.get(k)[2] = r; });
@@ -13910,6 +13911,28 @@ window.MENU_GUARDADAS = {};
   MENU.splice(0, MENU.length, ...novo.filter(g => g.itens.length));
   if(typeof SETORES === 'object' && SETORES.adm) SETORES.adm.areas = GRUPOS.map(g => g[0]).filter(Boolean);
 })();
+
+/* =================== 01/12 (Júlio): "em Financeiro tem NF de entrada e saída, em Fiscal tem notas fiscais e notas recebidas —
+   cheio de local repetido, com alguns vazios" ===================
+   Fica UM item no menu (Fiscal → Notas fiscais) e as telas viram abas no topo dele. As telas em si não mudaram (acessos também não):
+   só saíram do menu. A aba só aparece para quem tem acesso àquela tela. */
+const NOTAS_ABAS = [['fn_notas_entrada', 'Entrada'], ['fn_notas_saida', 'Saída'], ['fs_xml_cigam', 'XML das notas'], ['fn_notas', 'Emitir nota pelo ERP'], ['fn_recebidas', 'Recebidas na SEFAZ']];
+window.MENU_PAI = Object.fromEntries(NOTAS_ABAS.slice(1).map(a => [a[0], 'fn_notas_entrada']));   // o menu marca "Notas fiscais" em qualquer uma das abas
+function notasAbasPoe(){
+  const c = document.getElementById('conteudo'); if(!c || !ST.eu) return;
+  const dentro = NOTAS_ABAS.some(a => a[0] === ST.aba), velho = document.getElementById('nfAbas');
+  if(!dentro){ if(velho) velho.remove(); return; }
+  if(velho && velho.dataset.aba === ST.aba && velho.parentNode === c && c.firstElementChild === velho) return;
+  if(velho) velho.remove();
+  const item = k => MENU.flatMap(g => g.itens).find(i => i[0] === k) || (window.MENU_GUARDADAS || {})[k];
+  const vis = NOTAS_ABAS.filter(([k]) => { const i = item(k); return i && TELAS[k] && menuVe(i); }); if(vis.length < 2) return;
+  const d = document.createElement('div'); d.id = 'nfAbas'; d.dataset.aba = ST.aba; d.className = 'abasLanc'; d.style.marginBottom = '12px';
+  d.innerHTML = vis.map(([k, r]) => `<button class="${ST.aba === k ? 'ativo' : ''}" data-nfaba="${k}">${r}</button>`).join('');
+  d.querySelectorAll('[data-nfaba]').forEach(b => b.onclick = () => { if(ST.aba === b.dataset.nfaba) return; ST.aba = b.dataset.nfaba; ST.busca = ''; desenhar(); });
+  c.prepend(d);
+}
+(() => { const c = document.getElementById('conteudo'); if(!c) return; let t = 0;
+  new MutationObserver(() => { if(t) return; t = setTimeout(() => { t = 0; try{ notasAbasPoe(); }catch(e){} }, 0); }).observe(c, { childList: true }); })();
 
 /* =================== 71 — A tela não troca sozinha (25/11, Júlio: "eu estava em orçamento express e do nada mudou para pedidos") ===================
    Causa: uma tela que demora para carregar (ex.: Pedidos, quase 10 mil linhas) terminava DEPOIS de a pessoa já ter ido para outra
