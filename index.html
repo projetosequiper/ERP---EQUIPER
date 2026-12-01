@@ -7624,8 +7624,9 @@ async function formOrc(id, pre){
     let h = !p ? '<option value="">— escolha o cliente —</option>'
       : (minhas.length > 1 ? '<option value="">Escolha a obra…</option>' : '') + minhas.map(o => `<option value="${o.id}">${esc(o.nome)}</option>`).join('')
         + `<option value="__nova">+ Nova obra: “${esc(p.apelido || p.nome)}” (criada ao aprovar)</option>`;
-    const outras = ST.obras.filter(o => (o.status !== 'inativo' || o.id === alvo) && !minhas.includes(o));
-    if(outras.length) h += `<optgroup label="${p ? 'Outras obras' : 'Obras'}">${outras.map(o => `<option value="${o.id}">${esc(o.nome)}</option>`).join('')}</optgroup>`;
+    /* 01/12 (Júlio): só os locais cadastrados do cliente — nada de lista com todas as obras. Exceção: a obra já gravada neste orçamento / vinda da obra ou da solicitação, para não sumir */
+    const extra = alvo && alvo !== '__nova' && !minhas.some(o => o.id === alvo) ? obra(alvo) : null;
+    if(extra) h += `<option value="${extra.id}">${esc(extra.nome)}${p ? ' (de outro cliente)' : ''}</option>`;
     sel.innerHTML = h;
     const ops = [...sel.options].map(x => x.value);
     sel.value = alvo && ops.includes(alvo) ? alvo : !p ? '' : minhas.length === 1 ? minhas[0].id : minhas.length ? '' : '__nova';
