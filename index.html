@@ -7822,9 +7822,12 @@ async function formOrc(id, pre){
       return oid;
     }catch(e){ return null; }
   }
-  if($('#bSalvar')) $('#bSalvar').onclick = async () => { const oid = await salvar(); if(oid){ fecharPainel(); if(ST.aba === 'orc') telaOrc(); formOrc(oid); } };
+  if($('#bSalvar')) $('#bSalvar').onclick = async () => { const oid = await salvar(); if(!oid) return;
+    /* 01/12 (Júlio: "o card fecha e depois abre"): salvar não fecha mais a ficha. Orçamento já existente fica como está (a lista atrás é atualizada);
+       orçamento novo é aberto de novo por cima, já com o número, sem passar pela tela vazia. */
+    ST._painelSujo = false; if(ST.aba === 'orc') telaOrc(); if(!id) formOrc(oid); };
   if($('#ocPdf')) $('#ocPdf').onclick = async () => { if(!travado){ const oid = await salvar(true); if(!oid) return; } pdfOrcamento(id); };
-  if($('#ocPdfPasta')) $('#ocPdfPasta').onclick = async () => { const h = await pdfPasta(false, O.tipo); if(!h) return; if(!travado){ const oid = await salvar(true); if(!oid) return; } pdfSalvarNaPasta([() => pdfOrcamento(id, null, { arquivo: true })], O.tipo); };
+  if($('#ocPdfPasta')) $('#ocPdfPasta').onclick = async () => { const h = await pdfPasta(false, O.tipo); if(!h) return; if(!travado){ const oid = await salvar(true); if(!oid) return; } if(!await orcConfirmaZerados([id])) return; pdfSalvarNaPasta([() => pdfOrcamento(id, null, { arquivo: true })], O.tipo); };
   if($('#ocEnv')) $('#ocEnv').onclick = async () => { const oid = await salvar(true); if(!oid) return; try{ await exec(sb.from('orcamentos').update({ etapa:'enviado' }).eq('id', oid), 'Marcado como enviado ao cliente.'); fecharPainel(); telaOrc(); }catch(e){} };
   if($('#ocCrm')) $('#ocCrm').onclick = () => formContatoCRM({ pessoa_id: O.pagador_id, obra_id: O.obra_id, orcamento_id: id, assunto: 'Orçamento' }, () => formOrc(id));
   if($('#ocOnline')) $('#ocOnline').onclick = async () => { if(!travado){ const oid = await salvar(true); if(!oid) return; } abrirPropostaOnline(id); };
@@ -7860,6 +7863,20 @@ async function formOrc(id, pre){
 /* =================== PDF do orçamento =================== */
 /* juntos (opcional): ids de vários orçamentos do MESMO cliente para sair num PDF só — um pedido por orçamento, com o número de cada um,
    e resumo/total/parcelas pela SOMA (25/11, Júlio: os orçamentos do Express num arquivo único). O cabeçalho e a condição vêm do primeiro. */
+/* 01/12 (Júlio): ao gravar o PDF na pasta, avisa se algum item está com valor zerado (título não conta), para conferir se não foi engano.
+   Devolve true para seguir e gravar, false se a pessoa quiser voltar e conferir. */
+async function orcConfirmaZerados(ids){
+  try{
+    const [gq, oq] = await Promise.all([ sb.from('orcamento_grupos').select('id,orcamento_id,titulo').in('orcamento_id', ids), sb.from('orcamentos').select('id,numero').in('id', ids) ]);
+    const gs = gq.data || []; if(!gs.length) return true;
+    const iq = await sb.from('orcamento_itens').select('grupo_id,codigo,descricao,tipo,quantidade,ordem').in('grupo_id', gs.map(g => g.id)).eq('preco_unit', 0).neq('tipo', 'titulo').order('ordem');
+    const z = iq.data || []; if(!z.length) return true;
+    const G = Object.fromEntries(gs.map(g => [g.id, g])), N = Object.fromEntries((oq.data || []).map(o => [o.id, o.numero])), varios = ids.length > 1;
+    const lin = z.slice(0, 10).map(i => { const g = G[i.grupo_id] || {}; return '• ' + (varios ? '<b>' + numOrc(N[g.orcamento_id]) + '</b> · ' : '') + (g.titulo && !/^itens$/i.test(g.titulo) ? esc(g.titulo) + ' · ' : '') + (i.codigo ? esc(i.codigo) + ' ' : '') + esc(i.descricao || '(sem descrição)'); }).join('<br>');
+    return await modal('Item com valor zerado', `${z.length === 1 ? 'Há <b>1 item</b> com valor R$ 0,00' : `Há <b>${z.length} itens</b> com valor R$ 0,00`} neste orçamento:<div style="margin:8px 0;font-size:13px">${lin}${z.length > 10 ? `<br>… e mais ${z.length - 10}` : ''}</div>Confira se não foi engano antes de gravar o PDF na pasta.`,
+      [['Voltar e conferir', false], ['Gravar assim mesmo', true, 'pri']]);
+  }catch(e){ return true; }   // se não deu para conferir, não trava o PDF
+}
 async function pdfOrcamento(id, juntos, opt){   // opt.arquivo: devolve o arquivo PDF (sem abrir janela)
   const [a, b] = await Promise.all([ sb.from('orcamentos').select('*').eq('id', id).single(), sb.from('orcamento_grupos').select('*, orcamento_itens(*)').eq('orcamento_id', id).order('ordem') ]);
   if(a.error) return aviso('Erro', esc(erroBanco(a.error)));
@@ -8260,7 +8277,8 @@ async function telaExpress(){
   document.querySelectorAll('[data-xorc2]').forEach(a => a.onclick = e => { e.preventDefault(); abrirOrc(a.dataset.xorc2); });
   if($('#xPdfTodos')) $('#xPdfTodos').onclick = pdfTodos;
   /* 26/11: grava na pasta o PDF único (quando há mais de um pedido) e um PDF de cada pedido */
-  if($('#xPdfPasta')) $('#xPdfPasta').onclick = () => { const ids = X.inst.filter(i => i.orc).map(i => i.orc.id); if(!ids.length) return;
+  if($('#xPdfPasta')) $('#xPdfPasta').onclick = async () => { const ids = X.inst.filter(i => i.orc).map(i => i.orc.id); if(!ids.length) return;
+    if(!await orcConfirmaZerados(ids)) return;
     pdfSalvarNaPasta((ids.length > 1 ? [() => pdfOrcamento(ids[0], ids, { arquivo: true })] : []).concat(ids.map(id => () => pdfOrcamento(id, null, { arquivo: true })))); };
   $('#xGerar').onclick = async () => {
     const cli = pega(); if(!cli) return aviso('Cliente', 'Escolha o cliente do orçamento.');
