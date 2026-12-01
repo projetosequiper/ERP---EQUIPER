@@ -83,7 +83,7 @@ window.__ponteCfg={sobDemanda:true,tabela:'app_servicos_nos',prefixo:'ERPTESTE-S
     nos.forEach(function(x){ conds.push('caminho.eq.'+asp(x.k)); conds.push('caminho.like.'+asp(x.k+'/*')); });
     lins.forEach(function(x){ conds.push('caminho.eq.'+asp(x.k)); });
     // consultas com muitos pedidos são divididas (endereço não pode ficar enorme)
-    var lotes = []; for(var i=0;i<conds.length;i+=40) lotes.push(conds.slice(i,i+40));
+    var lotes = []; for(var i=0;i<conds.length;i+=20) lotes.push(conds.slice(i,i+20));   // 01/12: lotes menores (10 partes): cada um volta com menos de 1000 linhas e não precisa de uma 2ª rodada de páginas
     Promise.all(lotes.map(function(c){ return grupo(function(q){ return q.or(c.join(',')); }, aplicarLinha); })).catch(erroLer).then(function(){
       nos.forEach(function(x){ noOk[x.k] = true; x.ok(); }); lins.forEach(function(x){ linOk[x.k] = true; x.ok(); });
     });
@@ -91,8 +91,27 @@ window.__ponteCfg={sobDemanda:true,tabela:'app_servicos_nos',prefixo:'ERPTESTE-S
   function pede(fila, mapa, k){ if(!mapa[k]) mapa[k] = new Promise(function(ok){ fila.push({k:k, ok:ok}); if(!filaT) filaT = setTimeout(despacha, 0); }); return mapa[k]; }
   function carregaTudoMesmo(){ if(!tudoCarga) tudoCarga = (sb ? grupo(function(q){ return q; }, aplicarLinha).catch(erroLer) : Promise.resolve()).then(function(){ tudoCarga.feito = true; }); return tudoCarga; }
   function temNaMemoria(caminho){ if(!SOB || (tudoCarga && tudoCarga.feito)) return true; var k = noDe(caminho); return !!(noOk[k] || noCarga[k] || linOk[caminho] || linCarga[caminho]); }
+  /* 01/12 (Júlio: Serviços levava ~40 s para abrir; em internet de celular cada ida e volta custa segundos e o app pedia os nós
+     um depois do outro, ~15 vezes em fila): o app lembra o que pediu ao abrir (por parte: Gestor, Técnico…) e na vez seguinte busca
+     tudo de uma vez, em paralelo. Na primeira vez usa a lista PRE_PADRAO. */
+  var PRE_MODO = String(window.__erpModo || (window.top !== window && window.top.__erpPerfilApp) || 'x'), PRE_CHAVE = 'erpPreNos:' + PRE_MODO, PRE_T0 = Date.now(), PRE_VISTOS = {};
+  var PRE_BASE = ['techRoster', 'users', 'usersPrivado', 'catalogoEquip', 'services', 'imported_2026-09-15_v1', 'imported_preventivas_v1', 'estoque_seed_v1', 'equipCatalogoImportDone', 'clients', 'estoque', 'estoqueAjustes', 'estoqueCategorias', 'estoqueMovimentacoes', 'estoqueRetiradas', 'estoqueUltimoRelatorioCompra', 'preventivoUnidades', 'techPhones', 'maintenanceContracts', 'extraContacts'];
+  var PRE_OFI = ['oficinaEquipamentos', 'oficinaStaleThresholdDays', 'oficinaPecasCatalogo', 'oficinaEquipCatalogo'];
+  var PRE_PADRAO = PRE_MODO === 'tech' ? PRE_BASE.concat(PRE_OFI, ['quadrosTipos', 'quadrosComando', 'ordensServico', 'obrasPedidos', 'preventivoRelatorios', 'obraInstalacao']) : PRE_BASE.concat(PRE_OFI);
+  function preGuarda(p){
+    try{ var ps = String(p||'').split('/').filter(Boolean); if(!ps.length || Date.now() - PRE_T0 > 25000) return;
+      var ehLinha = ps.length > 1; if(ehLinha && ps[0] !== 'authUsers') return;   // linhas de fotos/mídia mudam a cada vez: só a do próprio usuário
+      var c = ps.join('/'); if(PRE_VISTOS[c]) return; PRE_VISTOS[c] = 1;
+      var l = JSON.parse(localStorage.getItem(PRE_CHAVE) || '[]'); if(l.indexOf(c) < 0 && l.length < 60){ l.push(c); localStorage.setItem(PRE_CHAVE, JSON.stringify(l)); } }catch(e){} }
+  function preBusca(){
+    var l = []; try{ l = JSON.parse(localStorage.getItem(PRE_CHAVE) || '[]'); }catch(e){}
+    PRE_PADRAO.forEach(function(c){ if(l.indexOf(c) < 0) l.push(c); });
+    l.forEach(function(c){ try{ if(c === 'authUsers') return; carregaCaminho(c); }catch(e){} });
+    // a linha da própria conta (authUsers/<uid>) também vai junto
+    try{ if(sb && sb.auth && sb.auth.getSession) sb.auth.getSession().then(function(r){ var u = r && r.data && r.data.session && r.data.session.user; if(u && !noCarga['authUsers'] ) carregaCaminho('authUsers/' + u.id); }); }catch(e){} }
   function carregaCaminho(p){
     if(!SOB) return Promise.resolve();
+    preGuarda(p);
     var k = noDe(p); if(!k) return carregaTudoMesmo();                       // a raiz inteira (raro)
     if(tudoCarga) return tudoCarga; if(noCarga[k]) return noCarga[k];
     var lin = linhaDe(p);
@@ -255,6 +274,7 @@ window.__ponteCfg={sobDemanda:true,tabela:'app_servicos_nos',prefixo:'ERPTESTE-S
   async function carregarTudo(){
     if(!sb){ faixa('ERP TESTE · sem conexão com o banco do ERP', '#d0151b'); prontoOk(); return; }
     if(!SOB){ try{ await grupo(function(q){ return q; }, function(l){ porNaArvore(l.caminho, l.valor); }); }catch(e){ erroLer(e); } }
+    else preBusca();   // 01/12: pede de uma vez tudo que o app costuma pedir ao abrir (em vez de um por vez)
     prontoOk();
     try{
       sb.channel('ch-'+TABELA).on('postgres_changes', { event:'*', schema:'public', table:TABELA }, function(m){
