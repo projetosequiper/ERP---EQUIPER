@@ -11886,13 +11886,14 @@ Object.assign(TELAS, { pv_precos: telaPrecosVenda });
    Vendas → Tabela de preços de venda mostra o que veio da tela Preços do CIGAM (importar_tabela_cigam.py):
    venda = PADRAO; compra = a tabela do ICMS do item (IMPOR2, NACION, SUBST1…) ou de custo de kit (KITS, QUADRO, MONT1).
    Item fora da tabela não aparece e fica sem preço no cadastro. As abas antigas (notas de compra, margem por fornecedor) continuam ao lado. */
-const TPX = { rows: null, em: null, lido: 0 };
+const TPX = { rows: null, em: null, lido: 0, tabs: [] };   // tabs = cadastro das tabelas de compra (script 113)
 async function telaTabelaPrecos(modo, topo, liga){
   carregandoTela();
   const seq = ST._tpSeq = (ST._tpSeq || 0) + 1, compra = modo === 'compra', titulo = compra ? 'Tabela de preços de compra' : 'Tabela de preços de venda';
   if(!TPX.rows || Date.now() - TPX.lido > 60000){   // relê a cada minuto (a ficha do material pode ter mudado um preço)
     const [r, e] = await Promise.all([tudo(() => sb.from('produtos').select('id,codigo,descricao,unidade,preco,custo,margem,custo_tabela,preco_cigam,preco_cigam_data').not('preco_cigam', 'is', null).order('codigo')),
       sb.from('cigam_tabela_precos').select('importado_em').limit(1)]);
+    const tq = await sb.from('precos_tabelas').select('codigo,nome,margem').order('codigo'); TPX.tabs = tq.error ? null : (tq.data || []);   // null = falta o script 113 (fica só para consulta)
     if(seq !== ST._tpSeq) return;
     if(r.error || e.error){ $('#conteudo').innerHTML = `<div class="card"><h2>${titulo}</h2>${topo}<p class="vazio">Falta rodar os scripts <b>97</b> e <b>98</b> (tabelas de preço).</p></div>`; return liga(); }
     TPX.rows = r.data || []; TPX.lido = Date.now(); TPX.em = e.data && e.data[0] ? e.data[0].importado_em : null;
@@ -11900,7 +11901,9 @@ async function telaTabelaPrecos(modo, topo, liga){
   const tabDe = p => p.custo_tabela ? String(p.custo_tabela).split(' · ')[0] : '', nomeTab = {};
   TPX.rows.forEach(p => { if(p.custo_tabela) nomeTab[tabDe(p)] = String(p.custo_tabela).split(' · ').slice(1).join(' · '); });
   const conta = {}; TPX.rows.forEach(p => { const t = tabDe(p) || '-'; conta[t] = (conta[t] || 0) + 1; });
-  const tabs = Object.keys(nomeTab).sort((a, b) => conta[b] - conta[a]), sel = ST.tpTab || '';
+  (TPX.tabs || []).forEach(t => { nomeTab[t.codigo] = t.nome; });   // tabelas cadastradas aparecem mesmo sem itens
+  const tabs = Object.keys(nomeTab).sort((a, b) => (conta[b] || 0) - (conta[a] || 0) || a.localeCompare(b)), sel = ST.tpTab || '';
+  const edita = compra && !!TPX.tabs && nivelTela('cp_precos') >= 3;
   const base = TPX.rows.filter(p => sel === '-' ? !p.custo_tabela : sel ? tabDe(p) === sel : (compra ? !!p.custo_tabela : true));
   const b = norm(ST.busca), l = base.filter(p => !b || norm(p.codigo + ' ' + p.descricao + ' ' + (p.custo_tabela || '')).temTudo(b));
   const fator = p => p.custo > 0 && p.preco_cigam > 0 ? (Number(p.preco_cigam) / Number(p.custo)) : null, fx = v => v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -11911,10 +11914,11 @@ async function telaTabelaPrecos(modo, topo, liga){
   $('#conteudo').innerHTML = `<div class="card"><h2>${titulo}</h2>${topo}
       <div class="barra"><select id="tpTab" style="max-width:100%;flex:1 1 280px">
           <option value="">${compra ? 'Todas as tabelas de compra' : 'Todos os itens da tabela de venda'} · ${compra ? TPX.rows.filter(p => p.custo_tabela).length : TPX.rows.length} itens</option>
-          ${tabs.map(t => `<option value="${esc(t)}"${sel === t ? ' selected' : ''}>${esc(t)} · ${esc(nomeTab[t])} · ${conta[t]} itens</option>`).join('')}
+          ${tabs.map(t => `<option value="${esc(t)}"${sel === t ? ' selected' : ''}>${esc(t)} · ${esc(nomeTab[t])} · ${conta[t] || 0} itens</option>`).join('')}
           ${compra ? '' : `<option value="-"${sel === '-' ? ' selected' : ''}>Sem tabela de compra (só preço de venda) · ${conta['-'] || 0} itens</option>`}</select>
-        <input type="search" id="busca" placeholder="Produto ou código…" value="${esc(ST.busca)}" style="flex:1 1 180px"><label style="display:none"><input type="checkbox" id="vInat"></label></div>
-      <p class="muted" style="font-size:12px">${compra ? 'Preço de compra de cada item na tabela (a do ICMS do item) e o preço de venda que sai dele (compra × margem da tabela).' : 'Preço de venda da tabela PADRAO — é o que entra nos orçamentos e no Express.'}
+        <input type="search" id="busca" placeholder="Produto ou código…" value="${esc(ST.busca)}" style="flex:1 1 180px"><label style="display:none"><input type="checkbox" id="vInat"></label>
+        ${edita ? '<button class="btn" id="tpTabs" title="Criar, alterar ou excluir tabelas de compra">⚙ Tabelas</button><button class="btn pri" id="tpNovo">+ Incluir item</button>' : ''}</div>
+      <p class="muted" style="font-size:12px">${edita ? 'Clique num item para mudar o preço de compra, a tabela ou o preço de venda. ' : ''}${compra ? 'Preço de compra de cada item na tabela (a do ICMS do item) e o preço de venda que sai dele (compra × margem da tabela).' : 'Preço de venda da tabela PADRAO — é o que entra nos orçamentos e no Express.'}
         Item que não está na tabela fica <b>sem preço</b> no cadastro.${TPX.em ? ' Tabela atualizada em ' + dataBR(String(TPX.em).slice(0, 10)) + '.' : ''}</p>
       <div style="overflow-x:auto"><table class="reg" id="tpLista"><thead><tr><th>Cód.</th><th>Produto</th>${compra ? '<th>Tabela de compra</th><th style="text-align:right">Preço de compra</th><th style="text-align:right">Margem</th><th style="text-align:right">Preço de venda</th>'
         : '<th style="text-align:right">Preço de venda</th><th style="text-align:right">Preço de compra</th><th>Tabela de compra</th><th style="text-align:right">Margem</th>'}<th>Desde</th></tr></thead><tbody>
@@ -11923,9 +11927,100 @@ async function telaTabelaPrecos(modo, topo, liga){
       ${l.length > 600 ? `<p class="muted">Mostrando 600 de ${l.length}. Use a busca ou escolha uma tabela.</p>` : `<p class="muted" style="font-size:12px">${l.length} ${l.length === 1 ? 'item' : 'itens'}.</p>`}</div>`;
   liga(); ligaBarra(null);
   $('#tpTab').onchange = e => { ST.tpTab = e.target.value; desenhar(); };
-  if(typeof formProduto === 'function') document.querySelectorAll('#tpLista [data-tp]').forEach(tr => tr.onclick = () => formProduto(tr.dataset.tp));
+  document.querySelectorAll('#tpLista [data-tp]').forEach(tr => tr.onclick = () => edita ? formItemTabela(TPX.rows.find(p => p.id === tr.dataset.tp)) : typeof formProduto === 'function' && formProduto(tr.dataset.tp));
+  if($('#tpNovo')) $('#tpNovo').onclick = () => formItemTabela(null, sel && sel !== '-' ? sel : '');
+  if($('#tpTabs')) $('#tpTabs').onclick = formTabelasPreco;
   expRegistra(() => [expCols(titulo, [['Código', p => p.codigo], ['Produto', p => p.descricao], ['Un.', p => p.unidade || ''], ['Tabela de compra', p => p.custo_tabela || ''],
     ['Preço de compra', p => p.custo != null ? R$(p.custo) : ''], ['Margem', p => fator(p) ? fx(fator(p)) : ''], ['Preço de venda (tabela)', p => R$(p.preco_cigam)], ['Preço de venda no ERP', p => R$(p.preco)], ['Desde', p => p.preco_cigam_data ? dataBR(p.preco_cigam_data) : '']], l)]);
+}
+
+/* ============ 01/12 (Júlio): tabelas de compra editáveis no ERP (script 113) ============
+   "preciso poder criar e alterar ou excluir tipos de tabelas, criar e alterar itens dentro das tabelas" */
+const tpFator = v => v == null || v === '' ? '' : Number(v).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 4 });
+const tpRefaz = () => { TPX.rows = null; if(['cp_precos', 'pv_precos'].includes(ST.aba)) desenhar(); };
+/* ficha do item na tabela: P = material já na tabela (ou null para incluir um); tabIni = tabela já escolhida no filtro */
+function formItemTabela(P, tabIni){
+  const tabs = TPX.tabs || [], tabDoP = P && P.custo_tabela ? String(P.custo_tabela).split(' · ')[0] : (tabIni || '');
+  let prod = P || null;
+  abrirPainel(`<div class="cab"><h2>${P ? 'Item da tabela de compra' : 'Incluir item na tabela de compra'}</h2><button class="btn peq" style="margin-left:auto" data-fechar>Fechar</button></div>
+    <div class="card"><div class="grade">
+      <div class="campo largo"><span>Material *</span>${P ? `<b style="font-size:15px">${esc(P.codigo)} · ${esc(P.descricao)}</b><span><a href="#" id="tiFicha">abrir a ficha do material</a></span>`
+        : `<div style="position:relative"><input id="tiBusca" autocomplete="off" placeholder="Digite o código ou a descrição do material…"><div id="tiSug" class="sugestoes"></div></div>
+           <span id="tiInfo" class="muted" style="font-size:12px">Só entra material já cadastrado. Não achou? <a href="#" id="tiNovoMat">Cadastrar material novo</a> e depois incluir aqui.</span>`}</div>
+      <label class="campo largo">Tabela de compra *<select id="tiTab"><option value="">— escolha —</option>${tabs.map(t => `<option value="${esc(t.codigo)}" data-m="${t.margem ?? ''}" ${t.codigo === tabDoP ? 'selected' : ''}>${esc(t.codigo)} · ${esc(t.nome)}${t.margem != null ? ' · margem × ' + tpFator(t.margem) : ' · sem margem fixa'}</option>`).join('')}</select></label>
+      <label class="campo">Preço de compra (R$) *<input id="tiCusto" inputmode="decimal" value="${P && P.custo != null ? fmt3(P.custo) : ''}"></label>
+      <label class="campo">Margem (× sobre a compra)<input id="tiFat" inputmode="decimal" placeholder="ex.: 1,60"></label>
+      <label class="campo">Preço de venda (R$) *<input id="tiVenda" inputmode="decimal" value="${P && P.preco_cigam != null ? fmt3(P.preco_cigam) : ''}"></label>
+    </div><p class="muted" style="font-size:12px;margin-bottom:0">Preço de venda = compra × margem. Mudou a compra ou a margem, a venda é refeita; se digitar a venda, a margem é que se ajusta. O preço de venda vale para os orçamentos novos.</p></div>
+    <div class="rodape">${P && P.custo_tabela ? '<button class="btn" id="tiTirar" style="color:var(--verm)">Tirar da tabela</button>' : ''}<button class="btn pri" id="tiSalvar">Salvar</button></div>`);
+  const fatTab = () => { const o = $('#tiTab').selectedOptions[0]; return o && o.dataset.m ? Number(o.dataset.m) : null; };
+  const poeFat = f => { $('#tiFat').value = f ? tpFator(Math.round(f * 10000) / 10000) : ''; };
+  const refazVenda = () => { const c = num($('#tiCusto').value), f = num($('#tiFat').value); if(c > 0 && f > 0) $('#tiVenda').value = fmt3(Math.round(c * f * 100) / 100); };
+  // margem inicial: a do próprio item (venda ÷ compra) ou a da tabela
+  poeFat(P && P.custo > 0 && P.preco_cigam > 0 ? Number(P.preco_cigam) / Number(P.custo) : fatTab());
+  $('#tiTab').onchange = () => { const f = fatTab(); if(f){ poeFat(f); refazVenda(); } };
+  $('#tiCusto').oninput = refazVenda; $('#tiFat').oninput = refazVenda;
+  $('#tiVenda').oninput = () => { const c = num($('#tiCusto').value), v = num($('#tiVenda').value); if(c > 0 && v > 0) poeFat(v / c); };
+  if($('#tiFicha')) $('#tiFicha').onclick = e => { e.preventDefault(); if(typeof formProduto === 'function') formProduto(P.id); };
+  if($('#tiNovoMat')) $('#tiNovoMat').onclick = e => { e.preventDefault(); if(typeof formProduto === 'function') formProduto(null); };
+  if($('#tiBusca')){ let t; $('#tiBusca').oninput = e => { prod = null; clearTimeout(t); t = setTimeout(async () => { const q = e.target.value.trim(); if(q.length < 2 && !/^\d$/.test(q)) return $('#tiSug').innerHTML = '';
+      const r = await buscaProdutos(q, null); if($('#tiBusca').value.trim() !== q) return;
+      $('#tiSug').innerHTML = r.slice(0, 30).map(x => `<div class="sug" data-tis="${x.id}"><b>${esc(x.codigo)}</b> · ${esc(x.descricao)}</div>`).join('') || '<div class="sug muted">Nenhum material com esse nome.</div>';
+      $('#tiSug').querySelectorAll('[data-tis]').forEach(d => d.onclick = async () => { const x = r.find(y => y.id === d.dataset.tis); $('#tiSug').innerHTML = ''; $('#tiBusca').value = x.codigo + ' · ' + x.descricao;
+        const pq = await sb.from('produtos').select('id,codigo,descricao,custo,custo_tabela,preco,preco_cigam').eq('id', x.id).single(); prod = pq.data || x;
+        if(prod.custo_tabela){ $('#tiInfo').innerHTML = `Este material <b>já está</b> na tabela ${esc(String(prod.custo_tabela).split(' · ')[0])} (compra ${R$(prod.custo)}). Salvando aqui, ele passa para a tabela escolhida.`; if(!$('#tiCusto').value) $('#tiCusto').value = fmt3(prod.custo); }
+        else $('#tiInfo').textContent = 'Material escolhido.' + (Number(prod.preco) > 0 ? ' Preço de venda hoje no cadastro: ' + R$(prod.preco) + '.' : '');
+        $('#tiCusto').focus(); }); }, 250); }; setTimeout(() => $('#tiBusca').focus(), 50); }
+  $('#tiSalvar').onclick = async () => {
+    if(!prod) return aviso('Falta o material', 'Digite o código ou a descrição e clique no material da lista.');
+    const tab = $('#tiTab').value, c = num($('#tiCusto').value), v = num($('#tiVenda').value);
+    if(!tab) return aviso('Falta a tabela', 'Escolha em qual tabela de compra o item fica.');
+    if(!(c > 0)) return aviso('Falta o preço de compra', 'Informe o preço de compra do item.');
+    if(!(v > 0)) return aviso('Falta o preço de venda', 'Informe a margem ou o preço de venda.');
+    if(v < c && !await modal('Venda menor que a compra', `O preço de venda (${R$(v)}) está <b>menor</b> que o de compra (${R$(c)}). É isso mesmo?`, [['Voltar', false], ['Salvar assim', true, 'pri']])) return;
+    const r = await sb.rpc('preco_tabela_item', { p_produto: prod.id, p_tabela: tab, p_custo: c, p_venda: v });
+    if(r.error) return aviso('Não foi possível salvar', esc(erroBanco(r.error)));
+    toast(P ? 'Item atualizado.' : 'Item incluído na tabela.'); fecharPainel(); tpRefaz(); };
+  if($('#tiTirar')) $('#tiTirar').onclick = async () => {
+    if(!await modal('Tirar da tabela?', `<b>${esc(P.codigo)} · ${esc(P.descricao)}</b> sai da tabela de compra e fica sem preço de compra. O material e o preço de venda continuam no cadastro.`, [['Cancelar', false], ['Tirar da tabela', true, 'verm']])) return;
+    const r = await sb.rpc('preco_tabela_item', { p_produto: P.id, p_tabela: '', p_custo: null, p_venda: null });
+    if(r.error) return aviso('Não foi possível tirar', esc(erroBanco(r.error)));
+    toast('Item tirado da tabela.'); fecharPainel(); tpRefaz(); };
+}
+/* cadastro das tabelas de compra: criar, mudar código / nome / margem, excluir */
+async function formTabelasPreco(){
+  const [tq, pq] = await Promise.all([sb.from('precos_tabelas').select('codigo,nome,margem').order('codigo'), tudo(() => sb.from('produtos').select('id,custo_tabela').not('custo_tabela', 'is', null).order('id'))]);
+  if(tq.error) return aviso('Erro', esc(erroBanco(tq.error)));
+  const tabs = TPX.tabs = tq.data || [], conta = {}; (pq.data || []).forEach(p => { const k = String(p.custo_tabela).split(' · ')[0]; conta[k] = (conta[k] || 0) + 1; });
+  const linha = (t, i) => `<tr data-tl="${i}"><td><input data-tc="codigo" value="${esc(t.codigo)}" style="width:110px;text-transform:uppercase" placeholder="CÓDIGO"></td><td><input data-tc="nome" value="${esc(t.nome)}" placeholder="Nome da tabela (ex.: ICMS 12%)"></td>
+      <td><input data-tc="margem" inputmode="decimal" value="${tpFator(t.margem)}" style="width:90px;text-align:right" placeholder="ex.: 1,60"></td><td style="text-align:right">${i < 0 ? '' : (conta[t.codigo] || 0)}</td>
+      <td style="white-space:nowrap">${i < 0 ? '<button class="btn pri peq" data-tsalva="-1">Criar tabela</button>' : `<button class="btn peq" data-tsalva="${i}">Salvar</button> <button class="btn peq" data-tdel="${i}" title="Excluir a tabela">✕</button>`}</td></tr>`;
+  abrirPainel(`<div class="cab"><h2>Tabelas de preços de compra</h2><button class="btn peq" style="margin-left:auto" data-fechar>Fechar</button></div>
+    <div class="card"><p class="muted" style="font-size:12px;margin-top:0">Margem = quanto a venda é em cima da compra (1,60 = compra × 1,60). Deixe em branco se a tabela não tem margem fixa — aí o preço de venda é posto item a item.</p>
+      <div style="overflow-x:auto"><table class="reg" id="tpCad"><thead><tr><th>Código</th><th>Nome</th><th style="text-align:right">Margem ×</th><th style="text-align:right">Itens</th><th></th></tr></thead><tbody>
+        ${tabs.map(linha).join('')}<tr><td colspan="5" style="background:var(--fundo2,#f4f4f6);font-weight:600;font-size:12px">Nova tabela</td></tr>${linha({ codigo: '', nome: '', margem: null }, -1)}</tbody></table></div></div>`);
+  $('#folha').style.width = 'min(900px,100%)'; ST._painelSujo = false;   // acabou de (re)abrir: nada pendente
+  const le = tr => ({ codigo: tr.querySelector('[data-tc=codigo]').value.trim().toUpperCase(), nome: tr.querySelector('[data-tc=nome]').value.trim(), margem: tr.querySelector('[data-tc=margem]').value.trim() ? num(tr.querySelector('[data-tc=margem]').value) : null });
+  document.querySelectorAll('#tpCad [data-tsalva]').forEach(b => b.onclick = async () => {
+    const i = +b.dataset.tsalva, t = i < 0 ? null : tabs[i], d = le(b.closest('tr')), n = t ? (conta[t.codigo] || 0) : 0;
+    if(!d.codigo) return aviso('Falta o código', 'Dê um código curto para a tabela (ex.: NACION).');
+    if(d.margem != null && !(d.margem > 0)) return aviso('Margem inválida', 'A margem é um número como 1,60. Deixe em branco se não tem margem fixa.');
+    let rec = false;
+    if(t && n && d.margem != null && Number(d.margem) !== Number(t.margem)){
+      const x = await modal('Mudou a margem', `A margem da tabela ${esc(t.codigo)} passa de ${t.margem != null ? '× ' + tpFator(t.margem) : '(sem margem)'} para <b>× ${tpFator(d.margem)}</b>.<br><br>Refazer o <b>preço de venda</b> dos ${n} itens desta tabela (compra × ${tpFator(d.margem)})?`,
+        [['Cancelar', null], ['Não, só guardar a margem', false], ['Sim, refazer os preços', true, 'pri']]);
+      if(x === null) return; rec = x; }
+    const r = await sb.rpc('preco_tabela_salvar', { p_antigo: t ? t.codigo : '', p_codigo: d.codigo, p_nome: d.nome, p_margem: d.margem, p_recalcular: rec });
+    if(r.error) return aviso('Não foi possível salvar', esc(erroBanco(r.error)));
+    if(t && ST.tpTab === t.codigo) ST.tpTab = d.codigo;
+    toast(!t ? 'Tabela criada.' : rec ? `Tabela salva · ${r.data} preço(s) de venda refeito(s).` : 'Tabela salva.'); TPX.rows = null; await formTabelasPreco(); tpRefaz(); });
+  document.querySelectorAll('#tpCad [data-tdel]').forEach(b => b.onclick = async () => {
+    const t = tabs[+b.dataset.tdel], n = conta[t.codigo] || 0;
+    if(!await modal('Excluir a tabela?', `Excluir a tabela <b>${esc(t.codigo)} · ${esc(t.nome)}</b>?${n ? `<br><br>Os <b>${n} itens</b> dela ficam <b>sem tabela de compra</b> (continuam no cadastro, com o preço de venda que têm). Se a ideia é passar os itens para outra tabela, faça isso antes.` : ' Ela não tem itens.'}`, [['Cancelar', false], ['Excluir', true, 'verm']])) return;
+    const r = await sb.rpc('preco_tabela_excluir', { p_codigo: t.codigo });
+    if(r.error) return aviso('Não foi possível excluir', esc(erroBanco(r.error)));
+    if(ST.tpTab === t.codigo) ST.tpTab = '';
+    toast('Tabela excluída.'); TPX.rows = null; await formTabelasPreco(); tpRefaz(); });
 }
 
 /* ================== Compras por cliente · contatos de fornecedores · envio da OC (script 106) ==================
