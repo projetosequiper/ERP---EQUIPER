@@ -4127,23 +4127,27 @@ ST.com = null;
 /* telaComissoes (por período) → mod/64_comissoes_periodo.js */
 
 /* =================== Dimensionamento (motor atual, ligado à obra) =================== */
-ST.dimObra = null;
+ST.dimObra = null;   // { obra, id } — 02/12 (script 115): uma obra pode ter mais de um dimensionamento (id = null → cálculo novo)
 async function telaDimensionamento(){
-  if(ST.dimObra) return abrirDimensionamento(ST.dimObra);
+  if(ST.dimObra) return abrirDimensionamento(ST.dimObra.obra, ST.dimObra.id);
   carregandoTela();
-  const r = await sb.from('dimensionamentos').select('obra_id,atualizado_em');
+  const r = await sb.from('dimensionamentos').select('id,obra_id,titulo,atualizado_em').order('atualizado_em', { ascending: false });
   if(r.error) return aviso('Erro ao carregar', esc(erroBanco(r.error)));
-  const tem = Object.fromEntries((r.data||[]).map(x => [x.obra_id, x.atualizado_em]));
-  const l = filtra(ST.obras, o => o.nome).sort((x, y) => (tem[y.id] ? 1 : 0) - (tem[x.id] ? 1 : 0) || x.nome.localeCompare(y.nome));
-  $('#conteudo').innerHTML = `<div class="card"><h2>Dimensionamento <span class="muted" style="font-weight:400">· escolha a obra</span></h2>
-    <div class="barra"><input type="search" id="busca" placeholder="Buscar obra…" value="${esc(ST.busca)}"><label class="muted" style="display:none"><input type="checkbox" id="vInat"></label></div>
-    ${l.map(o => `<div class="item" data-dim="${o.id}" style="cursor:pointer"><div><div class="nome">${esc(o.nome)}</div><div class="sub">${tem[o.id] ? '✓ cálculo salvo · ' + fmtData(tem[o.id]) : 'sem cálculo ainda'}</div></div><div class="acoes"><button class="btn peq">${tem[o.id]?'Abrir':'Começar'}</button></div></div>`).join('') || '<div class="vazio">Nenhuma obra.</div>'}</div>`;
+  const tem = {}; (r.data||[]).forEach(x => (tem[x.obra_id] = tem[x.obra_id] || []).push(x));
+  const l = filtra(ST.obras, o => o.nome + ' ' + (tem[o.id] || []).map(d => d.titulo || '').join(' ')).sort((x, y) => (tem[y.id] ? 1 : 0) - (tem[x.id] ? 1 : 0) || x.nome.localeCompare(y.nome));
+  const MAX = 150, vis = l.slice(0, MAX);
+  $('#conteudo').innerHTML = `<div class="card"><h2>Dimensionamento <span class="muted" style="font-weight:400">· escolha a obra · ${(r.data||[]).length} cálculo(s) salvo(s)</span></h2>
+    <div class="barra"><input type="search" id="busca" placeholder="Buscar obra ou número do orçamento…" value="${esc(ST.busca)}"><label class="muted" style="display:none"><input type="checkbox" id="vInat"></label></div>
+    ${vis.map(o => { const ds = tem[o.id] || [];
+      return ds.length ? ds.map(d => `<div class="item" data-dim="${o.id}" data-dimid="${d.id}" style="cursor:pointer"><div><div class="nome">${esc(o.nome)}${d.titulo ? ` <span class="tag">${esc(d.titulo)}</span>` : ''}</div><div class="sub">✓ cálculo salvo · ${fmtData(d.atualizado_em)}</div></div><div class="acoes"><button class="btn peq" data-dimnovo="${o.id}" title="Começar outro cálculo nesta mesma obra">+ outro</button><button class="btn peq pri">Abrir</button></div></div>`).join('')
+        : `<div class="item" data-dim="${o.id}" data-dimid="" style="cursor:pointer"><div><div class="nome">${esc(o.nome)}</div><div class="sub">sem cálculo ainda</div></div><div class="acoes"><button class="btn peq">Começar</button></div></div>`; }).join('') || '<div class="vazio">Nenhuma obra.</div>'}
+    ${l.length > MAX ? `<p class="muted" style="font-size:12px;margin-top:8px">Mostrando ${MAX} de ${l.length} obras. Use a busca para achar as outras.</p>` : ''}</div>`;
   ligaBarra(null);
-  document.querySelectorAll('[data-dim]').forEach(d => d.onclick = () => { ST.dimObra = d.dataset.dim; abrirDimensionamento(d.dataset.dim); });
+  document.querySelectorAll('[data-dim]').forEach(d => d.onclick = ev => { const nv = ev.target.closest('[data-dimnovo]'); ST.dimObra = { obra: d.dataset.dim, id: nv ? null : (d.dataset.dimid || null) }; abrirDimensionamento(ST.dimObra.obra, ST.dimObra.id); });
 }
 window.EQUIPER_PAINEL_HOST = true;   // o motor de cálculo reconhece que está embutido e conversa com o ERP
-let _dimOuvinte = null;
-async function abrirDimensionamento(obraId){
+let _dimOuvinte = null, _dimFila = Promise.resolve();
+async function abrirDimensionamento(obraId, dimId){
   const o = obra(obraId); if(!o){ ST.dimObra = null; return telaDimensionamento(); }
   const html = await window.__erpArquivo('dimensionamento');
   if(!html) return aviso('Dimensionamento', 'Não foi possível carregar o motor de cálculo (confira a internet).');
@@ -4155,17 +4159,18 @@ async function abrirDimensionamento(obraId){
   _dimOuvinte = async e => {
     const msg = e.data; if(!msg || !fr.contentWindow || e.source !== fr.contentWindow) return;
     if(msg.tipo === 'dimensionamento-pronto'){
-      const [d, end] = await Promise.all([ sb.from('dimensionamentos').select('dados').eq('obra_id', obraId).maybeSingle(),
+      const [d, end] = await Promise.all([ dimId ? sb.from('dimensionamentos').select('dados').eq('id', dimId).maybeSingle() : Promise.resolve({ data: null }),
         ST.eu.perfil === 'agente' ? Promise.resolve({ data:null }) : sb.schema('privado').from('obras_endereco').select('*').eq('obra_id', obraId).maybeSingle() ]);
       const e2 = end.data || {}, endTxt = [e2.logradouro, e2.numero, e2.complemento, o.bairro, o.municipio, o.uf].filter(Boolean).join(', ');
       fr.contentWindow.postMessage({ tipo:'carregar-dimensionamento', clienteId: obraId, clienteNome: o.nome, enderecoCliente: endTxt, dados: d.data ? d.data.dados : null }, '*');
       $('#dEstado').textContent = d.data ? 'cálculo carregado' : 'cálculo novo';
-    } else if(msg.tipo === 'dimensionamento-salvo'){
+    } else if(msg.tipo === 'dimensionamento-salvo'){ _dimFila = _dimFila.then(async () => {   // um salvamento de cada vez (o primeiro cria o registro)
       let ok = false;
-      if(podeProj()){ const r = await sb.from('dimensionamentos').upsert({ obra_id: obraId, dados: msg.dados }); ok = !r.error; if(r.error) toast('Não salvou: ' + erroBanco(r.error)); }
+      if(podeProj()){ const r = dimId ? await sb.from('dimensionamentos').update({ dados: msg.dados, atualizado_em: new Date().toISOString() }).eq('id', dimId) : await sb.from('dimensionamentos').insert({ obra_id: obraId, dados: msg.dados }).select('id').single();
+        ok = !r.error; if(r.error) toast('Não salvou: ' + erroBanco(r.error)); else if(!dimId){ dimId = r.data.id; if(ST.dimObra) ST.dimObra.id = dimId; } }
       $('#dEstado').textContent = ok ? 'salvo ' + new Date().toLocaleTimeString('pt-BR') : 'não salvo (sem permissão)';
       try{ e.source.postMessage({ tipo:'dimensionamento-salvo-ok', seq: msg.seq, ok }, '*'); }catch(x){}
-    }
+    }, () => {}); }
   };
   window.addEventListener('message', _dimOuvinte);
   fr.srcdoc = html;
