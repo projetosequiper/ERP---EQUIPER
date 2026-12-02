@@ -7599,7 +7599,8 @@ async function formOrc(id, pre){
       <div class="secao-sens"><div class="grade">
         ${T === 'projeto' ? '' : `<label class="campo">Prazo de entrega<input id="ocPrazo" value="${esc(O.prazo_texto)}"></label>`}
         <label class="campo">Vendedor / responsável<input id="ocVend" value="${esc(O.vendedor)}"></label>
-        <label class="campo largo">Observações (saem no PDF)<textarea id="ocObs" rows="2">${esc(O.observacoes)}</textarea></label></div></div>
+        <label class="campo largo">Observações (saem no PDF)<textarea id="ocObs" rows="2">${esc(O.observacoes)}</textarea></label>
+        <label class="campo largo" style="background:#fff8e1;border-radius:6px;padding:6px">🔒 Observações internas (só a equipe vê — não saem no PDF nem na proposta online)<textarea id="ocObsInt" rows="2">${esc(O.obs_internas)}</textarea></label></div></div>
       ${T === 'projeto' ? `<details class="secao-sens"><summary style="cursor:pointer;font-weight:600">Textos da proposta (padrão Equiper — pode ajustar só para este cliente)</summary>
         <div class="grade" style="margin-top:8px">${Object.entries(ROT_TEXTOS).map(([k, r]) => `<label class="campo largo">${r}<textarea data-tx="${k}" rows="${k==='apresentacao'||k==='vencimento'?2:4}">${esc(O.textos[k])}</textarea></label>`).join('')}</div></details>` : ''}
       ${O.etapa === 'perdido' && O.motivo_perda ? `<p style="color:var(--verm)">Motivo da perda: ${esc(O.motivo_perda)}</p>` : ''}
@@ -7797,7 +7798,7 @@ async function formOrc(id, pre){
   const dadosCab = () => { const t = totais(), ov = $('#ocObra').value; return { tipo: T, obra_id: ov && ov !== '__nova' ? ov : null, pagador_id: cliId, empresa: $('#ocEmp').value || null, aos_cuidados: $('#ocAtt').value.trim() || null,
     referencia: $('#ocRef').value.trim() || null, data_orcamento: $('#ocData').value || hojeISO(), validade: $('#ocVal').value || null, desconto_tipo: $('#ocDTipo').value,
     desconto_valor: $('#ocDTipo').value === 'valor' ? num($('#ocDesc').value) : 0, desconto_percentual: $('#ocDTipo').value === 'percentual' ? num($('#ocDesc').value) : 0, frete: t.frete,
-    parcelas: (lerParc(), P), prazo_texto: $('#ocPrazo') ? $('#ocPrazo').value.trim() || null : null, vendedor: $('#ocVend').value.trim() || null, observacoes: $('#ocObs').value.trim() || null,
+    parcelas: (lerParc(), P), prazo_texto: $('#ocPrazo') ? $('#ocPrazo').value.trim() || null : null, vendedor: $('#ocVend').value.trim() || null, observacoes: $('#ocObs').value.trim() || null, obs_internas: $('#ocObsInt') ? $('#ocObsInt').value.trim() || null : null,
     textos: T === 'projeto' ? Object.fromEntries([...document.querySelectorAll('[data-tx]')].map(e => [e.dataset.tx, e.value])) : {}, solicitacao_id: O.solicitacao_id || null,
     area_m2: $('#ocArea') && $('#ocArea').value.trim() ? num($('#ocArea').value) : null, condicao_pagamento_id: $('#ocCond').value ? +$('#ocCond').value : null, tipo_operacao: $('#ocTOp').value || null }; };
   async function salvar(silencioso){
@@ -7912,8 +7913,8 @@ async function pdfOrcamento(id, juntos, opt){   // opt.arquivo: devolve o arquiv
   const tit = O.tipo === 'projeto' ? 'Proposta de projetos' : O.tipo === 'servico' ? 'Proposta de serviço' : 'Proposta comercial';
   const faixa = pdfFaixa([
     ['Cliente', cli, doc && doc.documento ? 'CPF/CNPJ ' + docFmt(doc.documento) : ''],   // 25/11 (Júlio): sem IE e sem pessoa de contato no PDF
-    ['Local', ob.nome || cli || '—', esc(end)],
-    O.tipo === 'projeto' ? ['Área construída', O.area_m2 ? qtdTxt(O.area_m2, 'M2') : '—'] : ['Faturamento', O.empresa || 'a definir', O.prazo_texto ? 'Prazo: ' + esc(O.prazo_texto) : '']]);
+    ['Local', ob.nome || (end ? 'Endereço do cliente' : '—'), esc(end)],   // 02/12: sem obra, não repete o nome do cliente
+    O.tipo === 'projeto' ? ['Área construída', O.area_m2 ? qtdTxt(O.area_m2, 'M2') : '—'] : ['Faturamento', O.empresa || 'A definir', O.prazo_texto ? 'Prazo: ' + esc(String(O.prazo_texto).charAt(0).toUpperCase() + String(O.prazo_texto).slice(1)) : '']]);
   const assin = esq => `<div class="ass"><div>EQUIPER PROJETOS E INSTALAÇÕES${O.vendedor ? '<br>' + esc(O.vendedor) : ''}</div><div>${esq}</div></div>`;
   const resumoTot = extra => pdfResumo([...extra, ...(Number(O.frete) ? [['Frete', R$(O.frete)]] : []),
     ...(desc > 0 ? [['Total geral', R$(bruto), 'g'], ['Desconto', '− ' + R$(desc)], ['Total com desconto', R$(total), 'v']] : [['Total geral', R$(total), 'v']])]);
@@ -14091,7 +14092,10 @@ async function pedirFecharPainel(){
   fecharPainel();
 }
 ['input', 'change'].forEach(ev => $('#folha').addEventListener(ev, e => { if(e.target.matches('input,select,textarea') && !e.target.closest('[data-nao-suja]')) ST._painelSujo = true; }));
-$('#painel').addEventListener('click', e=>{ if(e.target.id==='painel') pedirFecharPainel(); });
+// só fecha se o clique COMEÇOU e terminou fora do card (arrastar para selecionar texto e soltar fora não fecha)
+let _painelDown = null;
+$('#painel').addEventListener('mousedown', e=>{ _painelDown = e.target.id; });
+$('#painel').addEventListener('click', e=>{ const ini = _painelDown; _painelDown = null; if(e.target.id==='painel' && ini === 'painel') pedirFecharPainel(); });
 document.addEventListener('keydown', e=>{ if(e.key==='Escape' && !$('#modal').classList.contains('hidden')) return; if(e.key==='Escape') pedirFecharPainel(); });
 
 iniciar();
