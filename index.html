@@ -8698,12 +8698,14 @@ async function formRegrasProposta(){
    Vazão de água e potência: dados OFICIAIS da Fromtherm (conferidos em 02/12/2026 na ficha técnica FTi REV.00_02/2024, na ficha FT
    e em fromtherm.com.br/especificacoes-bombas-de-calor-piscinas-e-spas). w = potência nominal no topo da faixa (FTi importados e FT-240);
    para os FTi BR (115, 165, 185) o fabricante só publica a potência MÁXIMA, que é a usada aqui. vmin = "vazão de água" da ficha.
+   btu = capacidade de aquecimento OFICIAL (topo da faixa da ficha), não o número do nome: o FTi-105 entrega 96.018 BTU/h e o FTi-125, 117.992
+   (decisão do Júlio, 02/12: usar a oficial na conta do tempo).
    A mesma tabela está no Dimensionamento (BC_ORIGINAL). Mudou lá, mudar aqui. */
 const PIS_BC = [
-  { m: 'FTI-55',  btu:  55000, w: 2380, vmin: 5.5,  cod: '007871' }, { m: 'FTI-75',  btu:  75000, w: 3030, vmin: 6.5,  cod: '007852' },
-  { m: 'FTI-105', btu: 105000, w: 4060, vmin: 9,  cod: '007872' }, { m: 'FTI-115', btu: 115000, w: 5960, vmin: 9,  cod: '007876' },
-  { m: 'FTI-125', btu: 125000, w: 4300, vmin: 10,  cod: '007873' }, { m: 'FTI-165', btu: 165000, w: 8430, vmin: 11,  cod: '008105' },
-  { m: 'FTI-185', btu: 185000, w: 9200, vmin: 12, cod: '008106' }, { m: 'FT-240',  btu: 240000, w: 13000, vmin: 14, cod: '007027' } ];
+  { m: 'FTI-55',  btu: 55993, w: 2380, vmin: 5.5,  cod: '007871' }, { m: 'FTI-75',  btu: 71996, w: 3030, vmin: 6.5,  cod: '007852' },
+  { m: 'FTI-105', btu: 96018, w: 4060, vmin: 9,  cod: '007872' }, { m: 'FTI-115', btu: 115008, w: 5960, vmin: 9,  cod: '007876' },
+  { m: 'FTI-125', btu: 117992, w: 4300, vmin: 10,  cod: '007873' }, { m: 'FTI-165', btu: 164855, w: 8430, vmin: 11,  cod: '008105' },
+  { m: 'FTI-185', btu: 184139, w: 9200, vmin: 12, cod: '008106' }, { m: 'FT-240',  btu: 240000, w: 13000, vmin: 14, cod: '007027' } ];
 const PIS_BC_ALT = { '007238': '007027' };   // FT240 com degelo: mesma potência do FT-240
 const PIS_MULT = [['FTI-165', 2], ['FTI-185', 2], ['FT-240', 2], ['FTI-185', 3], ['FT-240', 3]];
 /* filtros Cantabric (Fluidra): vazão máxima (m³/h), código, quantidade e a bomba que acompanha */

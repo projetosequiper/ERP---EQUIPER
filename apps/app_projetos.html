@@ -4994,7 +4994,10 @@ window.__ponteCfg={tabela:'app_projetos_nos',prefixo:'ERPTESTE::',nome:'app de P
         });
       }catch(e){}
     };
-    var _dimHtml = window.__dimensionamentoHTML && window.__dimensionamentoHTML(); if(_dimHtml){ iframe.removeAttribute('src'); iframe.srcdoc = _dimHtml; } else { iframe.src = 'dimensionamento.html?embutido=1&t=' + Date.now(); }
+    // 02/12: no ERP o arquivo do Dimensionamento vem por pedido (Promise) — antes aparecia "[object Promise]" na tela
+    var _poeDim = function(h){ if(h && typeof h === 'string'){ iframe.removeAttribute('src'); iframe.srcdoc = h; } else { iframe.src = 'dimensionamento.html?embutido=1&t=' + Date.now(); } };
+    var _dimHtml = window.__dimensionamentoHTML && window.__dimensionamentoHTML();
+    if(_dimHtml && typeof _dimHtml.then === 'function') _dimHtml.then(_poeDim, function(){ _poeDim(null); }); else _poeDim(_dimHtml);
   }
 
   function fecharDimensionamentoCliente(){

@@ -6309,11 +6309,11 @@ const tOpc = (k, v) => (OPC[k].find(o=>o[0]===String(v)) || OPC[k][0])[1];
 // 02/12/2026 (Júlio): a tabela passa a ser a linha que a Equiper vende (inverter FTI 55…185 + FT-240), a mesma do Orçamento Express do ERP.
 // Consumo (W) e vazão de água: dados oficiais da Fromtherm (ficha técnica FTi REV.00_02/2024 e página de especificações, conferidos em 02/12/2026).
 // FTi BR (115, 165, 185): o fabricante só publica a potência máxima, que é a usada.
-const BC_ORIGINAL = [["FTI-55",1,55000,2380,5.5],["FTI-75",1,75000,3030,6.5],["FTI-105",1,105000,4060,9],["FTI-115",1,115000,5960,9],["FTI-125",1,125000,4300,10],
-  ["FTI-165",1,165000,8430,11],["FTI-185",1,185000,9200,12],["FT-240",1,240000,13000,14],
-  ["FTI-165",2,165000,8430,11],["FTI-185",2,185000,9200,12],["FT-240",2,240000,13000,14],["FTI-185",3,185000,9200,12],["FT-240",3,240000,13000,14]]
+const BC_ORIGINAL = [["FTI-55",1,55993,2380,5.5],["FTI-75",1,71996,3030,6.5],["FTI-105",1,96018,4060,9],["FTI-115",1,115008,5960,9],["FTI-125",1,117992,4300,10],
+  ["FTI-165",1,164855,8430,11],["FTI-185",1,184139,9200,12],["FT-240",1,240000,13000,14],
+  ["FTI-165",2,164855,8430,11],["FTI-185",2,184139,9200,12],["FT-240",2,240000,13000,14],["FTI-185",3,184139,9200,12],["FT-240",3,240000,13000,14]]
   .map(([m,q,btu,w,vmin])=>({id:uid(), m, q, btu, w, vmin}));
-const CHAVE_BC = "equiper-bombas-calor-v3";   // v2: linha FTI (a tabela antiga, só FT comum, fica para trás)
+const CHAVE_BC = "equiper-bombas-calor-v4";   // v2: linha FTI (a tabela antiga, só FT comum, fica para trás)
 let BCAT = (()=>{ try{ const r = JSON.parse(localStorage.getItem(CHAVE_BC)); if(Array.isArray(r) && r.length) return r; }catch(e){} return BC_ORIGINAL.map(x=>({...x})); })();
 function salvarBC(){ try{ localStorage.setItem(CHAVE_BC, JSON.stringify(BCAT)); }catch(e){} }
 const nomeBC = b => `${num(b.q)>1?num(b.q)+"x":""}${b.m}`;
