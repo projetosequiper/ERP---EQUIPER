@@ -4169,6 +4169,8 @@ async function abrirDimensionamento(obraId, dimId){
       if(podeProj()){ const r = dimId ? await sb.from('dimensionamentos').update({ dados: msg.dados, atualizado_em: new Date().toISOString() }).eq('id', dimId) : await sb.from('dimensionamentos').insert({ obra_id: obraId, dados: msg.dados }).select('id').single();
         ok = !r.error; if(r.error) toast('Não salvou: ' + erroBanco(r.error)); else if(!dimId){ dimId = r.data.id; if(ST.dimObra) ST.dimObra.id = dimId; } }
       $('#dEstado').textContent = ok ? 'salvo ' + new Date().toLocaleTimeString('pt-BR') : 'não salvo (sem permissão)';
+      // script 117: o banco repassa o cálculo para os dados da aba de Projetos; se ela estiver aberta, relê
+      if(ok) document.querySelectorAll('#appWrap iframe').forEach(f => { try{ if(f.dataset.app === 'app_projetos' && f.contentWindow.__ponteRecarregar) f.contentWindow.__ponteRecarregar('storage/clm-dimensionamentos'); }catch(e){} });
       try{ e.source.postMessage({ tipo:'dimensionamento-salvo-ok', seq: msg.seq, ok }, '*'); }catch(x){}
     }, () => {}); }
   };
