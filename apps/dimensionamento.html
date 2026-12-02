@@ -6306,11 +6306,13 @@ const OPC = {
 const fOpc = (k, v) => (OPC[k].find(o=>o[0]===String(v)) || OPC[k][0])[2];
 const tOpc = (k, v) => (OPC[k].find(o=>o[0]===String(v)) || OPC[k][0])[1];
 // Bombas de calor (aba Fórmulas + vazão mínima da aba Filtro): modelo, unidades, BTU/h por unidade, consumo (W) e vazão mínima (m³/h) por unidade
-const BC_ORIGINAL = [["FT-20",1,20000,1300,5],["FT-25",1,25000,1300,5],["FT-40",1,40000,2200,6.5],["FT-50",1,50000,2500,6.5],["FT-60",1,60000,3400,7],["FT-80",1,80000,3800,7],
-  ["FT-100",1,100000,5000,8],["FT-120",1,120000,5500,8],["FT-160",1,160000,6800,9],["FT-180",1,180000,8000,12],["FT-240",1,240000,9000,14],
-  ["FT-160",2,160000,6800,9],["FT-180",2,180000,8000,12],["FT-240",2,240000,9000,14],["FT-180",3,180000,8000,12],["FT-240",3,240000,9000,14]]
+// 02/12/2026 (Júlio): a tabela passa a ser a linha que a Equiper vende (inverter FTI 55…185 + FT-240), a mesma do Orçamento Express do ERP.
+// Consumo (W) e vazão mínima dos FTI: estimados pelo modelo comum de potência mais próxima — conferir com a tabela do fabricante (editável em "Tabela de bombas de calor").
+const BC_ORIGINAL = [["FTI-55",1,55000,3000,7],["FTI-75",1,75000,3800,7],["FTI-105",1,105000,5200,8],["FTI-115",1,115000,5500,8],["FTI-125",1,125000,5800,8],
+  ["FTI-165",1,165000,7000,9],["FTI-185",1,185000,8200,12],["FT-240",1,240000,9000,14],
+  ["FTI-165",2,165000,7000,9],["FTI-185",2,185000,8200,12],["FT-240",2,240000,9000,14],["FTI-185",3,185000,8200,12],["FT-240",3,240000,9000,14]]
   .map(([m,q,btu,w,vmin])=>({id:uid(), m, q, btu, w, vmin}));
-const CHAVE_BC = "equiper-bombas-calor";
+const CHAVE_BC = "equiper-bombas-calor-v2";   // v2: linha FTI (a tabela antiga, só FT comum, fica para trás)
 let BCAT = (()=>{ try{ const r = JSON.parse(localStorage.getItem(CHAVE_BC)); if(Array.isArray(r) && r.length) return r; }catch(e){} return BC_ORIGINAL.map(x=>({...x})); })();
 function salvarBC(){ try{ localStorage.setItem(CHAVE_BC, JSON.stringify(BCAT)); }catch(e){} }
 const nomeBC = b => `${num(b.q)>1?num(b.q)+"x":""}${b.m}`;
@@ -6382,7 +6384,7 @@ function calcConsumo(A, B){                                // A = piscina, B = s
   return {meses, med:{h:med("h"), kwh:med("kwh"), rs:med("rs")}, comp};
 }
 function parseBC(txt){                                     // "2xFT-160" → {n:2, base:"FT-160"}
-  const m = /^\s*(\d+)\s*x\s*(.+)$/i.exec(txt||""); const base = (m ? m[2] : (txt||"")).replace(/\s/g,"").toUpperCase().replace(/^FT-?/,"FT-");
+  const m = /^\s*(\d+)\s*x\s*(.+)$/i.exec(txt||""); const base = (m ? m[2] : (txt||"")).replace(/\s/g,"").toUpperCase().replace(/^FT-?(?=\d)/,"FT-");
   return {n: m ? +m[1] : 1, base};
 }
 function calcFiltro(){
