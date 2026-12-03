@@ -8479,7 +8479,28 @@ function poLinhasEquip(itens, c, marcas){
   ((c || {}).ni || []).filter(Boolean).forEach(n => L.push([n, null, 'NI']));
   return L;
 }
-/* ops (opcional) = { "<k do sistema>": { rot, base, dT, itens:[{ id, t, sub, h, L }] } } — troca de aquecedor da piscina (mod/43) */
+/* 03/12 (Júlio): equipamento por SEÇÕES — cada título do orçamento vira uma parte da proposta.
+   cfg.sist[ck] (ck = texto do título; repetido ganha " #2") = { nome, area, ill, d, ni, note, opc: o cliente pode desligar, junto: [ids de itens de outras seções que saem com esta] }
+   Devolve [{ k, gk, ck, tit, tituloId, itens (o que a seção mostra), base (itens originais da seção) }] */
+function poSecoes(G, cs){
+  const S = [];
+  G.forEach(g => { let cur = null, n = 0; const gk = g.ordem + '|' + g.titulo;
+    const nova = (tit, it) => { cur = { gk, k: gk + '|s' + (n++), tit, tituloId: it ? it.id : null, base: [] }; S.push(cur); };
+    (g.itens || []).forEach(it => { if(it.tipo === 'titulo') return nova(it.descricao, it); if(!cur) nova(g.titulo, null); cur.base.push(it); }); });
+  const vis = {}; S.forEach(s => { const b = String(s.tit || '').trim().toUpperCase() || 'ITENS'; vis[b] = (vis[b] || 0) + 1; s.ck = vis[b] > 1 ? b + ' #' + vis[b] : b; });
+  const dono = {}; S.forEach(s => { const c = (cs || {})[s.ck] || {}; if(c.opc) (c.junto || []).forEach(id => { if(!dono[id] && !s.base.some(i => i.id === id)) dono[id] = s; }); });
+  S.forEach(s => { s.itens = s.base.filter(i => !dono[i.id]).concat(S.flatMap(o => o === s ? [] : o.base.filter(i => dono[i.id] === s))); });
+  return S.filter(s => s.itens.length);
+}
+/* uma lista de itens do grupo (ex.: o pedido como fica com outra opção) repartida nas seções; item novo (sem id) vai para a seção "casa" */
+function poRepartir(S, itens, casa){
+  const por = {}, usados = new Set(), out = {};
+  itens.forEach(i => { if(i.id) por[i.id] = i; });
+  S.forEach(s => { out[s.k] = s.itens.map(i => por[i.id]).filter(Boolean); out[s.k].forEach(i => usados.add(i.id)); });
+  itens.forEach(i => { if(i.tipo === 'titulo' || (i.id && usados.has(i.id))) return; if(out[casa]) out[casa].push(i); });
+  return out;
+}
+/* ops (opcional) = { "<k do sistema>": { rot, base, dT, itens:[{ id, t, sub, h, L, X? }] } } — troca de aquecedor da piscina (mod/43) */
 function montarDadosProposta(O, G, cfg, marcas, end, regras, ops){
   const RG = (regras || {})[O.tipo === 'projeto' ? 'projeto' : 'equipamento'] || { percentual: 0, teto: 0 };
   const cs = cfg.sist || {}, pg = pessoa(O.pagador_id) || {}, ob = obra(O.obra_id) || {}, x = end || {};
@@ -8491,11 +8512,12 @@ function montarDadosProposta(O, G, cfg, marcas, end, regras, ops){
       const det = q !== 1 || ['M2','PTO','M','H'].includes(String(it.unidade).toUpperCase()) ? q.toLocaleString('pt-BR') + ' ' + String(it.unidade || 'un').toLowerCase().replace('m2', 'm²') : '';
       return { k: g.ordem + '|' + g.titulo + '|' + it.ordem, area: sec || (c.area || '').trim() || 'Projetos', ill: 'proj', mini: true, t: it.descricao, d: '',
         esc: String(it.escopo || '').split('\n').map(x => x.trim().replace(/^[-•]\s*/, '')).filter(Boolean), b: [], L: [[it.descricao, det, v, 0, 0]], note: '' }; }).filter(Boolean); })
-  : G.filter(g => (g.itens || []).some(i => i.tipo !== 'titulo')).map(g => {
-    const c = cs[g.titulo] || {}, L = poLinhasEquip(g.itens, c, marcas), k = g.ordem + '|' + g.titulo;
-    const b = [...new Set(g.itens.map(i => marcas[i.produto_id]).filter(Boolean))];
-    const sis = { k, area: (c.area || '').trim(), ill: c.ill || illPadrao(g.titulo), t: c.nome || cap(g.titulo), d: c.d || '', b, L, note: c.note || '' };
-    if(ops && ops[k]) sis.op = ops[k];
+  : poSecoes(G, cs).map(s => {
+    const c = cs[s.ck] || {}, L = poLinhasEquip(s.itens, c, marcas);
+    const b = [...new Set(s.itens.map(i => marcas[i.produto_id]).filter(Boolean))];
+    const sis = { k: s.k, g: s.gk, fx: !c.opc, it: [s.tituloId, ...s.itens.map(i => i.id)].filter(Boolean),
+      area: (c.area || '').trim(), ill: c.ill || illPadrao(s.tit), t: c.nome || cap(s.tit), d: c.d || '', b, L, note: c.note || '' };
+    if(ops && ops[s.k]) sis.op = ops[s.k];
     return sis;
   });
   return { numero: numOrc(O.numero), cliente: pg.nome || '', local, att: O.aos_cuidados || '', data: O.data_orcamento, validade: cfg.validade || O.validade || null,
@@ -8504,7 +8526,7 @@ function montarDadosProposta(O, G, cfg, marcas, end, regras, ops){
     prazo: O.prazo_texto || poPadrao(O).prazo || '', obs: O.observacoes || '', vendedor: O.vendedor || '',
     parcelas: (O.parcelas || []).map(p => [p.nome, Number(p.percentual) || 0, p.quando || '']),
     total: Math.round(Number(O.total) * 100), bruto: Math.round(Number(O.total_bruto) * 100), frete: Math.round(Number(O.frete || 0) * 100), sistemas,
-    regra: { pct: Number(RG.percentual) || 0, teto: Number(RG.teto) || 0, un: porItem ? 'item' : 'sistema' } };
+    regra: { pct: Number(RG.percentual) || 0, teto: Number(RG.teto) || 0, un: porItem ? 'item' : 'secao' } };
 }
 const cap = s => String(s || '').toLowerCase().replace(/(^|\s)(\p{L})/gu, (m, a, b) => a + b.toUpperCase()).replace(/\b(De|Da|Do|Das|Dos|E|Com|Para)\b/g, x => x.toLowerCase());
 
@@ -8539,15 +8561,25 @@ async function abrirPropostaOnline(id, auto){
   const pisP = c2 => { const pp = c2.pis || {}, base = PDIM ? JSON.parse(JSON.stringify(PDIM.dados.pis)) : null, vol = pisN(pp.vol), temp = pisN(pp.temp);
     if(base){ base.pool = base.pool || {}; if(vol > 0) base.pool.vol = vol; if(temp > 0) base.pool.temp = temp; return base; }
     return vol > 0 ? pisPadrao(vol, temp || 30) : null; };
-  const opsDe = c2 => { const ops = {}, opd = {}, vis = {}; if(!temBC || (c2.pis || {}).on === false) return { ops: null, opd: null, vis };
+  /* 03/12 (Júlio): a troca de aquecedor só existe com o dimensionamento da piscina feito em Projetos.
+     A opção fica na seção do aquecedor; o que muda em outras seções (filtro, bomba) vai em X. */
+  const opsDe = c2 => { const ops = {}, opd = {}, vis = {}; if(!temBC || !PDIM || (c2.pis || {}).on === false) return { ops: null, opd: null, vis };
     const P = pisP(c2), sisCfg = ((EXP.sis || []).find(x => /piscina/i.test(x.nome)) || {}).config || {}; if(!P) return { ops: null, opd: null, vis };
-    G.forEach(g => { const r = pisOpcoes(P, g.itens, sisCfg); if(!r) return; const k = g.ordem + '|' + g.titulo, c = (c2.sist || {})[g.titulo] || {};
-      ops[k] = { rot: 'Aquecedor da piscina', base: r.base, dT: PIS_DT, itens: r.lista.map(o => ({ id: o.id, t: o.t, sub: o.sub, h: o.h, L: poLinhasEquip(o.itens, c, marcas), ...(o.troca ? { tr: [o.troca.filtro, o.troca.bomba].filter(Boolean).join(' + ') } : {}) })) };
+    const S = poSecoes(G, c2.sist || {}), cfgDe = s => (c2.sist || {})[s.ck] || {};
+    G.forEach(g => { const r = pisOpcoes(P, g.itens, sisCfg); if(!r) return;
+      const SG = S.filter(s => s.gk === g.ordem + '|' + g.titulo), casa = SG.find(s => s.itens.some(i => i.codigo === r.base)) || SG[0]; if(!casa) return;
+      const k = casa.k, b0 = poRepartir(SG, g.itens, k), Lb = {}; SG.forEach(s => Lb[s.k] = JSON.stringify(poLinhasEquip(b0[s.k], cfgDe(s), marcas)));
+      ops[k] = { rot: 'Aquecedor da piscina', base: r.base, dT: PIS_DT, itens: r.lista.map(o => { const p = poRepartir(SG, o.itens, k), X = {};
+        SG.forEach(s => { if(s.k === k) return; const L = poLinhasEquip(p[s.k], cfgDe(s), marcas); if(JSON.stringify(L) !== Lb[s.k]) X[s.k] = L; });
+        return { id: o.id, t: o.t, sub: o.sub, h: o.h, L: poLinhasEquip(p[k], cfgDe(casa), marcas), ...(Object.keys(X).length ? { X } : {}), ...(o.troca ? { tr: [o.troca.filtro, o.troca.bomba].filter(Boolean).join(' + ') } : {}) }; }) };
       opd[k] = r.opd; vis[k] = r; });
     return Object.keys(ops).length ? { ops, opd, vis } : { ops: null, opd: null, vis }; };
   const totL = L => L.reduce((t, l) => t + (typeof l[2] === 'number' ? l[2] + (l[3] || 0) + (l[4] || 0) : 0), 0);
   const opNome = (dados, k, id) => { const sx = (dados?.sistemas || []).find(x => x.k === k), o = sx && sx.op && sx.op.itens.find(i => i.id === id); return o ? o : null; };
   const GS = G.filter(g => g.itens.some(i => i.tipo !== 'titulo'));
+  const PJ = T === 'projeto', SEC0 = PJ ? [] : poSecoes(G, {});   // as seções como estão no orçamento (sem o "sai junto")
+  const secTot = s => s.base.reduce((t, i) => t + Number(i.quantidade) * Number(i.preco_unit), 0);
+  const ehMOMat = (s, i) => ['mao_obra','material'].includes(i.tipo) || /m[aã]o de obra|material|instala/i.test(norm(s.tit));
   const travado = !pode || !aberto || ['aprovada_cliente','confirmada'].includes(sit);
   const linhas = l => (l || []).join('\n');
   const ap = R?.aprovacao, pub = R?.dados;
@@ -8584,9 +8616,19 @@ async function abrirPropostaOnline(id, auto){
         return rg.pct > 0 ? `<p style="margin:0">Contratando todos os ${un}s, vale o preço desta proposta. Cada ${un} retirado aumenta <b>${String(rg.pct).replace('.', ',')}%</b> o valor dos que ficam, até <b>${String(rg.teto).replace('.', ',')}%</b>.${pub?.regra ? ' <span class="muted">(regra gravada na publicação)</span>' : ''}</p>`
           : `<p class="muted" style="margin:0">Sem acréscimo: o cliente retira ${un}s e o valor dos outros não muda.</p>`; })()}
       <p class="muted" style="font-size:12px;margin:6px 0 0">A regra vale para todas as propostas de ${T === 'projeto' ? 'projetos' : 'equipamento e serviço'} e muda em Orçamentos → ⚙ Regras da proposta online. Proposta já publicada mantém a regra da publicação até ser publicada de novo.</p></div>
-    <div class="card"><h2>${T === 'projeto' ? 'Como os projetos aparecem' : 'Como os sistemas aparecem'}</h2>${T === 'projeto' ? '<p class="muted" style="font-size:13px;margin-top:0">Na página, cada projeto vira um item que o cliente pode retirar, com o escopo do catálogo.</p>' : ''}
-      <p class="muted" style="font-size:13px;margin-top:0">Os itens e valores vêm do orçamento. Aqui você escreve o que o cliente lê. A área agrupa os sistemas na página (ex.: <i>Casa principal</i>, <i>Piscina e spa</i>).</p>
-      ${GS.map((g, i) => { const s = cfg.sist[g.titulo] || {}; return `<div class="secao-sens" data-poi="${i}"><h3>${esc(g.titulo)} <span class="muted" style="font-weight:400">· ${R$(g.total)}</span></h3><div class="grade">
+    ${!PJ ? `<div class="card" id="poPartes"><h2>O que o cliente pode desligar</h2>
+      <p class="muted" style="font-size:13px;margin-top:0">Cada título do orçamento vira uma parte da proposta. As partes <b>fixas</b> entram sempre; nas <b>opcionais</b> o cliente tem a chave para tirar. Ao publicar, este cartão abre para você confirmar.</p>
+      <div id="poPartesLista"></div><div class="barra" style="margin-top:8px"><button class="btn" id="poPartesEd" ${travado ? 'disabled' : ''}>Escolher o que pode desligar…</button></div></div>` : ''}
+    <div class="card"><h2>${PJ ? 'Como os projetos aparecem' : 'Como as partes aparecem'}</h2>${PJ ? '<p class="muted" style="font-size:13px;margin-top:0">Na página, cada projeto vira um item que o cliente pode retirar, com o escopo do catálogo.</p>' : ''}
+      <p class="muted" style="font-size:13px;margin-top:0">Os itens e valores vêm do orçamento. Aqui você escreve o que o cliente lê. A área agrupa ${PJ ? 'os projetos' : 'as partes'} na página (ex.: <i>Casa principal</i>, <i>Piscina e spa</i>).</p>
+      ${!PJ ? SEC0.map((x, i) => { const s = cfg.sist[x.ck] || {}; return `<div class="secao-sens" data-poi="${i}"><h3>${esc(x.tit)} <span class="muted" style="font-weight:400">· ${R$(secTot(x))}</span></h3><div class="grade">
+        <label class="campo">Nome na proposta<input data-pf="nome" value="${esc(s.nome || cap(x.tit))}"></label>
+        <label class="campo">Área<input data-pf="area" value="${esc(s.area || '')}" placeholder="opcional"></label>
+        <label class="campo">Desenho<select data-pf="ill">${Object.entries(PO_ILL).map(([k, r]) => `<option value="${k}" ${(s.ill || illPadrao(x.tit)) === k ? 'selected' : ''}>${r}</option>`).join('')}</select></label>
+        <label class="campo largo">Descrição (o que esta parte faz)<textarea data-pf="d" rows="2">${esc(s.d || '')}</textarea></label>
+        <label class="campo largo">Não incluso nesta parte (um por linha)<textarea data-pf="ni" rows="2">${esc(linhas(s.ni))}</textarea></label>
+        <label class="campo largo">Observação<input data-pf="note" value="${esc(s.note || '')}"></label></div></div>`; }).join('') || '<p class="muted">O orçamento não tem itens.</p>' : ''}
+      ${!PJ ? '' : GS.map((g, i) => { const s = cfg.sist[g.titulo] || {}; return `<div class="secao-sens" data-poi="${i}"><h3>${esc(g.titulo)} <span class="muted" style="font-weight:400">· ${R$(g.total)}</span></h3><div class="grade">
         <label class="campo"${T === 'projeto' ? ' style="display:none"' : ''}>Nome na proposta<input data-pf="nome" value="${esc(s.nome || cap(g.titulo))}"></label>
         <label class="campo">Área<input data-pf="area" value="${esc(s.area || '')}" placeholder="opcional"></label>
         <label class="campo"${T === 'projeto' ? ' style="display:none"' : ''}>Desenho<select data-pf="ill">${Object.entries(PO_ILL).map(([k, r]) => `<option value="${k}" ${(s.ill || illPadrao(g.titulo)) === k ? 'selected' : ''}>${r}</option>`).join('')}</select></label>
@@ -8594,11 +8636,12 @@ async function abrirPropostaOnline(id, auto){
         <label class="campo largo"${T === 'projeto' ? ' style="display:none"' : ''}>Não incluso neste sistema (um por linha)<textarea data-pf="ni" rows="2">${esc(linhas(s.ni))}</textarea></label>
         <label class="campo largo">Observação<input data-pf="note" value="${esc(s.note || '')}"></label></div></div>`; }).join('') || '<p class="muted">O orçamento não tem itens.</p>'}</div>
     ${temBC ? `<div class="card" id="poPis"><h2>🏊 Piscina · troca de aquecedor pelo cliente</h2>
-      <p class="muted" style="font-size:13px;margin-top:0">${PDIM ? `Dados do <b>dimensionamento</b> desta obra${PDIM.titulo ? ' (' + esc(PDIM.titulo) + ')' : ''}.` : 'Esta obra <b>não tem dimensionamento de piscina</b>: informe o volume para o ERP estimar o tempo de aquecimento.'} O cliente vê o aquecedor do orçamento, 1 modelo abaixo e até 3 acima, cada um com o tempo estimado; ao trocar, o filtro e a bomba acompanham e o valor muda na hora. A troca só entra no orçamento depois que você aceitar.</p>
+      ${PDIM ? `<p class="muted" style="font-size:13px;margin-top:0">Dados do <b>dimensionamento</b> desta obra${PDIM.titulo ? ' (' + esc(PDIM.titulo) + ')' : ''}. O cliente vê o aquecedor do orçamento, 1 modelo abaixo e até 3 acima, cada um com o tempo estimado; ao trocar, o filtro e a bomba acompanham e o valor muda na hora. A troca só entra no orçamento depois que você aceitar.</p>
       <div class="grade"><label class="campo" style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" id="poPisOn" style="width:auto" ${cfg.pis.on === false ? '' : 'checked'}> Oferecer a troca na proposta</label>
-        <label class="campo">Volume da piscina (m³)<input id="poPisVol" inputmode="decimal" value="${esc(String(cfg.pis.vol || (PDIM ? pisN((PDIM.dados.pis.pool || {}).vol) || '' : '')).replace('.', ','))}"></label>
-        <label class="campo">Temperatura desejada (°C)<input id="poPisTemp" inputmode="decimal" value="${esc(String(cfg.pis.temp || (PDIM ? pisN((PDIM.dados.pis.pool || {}).temp) || 30 : 30)).replace('.', ','))}"></label></div>
-      <div id="poPisPrev" style="margin-top:8px"></div></div>` : ''}
+        <label class="campo">Volume da piscina (m³)<input id="poPisVol" inputmode="decimal" value="${esc(String(cfg.pis.vol || pisN((PDIM.dados.pis.pool || {}).vol) || '').replace('.', ','))}"></label>
+        <label class="campo">Temperatura desejada (°C)<input id="poPisTemp" inputmode="decimal" value="${esc(String(cfg.pis.temp || pisN((PDIM.dados.pis.pool || {}).temp) || 30).replace('.', ','))}"></label></div>
+      <div id="poPisPrev" style="margin-top:8px"></div>`
+      : `<p style="margin:0;color:#b45309">Este cliente <b>não tem dimensionamento de piscina</b> feito em Projetos. Sem ele a proposta sai só com o aquecedor do orçamento, sem a troca. Faça o dimensionamento em Projetos → Dimensionamento e abra esta tela de novo.</p>`}</div>` : ''}
     <div class="card"><h2>Textos da página</h2><div class="grade">
       <label class="campo largo">Título<input id="poTit" value="${esc(cfg.titulo || poPadrao(O).titulo)}"></label>
       <label class="campo largo">Apresentação<textarea id="poIntro" rows="3">${esc(cfg.intro || poPadrao(O).intro)}</textarea></label>
@@ -8613,8 +8656,9 @@ async function abrirPropostaOnline(id, auto){
   $('#poVoltar').onclick = () => { fecharPainel(); formOrc(id); };
 
   const ler = () => { const n = JSON.parse(JSON.stringify(cfg)), ls = v => v.split('\n').map(x => x.trim()).filter(Boolean);
-    GS.forEach((g, i) => { const box = document.querySelector(`[data-poi="${i}"]`), v = k => box.querySelector(`[data-pf="${k}"]`).value;
-      n.sist[g.titulo] = { nome: v('nome').trim(), area: v('area').trim(), ill: v('ill'), d: v('d').trim(), ni: ls(v('ni')), note: v('note').trim() }; });
+    (PJ ? GS : SEC0).forEach((g, i) => { const box = document.querySelector(`[data-poi="${i}"]`), v = k => box.querySelector(`[data-pf="${k}"]`).value, ck = PJ ? g.titulo : g.ck, ant = n.sist[ck] || {};
+      n.sist[ck] = { nome: v('nome').trim(), area: v('area').trim(), ill: v('ill'), d: v('d').trim(), ni: ls(v('ni')), note: v('note').trim(),
+        ...(PJ ? {} : { opc: !!ant.opc, junto: ant.opc ? (ant.junto || []) : [] }) }; });
     if($('#poPisOn')) n.pis = { on: $('#poPisOn').checked, vol: num($('#poPisVol').value) || null, temp: num($('#poPisTemp').value) || null };
     Object.assign(n, { titulo: $('#poTit').value.trim(), intro: $('#poIntro').value.trim(), entrega: ls($('#poEntrega').value), fora: ls($('#poFora').value), validade: $('#poVal').value || null });
     return n; };
@@ -8636,8 +8680,32 @@ async function abrirPropostaOnline(id, auto){
     if(r.error) return aviso('Não foi possível ' + (publicar ? 'publicar' : 'salvar'), esc(erroBanco(r.error)));
     if(publicar && O.etapa === 'elaboracao') await sb.from('orcamentos').update({ etapa:'enviado' }).eq('id', id);
     toast(publicar ? `Publicada (revisão ${r.data.revisao}). O link é o mesmo.` : 'Textos salvos.'); abrirPropostaOnline(id); }
+  /* 03/12 (Júlio): cartão para confirmar o que o cliente vai poder desligar (equipamento). Grava em cfg.sist[ck].opc / .junto */
+  const partesResumo = () => { const el = $('#poPartesLista'); if(!el) return;
+    el.innerHTML = `<table class="reg" data-sem-ordem><thead><tr><th>Parte</th><th>Cliente pode desligar?</th><th style="text-align:right">Valor no orçamento</th></tr></thead><tbody>${SEC0.map(x => { const c = cfg.sist[x.ck] || {}, jt = (c.junto || []).map(id => SEC0.flatMap(s => s.base).find(i => i.id === id)).filter(Boolean);
+      return `<tr><td>${esc(c.nome || cap(x.tit))}${c.opc && jt.length ? `<div class="muted" style="font-size:12px">sai junto: ${jt.map(i => esc(i.descricao)).join(', ')}</div>` : ''}</td><td>${c.opc ? '<span class="tag ok">opcional</span>' : '<span class="tag">fixa</span>'}</td><td style="text-align:right">${R$(secTot(x))}</td></tr>`; }).join('')}</tbody></table>`; };
+  async function partesCard(publicando){
+    const cand = x => SEC0.flatMap(s => s === x ? [] : s.base.filter(i => ehMOMat(s, i)).map(i => ({ i, s })));
+    const pr = modal(publicando ? 'Confirme o que o cliente pode desligar' : 'O que o cliente pode desligar',
+      `<p style="margin-top:0">Marque as partes que o cliente pode <b>tirar</b> da proposta. As outras ficam fixas. Se a instalação ou o material de uma parte estão em outro título (MÃO DE OBRA, MATERIAL AUXILIAR), marque o que <b>sai junto</b> com ela.</p>
+      <div style="display:grid;gap:8px;max-height:55vh;overflow:auto">${SEC0.map(x => { const c = cfg.sist[x.ck] || {}, cs = cand(x);
+        return `<div class="secao-sens" style="margin:0"><label style="display:flex;gap:8px;align-items:center;font-weight:600"><input type="checkbox" data-opc="${esc(x.ck)}" style="width:auto" ${c.opc ? 'checked' : ''}> ${esc(c.nome || cap(x.tit))} <span class="muted" style="font-weight:400;margin-left:auto">${R$(secTot(x))}</span></label>
+          ${cs.length ? `<div data-jtbox="${esc(x.ck)}" style="margin:6px 0 0 26px;font-size:13px;${c.opc ? '' : 'display:none'}"><div class="muted">Sai junto se o cliente desligar:</div>${cs.map(({ i, s }) => `<label style="display:flex;gap:6px;align-items:center"><input type="checkbox" data-jt="${esc(x.ck)}" value="${i.id}" style="width:auto" ${(c.junto || []).includes(i.id) ? 'checked' : ''}> ${esc(i.descricao)} <span class="muted">· ${esc(cap(s.tit))} · ${R$(Number(i.quantidade) * Number(i.preco_unit))}</span></label>`).join('')}</div>` : ''}</div>`; }).join('')}</div>`,
+      [['Cancelar', false], [publicando ? 'Confirmar e publicar' : 'Salvar', true, 'pri']]);
+    document.querySelectorAll('#mTxt [data-opc]').forEach(b => b.onchange = () => { const j = document.querySelector(`#mTxt [data-jtbox="${CSS.escape(b.dataset.opc)}"]`); if(j) j.style.display = b.checked ? '' : 'none'; });
+    document.querySelectorAll('#mTxt [data-jt]').forEach(b => b.onchange = () => { if(b.checked) document.querySelectorAll(`#mTxt [data-jt]`).forEach(o => { if(o !== b && o.value === b.value) o.checked = false; }); });
+    if(!await pr) return false;
+    SEC0.forEach(x => { const on = document.querySelector(`#mTxt [data-opc="${CSS.escape(x.ck)}"]`).checked;
+      cfg.sist[x.ck] = { ...(cfg.sist[x.ck] || {}), opc: on, junto: on ? [...document.querySelectorAll(`#mTxt [data-jt="${CSS.escape(x.ck)}"]`)].filter(b => b.checked).map(b => b.value) : [] }; });
+    if(SEC0.length && SEC0.every(x => cfg.sist[x.ck].opc)){ await aviso('Tudo opcional?', 'Todas as partes ficaram opcionais: o cliente pode tirar tudo. Deixe pelo menos uma fixa ou confirme de novo se for isso mesmo.'); }
+    partesResumo(); atualizaDif(); previa(); return true; }
+  partesResumo();
+  if($('#poPartesEd')) $('#poPartesEd').onclick = async () => { if(await partesCard(false)) salvar(false); };
   if($('#poSalvar')) $('#poSalvar').onclick = () => salvar(false);
-  if($('#poPub')) $('#poPub').onclick = async () => { if(R && R.revisao && !await modal('Publicar alterações?', 'O cliente passa a ver a versão nova no mesmo link.', [['Cancelar', false], ['Publicar', true, 'pri']])) return; salvar(true); };
+  if($('#poPub')) $('#poPub').onclick = async () => {
+    if(!PJ){ if(!await partesCard(true)) return; }
+    else if(R && R.revisao && !await modal('Publicar alterações?', 'O cliente passa a ver a versão nova no mesmo link.', [['Cancelar', false], ['Publicar', true, 'pri']])) return;
+    salvar(true); };
   if($('#poCopiar')) $('#poCopiar').onclick = async () => { try{ await navigator.clipboard.writeText($('#poLink').value); toast('Link copiado.'); }catch(e){ $('#poLink').select(); toast('Selecione e copie o link.'); } };
   if($('#poAbrir')) $('#poAbrir').onclick = () => window.open($('#poLink').value, '_blank');
   /* 03/12 (Júlio): em vez do endereço comprido, um bloco pronto para colar no e-mail (tabela simples + estilos na própria linha, que é o que os programas de e-mail aceitam) */

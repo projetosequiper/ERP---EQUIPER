@@ -229,6 +229,7 @@ tr.sub td{font-family:var(--f-display);font-weight:700;font-size:12px;text-trans
 .dlg .bf{display:flex;gap:10px;justify-content:flex-end;padding:0 20px 18px}
 .dlg .err{color:var(--red);font-size:13px;min-height:1em}
 .sw i{pointer-events:none}
+.sw-label.fixa{color:var(--muted);font-size:13px}
 .mini .mrow{display:flex;align-items:center;gap:14px;padding:13px 16px}
 .mini .mrow h3{font-size:15px;flex:1;min-width:0;line-height:1.3}
 .mini .mrow h3 small{display:block;font:500 12px var(--f-body);color:var(--muted);margin-top:2px}
@@ -375,7 +376,12 @@ const msgErro = e => String((e && e.message) || e || 'Não foi possível conclui
 let R, D, SYS = [], on = {}, op = {}, travada = false;
 /* 02/12: sistema com opções (troca do aquecedor da piscina): as linhas e os valores valem para a opção escolhida */
 const opDe = s => s.op ? (s.op.itens.find(i => i.id === op[s.k]) || s.op.itens.find(i => i.id === s.op.base)) : null;
-const linhasDe = s => { const o = opDe(s); return o ? o.L : s.L; };
+const linhasDe = s => { const o = opDe(s); if(o) return o.L;
+  /* 03/12: a opção escolhida em outra parte pode mudar as linhas desta (ex.: aquecedor maior troca o filtro) */
+  for(const t of SYS){ if(t !== s && t.op && on[t.k]){ const x = opDe(t); if(x && x.X && x.X[s.k]) return x.X[s.k]; } }
+  return s.L; };
+const SECAO = () => !!(D && D.regra && D.regra.un === 'secao');
+const OPC = () => SYS.filter(s => !s.fx);
 const totL = L => { let t = 0; L.forEach(l => { if(Array.isArray(l) && typeof l[2] === 'number') t += l[2] + (l[3] || 0) + (l[4] || 0); }); return t; };
 function soma(s){ let eq = 0, mo = 0, ma = 0; linhasDe(s).forEach(l => { if(Array.isArray(l) && typeof l[2] === 'number'){ eq += l[2]; mo += l[3] || 0; ma += l[4] || 0; } }); s.eq = eq; s.mo = mo; s.ma = ma; s.tot = eq + mo + ma; return s; }
 const horasTxt = h => h == null ? '' : h >= 48 ? `${Math.floor(h / 24)} dia${Math.floor(h / 24) > 1 ? 's' : ''} e ${Math.round(h % 24)} h` : h >= 10 ? Math.round(h) + ' horas' : String(Math.round(h * 10) / 10).replace('.', ',') + ' horas';
@@ -406,7 +412,7 @@ async function iniciar(){
     try{ const l = JSON.parse(localStorage.getItem('prop-' + TOKEN) || 'null'); if(l && l.rev === R.revisao && vale(l.sel)) ini = l.sel; }catch(e){}
     if(!ini && vale(R.ultima_selecao)) ini = R.ultima_selecao;
     opIni = R.ultima_opcao || null; }   // a opção de aquecedor vale a que está guardada na Equiper (se a troca foi recusada, volta a original)
-  SYS.forEach(s => { on[s.k] = ini ? ini.includes(s.k) : true; if(s.op){ const v = opIni && opIni[s.k]; op[s.k] = v && s.op.itens.some(i => i.id === v) ? v : s.op.base; } soma(s); });
+  SYS.forEach(s => { on[s.k] = s.fx || (ini ? ini.includes(s.k) : true); if(s.op){ const v = opIni && opIni[s.k]; op[s.k] = v && s.op.itens.some(i => i.id === v) ? v : s.op.base; } soma(s); });
   montar(); render();
   $('#carregando').hidden = true; $('#pagina').hidden = false;
   document.title = `Proposta ${D.numero} · ${D.cliente}`;
@@ -448,7 +454,7 @@ function card(s){
       <div class="card-body">
         <div class="card-head">
           <div><h3>${esc(s.t)}</h3></div>
-          <label class="sw-label" for="t-${id}"><span id="l-${id}">Incluído</span><span class="sw"><input type="checkbox" id="t-${id}" data-k="${esc(s.k)}" ${travada ? 'disabled' : ''}><i></i></span></label>
+          ${s.fx ? `<span class="sw-label fixa"><span id="l-${id}">Incluído</span></span>` : `<label class="sw-label" for="t-${id}"><span id="l-${id}">Incluído</span><span class="sw"><input type="checkbox" id="t-${id}" data-k="${esc(s.k)}" ${travada ? 'disabled' : ''}><i></i></span></label>`}
         </div>
         ${s.d ? `<p>${esc(s.d)}</p>` : ''}
         ${s.b.length ? `<div class="brands">${s.b.map(b => `<span>${esc(b)}</span>`).join('')}</div>` : ''}
@@ -456,7 +462,7 @@ function card(s){
         <div class="figs"><span>Equip. <b id="fe-${id}">${s.eq ? brl(s.eq) : '·'}</b></span><span>M. obra <b id="fm-${id}">${s.mo ? brl(s.mo) : '·'}</b></span><span>Material <b id="fa-${id}">${s.ma ? brl(s.ma) : '·'}</b></span><span class="tot"><span id="v-${id}">${brl(s.tot)}</span><s id="p-${id}" hidden></s></span></div>
       </div>
     </div>
-    <details><summary>Ver itens do sistema</summary>
+    <details${SECAO() ? ' open' : ''}><summary>${SECAO() ? 'Itens desta parte' : 'Ver itens do sistema'}</summary>
       <div class="tbl"><table><thead><tr><th>Item</th><th class="v">Equipamentos</th><th class="v">Mão de obra</th><th class="v">Material</th><th class="v">Total</th></tr></thead><tbody id="b-${id}">${linhasHtml(s)}</tbody></table></div>
       ${s.note ? `<div class="note">${esc(s.note)}</div>` : ''}
     </details>
@@ -466,7 +472,7 @@ function card(s){
 function montar(){
   const PJ = SYS.every(s => s.mini);
   document.querySelector('.top .num').firstChild.textContent = PJ ? 'Proposta de projetos' : 'Proposta comercial';
-  $('#all').textContent = PJ ? 'Incluir todos os projetos' : 'Incluir todos os sistemas';
+  $('#all').textContent = PJ ? 'Incluir todos os projetos' : SECAO() ? 'Incluir todos os opcionais' : 'Incluir todos os sistemas';
   $('#hNum').textContent = 'nº ' + D.numero; $('#hData').textContent = dataExt(D.data) + (R.revisao > 1 ? ` · revisão ${R.revisao}` : '');
   $('#hEyebrow').textContent = [...new Set(SYS.map(s => s.t))].join(' · ');
   const t = D.titulo || 'Sua proposta, do seu jeito.', i = t.indexOf(',');
@@ -475,10 +481,13 @@ function montar(){
   $('#hCli').innerHTML = `<small>Cliente</small><strong>${esc(D.cliente)}</strong>${D.att ? `<small>Pessoa de contato</small><span>${esc(D.att)}</span>` : ''}${D.local ? `<small>Local</small><span>${esc(D.local)}</span>` : ''}`;
   const A = areas();
   $('#groups').innerHTML = A.map(a => { const l = SYS.filter(s => s.area === a), sum = l.reduce((x, s) => x + s.tot, 0);
-    return `<div class="group">${a || A.length > 1 ? `<div class="group-h"><h2>${esc(a || 'Outros sistemas')}</h2><span>${l.length} ${l.every(s => s.mini) ? (l.length > 1 ? 'projetos' : 'projeto') : (l.length > 1 ? 'sistemas' : 'sistema')} · ${brl(sum)}</span></div>` : ''}${l.map(card).join('')}</div>`; }).join('');
-  const RG = D.regra || {}, un = SYS.every(s => s.mini) ? ['projeto', 'projetos'] : ['sistema', 'sistemas'];
+    return `<div class="group">${a || A.length > 1 ? `<div class="group-h"><h2>${esc(a || 'Outros sistemas')}</h2><span>${l.length} ${l.every(s => s.mini) ? (l.length > 1 ? 'projetos' : 'projeto') : SECAO() ? (l.length > 1 ? 'partes' : 'parte') : (l.length > 1 ? 'sistemas' : 'sistema')} · ${brl(sum)}</span></div>` : ''}${l.map(card).join('')}</div>`; }).join('');
+  const RG = D.regra || {}, un = SYS.every(s => s.mini) ? ['projeto', 'projetos'] : SECAO() ? ['item opcional', 'itens opcionais'] : ['sistema', 'sistemas'];
+  const nOpc = OPC().length;
   const pf = v => String(v).replace('.', ',');
-  $('#pacote').innerHTML = RG.pct > 0 && SYS.length > 1 ? `<div class="pacote"><b>Preço de pacote.</b> Contratando todos os ${SYS.length} ${un[1]} desta proposta, vale o valor da proposta — é o melhor preço. Você pode retirar o que quiser: cada ${un[0]} retirado aumenta <b>${pf(RG.pct)}%</b> o valor dos que ficam, até <b>${pf(RG.teto)}%</b>.</div>` : '';
+  $('#pacote').innerHTML = RG.pct > 0 && nOpc > (SECAO() ? 0 : 1) ? `<div class="pacote"><b>Preço de pacote.</b> ${SECAO() ? `Contratando tudo, vale o valor da proposta — é o melhor preço. Cada ${un[0]} retirado` : `Contratando todos os ${SYS.length} ${un[1]} desta proposta, vale o valor da proposta — é o melhor preço. Você pode retirar o que quiser: cada ${un[0]} retirado`} aumenta <b>${pf(RG.pct)}%</b> o valor dos que ficam, até <b>${pf(RG.teto)}%</b>.</div>` : '';
+  if(!nOpc){ $('#how').hidden = true; $('#all').hidden = true; }
+  else if(SECAO()) $('#how').lastChild.textContent = 'As partes com chave são opcionais: toque na chave para incluir ou retirar.';
   const mc = [...new Set(SYS.flatMap(s => s.b))];
   $('#marcasBox').hidden = !mc.length; $('#marcas').innerHTML = mc.map(m => `<span>${esc(m)}</span>`).join('');
   $('#entrega').innerHTML = (D.entrega || []).map(x => `<li>${esc(x)}</li>`).join('');
@@ -506,9 +515,9 @@ function calc(){
 function render(){
   const c = calc();
   $('#sel').innerHTML = SYS.map((s, i) => { const k = on[s.k], id = 's' + i;
-    $('t-' + id).checked = k; $('c-' + id).classList.toggle('on', k); $('l-' + id).textContent = k ? (s.mini ? '' : 'Incluído') : (s.mini ? 'retirado' : 'Fora');
-    if(s.op && !s.mini){ document.querySelectorAll(`input[name="op-${id}"]`).forEach(r => { r.checked = r.value === op[s.k]; r.closest('.opc-i').classList.toggle('on', r.checked); });
-      $('fe-' + id).textContent = s.eq ? brl(s.eq) : '·'; $('fm-' + id).textContent = s.mo ? brl(s.mo) : '·'; $('fa-' + id).textContent = s.ma ? brl(s.ma) : '·'; }
+    if($('t-' + id)) $('t-' + id).checked = k; $('c-' + id).classList.toggle('on', k); $('l-' + id).textContent = k ? (s.mini ? '' : 'Incluído') : (s.mini ? 'retirado' : 'Fora');
+    if(s.op && !s.mini) document.querySelectorAll(`input[name="op-${id}"]`).forEach(r => { r.checked = r.value === op[s.k]; r.closest('.opc-i').classList.toggle('on', r.checked); });
+    if(!s.mini){ $('fe-' + id).textContent = s.eq ? brl(s.eq) : '·'; $('fm-' + id).textContent = s.mo ? brl(s.mo) : '·'; $('fa-' + id).textContent = s.ma ? brl(s.ma) : '·'; }
     const vv = Math.round(s.tot * (k ? c.m : 1)); $('v-' + id).textContent = brl(vv);
     const pp = $('p-' + id); pp.hidden = !(k && c.ac > 0); pp.textContent = 'no pacote ' + brl(s.tot);
     return `<li class="${k ? '' : 'off'}"><span>${esc(nomeSis(s))}</span><span>${brl(vv)}</span></li>`; }).join('');
@@ -516,10 +525,12 @@ function render(){
   // itens (abertura) → subtotal → ajustes somados à parte (acréscimo, frete, desconto) → total
   $('#split').innerHTML = (pj ? `<div><span>Projetos (preço de pacote)</span><span>${brl(c.sub)}</span></div>` : `<div><span>Equipamentos</span><span>${brl(c.eq)}</span></div><div><span>Mão de obra</span><span>${brl(c.mo)}</span></div><div><span>Material auxiliar</span><span>${brl(c.ma)}</span></div>`)
     + (c.acr > 0 ? `<div class="acr"><span>Acréscimo por retirada (+${String(c.ac).replace('.', ',')}%)</span><span>+ ${brl(c.acr)}</span></div>` : '')
-    + ((c.fr || c.desc > 0) ? `<div class="stot"><span>Subtotal ${pj ? 'dos projetos' : 'dos sistemas'}</span><span>${brl(c.sub + c.acr)}</span></div>`
+    + ((c.fr || c.desc > 0) ? `<div class="stot"><span>Subtotal ${pj ? 'dos projetos' : SECAO() ? '' : 'dos sistemas'}</span><span>${brl(c.sub + c.acr)}</span></div>`
       + (c.fr ? `<div><span>Frete</span><span>+ ${brl(c.fr)}</span></div>` : '') + (c.desc > 0 ? `<div class="dsc"><span>Desconto</span><span>− ${brl(c.desc)}</span></div>` : '') : '');
   $('#sTot').textContent = brl(c.tot); $('#mTot').textContent = brl(c.tot);
-  $('#count').textContent = `${c.n} de ${SYS.length} ${pj ? (SYS.length > 1 ? 'projetos selecionados' : 'projeto selecionado') : (SYS.length > 1 ? 'sistemas selecionados' : 'sistema selecionado')}`;
+  const no = OPC().filter(s => on[s.k]).length;
+  $('#count').textContent = SECAO() ? (OPC().length ? `${no} de ${OPC().length} ${OPC().length > 1 ? 'opcionais incluídos' : 'opcional incluído'}` : `${SYS.length} ${SYS.length > 1 ? 'partes' : 'parte'}`)
+    : `${c.n} de ${SYS.length} ${pj ? (SYS.length > 1 ? 'projetos selecionados' : 'projeto selecionado') : (SYS.length > 1 ? 'sistemas selecionados' : 'sistema selecionado')}`;
   const P = (D.parcelas && D.parcelas.length) ? D.parcelas : [['Parcela única', 100, '']]; let acc = 0;
   $('#pay').innerHTML = `<h3>Condição de pagamento</h3>${P.map(([nm, p, q], i) => { const v = i < P.length - 1 ? Math.round(c.tot * p / 100) : c.tot - acc; acc += v;
     return `<div><span>${esc(nm)}${q ? `<small style="display:block;color:var(--muted);font-size:11.5px">${esc(q)}</small>` : ''}</span><span>${String(p).replace('.', ',')}%</span><span>${brl(v)}</span></div>`; }).join('')}<div><b>Total</b><span>100%</span><b>${brl(c.tot)}</b></div>`;
@@ -532,16 +543,17 @@ function guardar(){
   try{ localStorage.setItem('prop-' + TOKEN, JSON.stringify({ rev: R.revisao, sel, op })); }catch(e){}
   clearTimeout(tSel); tSel = setTimeout(() => sb.rpc('proposta_selecao', { p_token: TOKEN, p_sel: sel, p_op: opMud() }).then(() => {}, () => {}), 3000);
 }
-document.addEventListener('change', e => { const k = e.target.dataset && e.target.dataset.k; if(k && !travada){ on[k] = e.target.checked; render(); guardar(); }
+const refazTudo = () => SYS.forEach((s, i) => { const a = JSON.stringify([s.eq, s.mo, s.ma]); soma(s); const b = $('b-s' + i); if(b && JSON.stringify([s.eq, s.mo, s.ma]) !== a) b.innerHTML = linhasHtml(s); });
+document.addEventListener('change', e => { const k = e.target.dataset && e.target.dataset.k; if(k && !travada){ on[k] = e.target.checked; refazTudo(); render(); guardar(); }
   const ko = e.target.dataset && e.target.dataset.op;
-  if(ko && !travada && e.target.checked){ const s = SYS.find(x => x.k === ko); if(!s) return; op[ko] = e.target.value; soma(s); $('b-s' + SYS.indexOf(s)).innerHTML = linhasHtml(s); render(); guardar();
+  if(ko && !travada && e.target.checked){ const s = SYS.find(x => x.k === ko); if(!s) return; op[ko] = e.target.value; soma(s); $('b-s' + SYS.indexOf(s)).innerHTML = linhasHtml(s); refazTudo(); render(); guardar();
     $('toast').textContent = op[ko] === s.op.base ? '' : 'Aquecedor trocado: os valores foram atualizados e a Equiper foi avisada da sua escolha.'; } });
-$('all').onclick = () => { SYS.forEach(s => on[s.k] = true); render(); guardar(); };
+$('all').onclick = () => { SYS.forEach(s => on[s.k] = true); refazTudo(); render(); guardar(); };
 
 function selecaoTexto(){
   const c = render();
   const a = SYS.filter(s => on[s.k]).map(s => `• ${nomeSis(s)}${s.op ? ' (' + opDe(s).t + ')' : ''}: ${brl(Math.round(s.tot * c.m))}`), f = SYS.filter(s => !on[s.k]).map(s => `• ${nomeSis(s)}`);
-  return `Proposta Equiper nº ${D.numero} · ${D.cliente}\n\nSistemas que quero contratar:\n${a.join('\n') || '(nenhum)'}\n` + (f.length ? `\nRetirados:\n${f.join('\n')}\n` : '') + `\nTotal: ${brl(c.tot)}`;
+  return `Proposta Equiper nº ${D.numero} · ${D.cliente}\n\nO que quero contratar:\n${a.join('\n') || '(nenhum)'}\n` + (f.length ? `\nRetirados:\n${f.join('\n')}\n` : '') + `\nTotal: ${brl(c.tot)}`;
 }
 $('copy').onclick = () => { const t = selecaoTexto(), box = $('copytext'); box.value = t;
   const done = ok => { $('toast').textContent = ok ? 'Seleção copiada.' : 'Selecione o texto abaixo e copie.'; if(!ok){ box.hidden = false; box.focus(); box.select(); } };
