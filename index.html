@@ -8662,7 +8662,7 @@ async function abrirPropostaOnline(id, auto){
         <label class="campo">Vazão do chuveiro que vem marcada (L/min)<input id="poPressVz" inputmode="decimal" value="${esc(String(cfg.press.vz || PRESS_VZ).replace('.', ','))}"></label></div>
       <div id="poPressPrev" style="margin-top:8px"></div></div>` : ''}
     ${temGas ? `<div class="card" id="poGas"><h2>🔥 Aquecedor a gás · escolha pelo número de banhos</h2>
-      <p class="muted" style="font-size:13px;margin-top:0">Na página, o cliente informa quantos banhos quer ao mesmo tempo; o aquecedor indicado muda sozinho (o mesmo modelo do orçamento, na quantidade que atende) e ele pode escolher outro. Tabela: até o E21 = 1 banho; E35 = 2 banhos cada; E43 = 3 banhos cada; C40 = 3 banhos cada. Mesmo gás do orçamento; instalação, engate, exaustão e cabos vêm da Configuração do Express. A troca só entra no orçamento depois que você aceitar.</p>
+      <p class="muted" style="font-size:13px;margin-top:0">Na página, o cliente informa quantos banhos quer ao mesmo tempo; o aquecedor indicado muda sozinho (o mesmo modelo do orçamento, na quantidade que atende) e ele pode escolher outro. Tabela: até o E21 = 1 banho; E27, E33 e E35 = 2 banhos cada; E43 = 3 banhos cada; C40 = 3 banhos cada. Mesmo gás do orçamento; instalação, engate, exaustão e cabos vêm da Configuração do Express. A troca só entra no orçamento depois que você aceitar.</p>
       <label class="campo" style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" id="poGasOn" style="width:auto" ${cfg.gas.on === false ? '' : 'checked'}> Oferecer a escolha na proposta</label>
       <div id="poGasPrev" style="margin-top:8px"></div></div>` : ''}
     <div class="card"><h2>Textos da página</h2><div class="grade">
@@ -8705,7 +8705,7 @@ async function abrirPropostaOnline(id, auto){
         return `<tr${i.id === o.base ? ' style="font-weight:700"' : ''}><td>${esc(i.t)}${i.id === o.base ? ' <span class="tag ok">no orçamento</span>' : ''}</td><td>${i.q.toLocaleString('pt-BR')} L/min</td><td>${pressBanhos(i.q, o.vz)}</td><td style="text-align:right">${poBRL(v)}</td><td style="text-align:right">${i.id === o.base ? '—' : (v >= b0 ? '+ ' : '− ') + poBRL(Math.abs(v - b0))}</td></tr>`; }).join('')}</tbody></table>`; }).join(''); }
   function previaGas(c0, r){ const el = $('#poGasPrev'); if(!el) return; const ks = Object.keys(r.ops || {}).filter(k => r.ops[k].tipo === 'gas');
     if(c0.gas && c0.gas.on === false) return el.innerHTML = '<p class="muted" style="margin:0">Escolha desligada: o cliente vê só o aquecedor do orçamento.</p>';
-    if(!ks.length) return el.innerHTML = '<p style="margin:0;color:#b45309">O aquecedor deste orçamento não está na tabela de banhos (E27, E33 ou com boiler) ou não há outro modelo com preço: a proposta sai sem a escolha.</p>';
+    if(!ks.length) return el.innerHTML = '<p style="margin:0;color:#b45309">O aquecedor deste orçamento não está na tabela de banhos (ou é com boiler) ou não há outro modelo com preço: a proposta sai sem a escolha.</p>';
     el.innerHTML = ks.map(k => { const o = r.ops[k], bs = o.itens.find(i => i.id === o.base), b0 = totL(bs.L);
       // o que o cliente vê de início: em cada modelo, a menor quantidade que atende os banhos do orçamento
       const vis = []; o.itens.forEach(i => { if(i.b < bs.b) return; const j = vis.findIndex(x => x.fam === i.fam); if(j < 0) vis.push(i); else if(i.b < vis[j].b) vis[j] = i; });
@@ -9046,7 +9046,7 @@ function opTroca(itens, hiCod, nq, cod, nNovo, juntoDe){
 
 /* ============ Aquecimento a gás (direto): o cliente escolhe o aquecedor pelo número de banhos (03/12 — pedido do Júlio) ============
    Tabela do Júlio (03/12/2026): todos até o E21 = 1 banho; E35 = 2 banhos cada; E43 (E430) = 3 banhos cada; C40 (Sensei) = 3 banhos cada.
-   E27 e E33 não estão na tabela: orçamento com eles sai sem a escolha (e eles não entram como opção).
+   E27 e E33 = 2 banhos cada (Júlio, 03/12).
    Mantém o mesmo gás (GN/GLP) do orçamento; no E35, a mesma versão (fea/fec). O que vem junto de cada aquecedor (instalação, engate,
    exaustão, placa master, cabos) sai da Configuração do Express, sistema "AQUECIMENTO", na quantidade certa para o número de aparelhos. */
 const GAS_FAM = [
@@ -9054,6 +9054,8 @@ const GAS_FAM = [
   { f: 'e15', n: 'Rinnai E15',  re: /\bE15\b/i,   b: 1 },
   { f: 'e17', n: 'Rinnai E17',  re: /\bE17\b/i,   b: 1 },
   { f: 'e21', n: 'Rinnai E21',  re: /\bE21\b/i,   b: 1 },
+  { f: 'e27', n: 'Rinnai E27',  re: /\bE27\b/i,   b: 2 },
+  { f: 'e33', n: 'Rinnai E33',  re: /\bE33\b/i,   b: 2 },
   { f: 'e35', n: 'Rinnai E35',  re: /\breu\s*E?35\b/i, b: 2 },
   { f: 'e43', n: 'Rinnai E43',  re: /\bE43\d?\b/i, b: 3 },
   { f: 'c40', n: 'Rinnai C40 Sensei', re: /\bC400?\b/i, b: 3 } ];
@@ -9068,7 +9070,7 @@ function gasOpcoes(itens, cfg){
   const desc = c => ((EXP.prod || {})[c] || {}).descricao || (its.find(i => i.codigo === c) || {}).descricao || '';
   const hi = its.find(i => gasEhAquec(desc(i.codigo))); if(!hi || !EXP.prod) return null;
   if(its.some(i => /boiler/i.test(desc(i.codigo)))) return null;   // aquecimento com boiler tem outra tabela (falta o Júlio mandar)
-  const fB = gasFam(desc(hi.codigo)); if(!fB) return null;   // E27/E33: fora da tabela
+  const fB = gasFam(desc(hi.codigo)); if(!fB) return null;   // modelo fora da tabela
   const gas = gasTipo(desc(hi.codigo)), nq = Math.max(1, Math.round(Number(hi.quantidade) || 1)), fec = /\bfec\b/i.test(desc(hi.codigo));
   const eqs = []; ((cfg || {}).grupos || []).forEach(g => (g.equipamentos || []).forEach(e => eqs.push(e)));
   const eqDe = cod => eqs.find(e => e.codigo === cod) || null;
