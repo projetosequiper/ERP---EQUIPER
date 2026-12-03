@@ -6969,7 +6969,7 @@ function semAcento(t){ return String(t==null?'':t).normalize('NFD').replace(/[\u
     box.classList.remove('dia-modal-grande');
     box.innerHTML = '<div class="hist-cab"><div><h3>'+(p ? 'Cadastro do cliente' : 'Novo cliente sem projeto')+'</h3><div style="font-size:11.5px;color:var(--ink-soft);margin-top:3px;">Só o nome é obrigatório. Se fechar projeto, o resto é preenchido no cadastro do Financeiro.</div></div><button class="btn small secondary" id="btnFecharDiaModal">Fechar</button></div>'+
       '<div class="form-grid">'+
-        '<div class="full"><label>Nome do cliente *</label><input type="text" id="csNome" value="'+v('nome')+'" placeholder="Nome do cliente"></div>'+
+        '<div class="full" style="position:relative"><label>Nome do cliente *</label><input type="text" id="csNome" value="'+v('nome')+'" placeholder="Nome do cliente" autocomplete="off"><div id="csNomeSug" style="display:none;position:absolute;left:0;right:0;top:100%;z-index:50;background:var(--sheet,#fff);border:1px solid var(--border,#ddd);border-radius:8px;box-shadow:0 6px 18px rgba(0,0,0,.12);max-height:260px;overflow:auto"></div><div id="csNomeLig" style="font-size:12px;margin-top:4px"></div></div>'+
         '<div class="full"><label>Apelido <span style="text-transform:none; letter-spacing:0;">(como a equipe chama — ajuda na busca)</span></label><input type="text" id="csApelido" value="'+v('apelido')+'" placeholder="ex.: Casa do Leblon"></div>'+
         '<div><label>Motivo</label><select id="csMotivo"><option value="">—</option>'+MOTIVOS_SEM_PROJETO.map(function(m){ return '<option'+(p && p.motivo === m ? ' selected' : '')+'>'+m+'</option>'; }).join('')+'</select></div>'+
         '<div><label>Contato (pessoa)</label><input type="text" id="csContato" value="'+v('contato')+'"></div>'+
@@ -6985,6 +6985,27 @@ function semAcento(t){ return String(t==null?'':t).normalize('NFD').replace(/[\u
     overlay.style.display = 'flex';
     document.getElementById('btnFecharDiaModal').onclick = fecharDiaModal;
     setTimeout(function(){ var n = document.getElementById('csNome'); if(n && !p) n.focus(); }, 30);
+    /* ERP (03/12): ligação pelo projeto — o cliente vem do cadastro (CRM) do ERP */
+    var csPessoa = null, csLigadoAntes = !!(p && erpPjNome(p.id));
+    (function(){
+      var inp = document.getElementById('csNome'), box = document.getElementById('csNomeSug'), lig = document.getElementById('csNomeLig'), sb = erpPjSb(), t = null, seq = 0;
+      if(!inp || !sb) return;
+      var mostra = function(){ lig.innerHTML = csPessoa ? '<span style="color:var(--green,#15803d)">✓ ligado ao cadastro: <b>' + escapeHtml(csPessoa.nome) + '</b>' + (csPessoa.codigos_cigam && csPessoa.codigos_cigam.length ? ' · ' + escapeHtml(csPessoa.codigos_cigam[0]) : '') + '</span>'
+        : csLigadoAntes ? '<span style="color:var(--green,#15803d)">✓ ligado ao cadastro: <b>' + escapeHtml(erpPjNome(p.id)) + '</b></span>'
+        : (inp.value.trim().length >= 3 ? '<span style="color:#b45309">escolha a empresa na lista do cadastro (CRM)</span>' : ''); };
+      mostra();
+      inp.addEventListener('input', function(){ csPessoa = null; csLigadoAntes = false; mostra(); clearTimeout(t); var q = erpPjFold(inp.value); if(q.length < 3){ box.style.display = 'none'; return; }
+        t = setTimeout(async function(){ var my = ++seq; var ws = q.split(' ').filter(Boolean).slice(0, 3);
+          var r = sb.from('pessoas_leve').select('id,nome,apelido,codigos_cigam').neq('status', 'inativo').limit(10);
+          ws.forEach(function(w){ r = r.or('nome.ilike.*' + w + '*,apelido.ilike.*' + w + '*'); });
+          var res = await r; if(my !== seq) return; var l = res.data || [];
+          box.innerHTML = l.length ? '<div style="padding:6px 10px;font-size:11px;opacity:.6">Do cadastro (CRM)</div>' + l.map(function(x, i){ return '<div data-csp="' + i + '" style="padding:8px 10px;cursor:pointer;border-top:1px solid var(--line,#eee)"><b>' + escapeHtml((x.apelido || '').trim() || x.nome) + '</b><div style="font-size:11px;opacity:.65">' + escapeHtml([x.apelido ? x.nome : '', (x.codigos_cigam || [])[0] || ''].filter(Boolean).join(' · ')) + '</div></div>'; }).join('')
+            : '<div style="padding:8px 10px;font-size:12px;opacity:.7">Nada no cadastro com esse nome. Cadastre a empresa no ERP (Telemarketing CRM) antes.</div>';
+          box.style.display = 'block';
+          box.querySelectorAll('[data-csp]').forEach(function(it){ it.addEventListener('mousedown', function(ev){ ev.preventDefault(); csPessoa = l[+it.getAttribute('data-csp')]; inp.value = (csPessoa.apelido || '').trim() || csPessoa.nome; box.style.display = 'none'; mostra(); }); });
+        }, 300); });
+      inp.addEventListener('blur', function(){ setTimeout(function(){ box.style.display = 'none'; }, 150); });
+    })();
     document.getElementById('csSalvar').onclick = async function(){
       var nome = document.getElementById('csNome').value.trim(), erro = document.getElementById('csErro');
       if(!nome){ erro.textContent = 'Informe o nome do cliente.'; erro.style.display = 'block'; return; }
@@ -6992,11 +7013,16 @@ function semAcento(t){ return String(t==null?'':t).normalize('NFD').replace(/[\u
       var igual = state.projetos.find(function(x){ return x !== p && chaveNomeCliente(x.cliente || x.nome) === k; });
       if(igual){ erro.textContent = 'Já existe um cliente com esse nome (' + igual.nome + ').'; erro.style.display = 'block'; return; }
       var campos = { apelido:'csApelido', motivo:'csMotivo', contato:'csContato', telefone:'csTelefone', email:'csEmail', endereco:'csEndereco', localidade:'csLocalidade', origem:'csOrigem', obsCliente:'csObs' };
+      if(erpPjSb() && !csPessoa && !csLigadoAntes && !confirm('Este cliente não foi escolhido no cadastro (CRM) do ERP, então fica sem ligação com o administrativo. Salvar assim mesmo?')) return;
       var alvo = p;
       if(!alvo){ alvo = { id: uid('pj'), semProjeto: true, criadoPor: nomeLogado(), criadoEm: todayISO() }; state.projetos.push(alvo); }
       alvo.nome = nome; alvo.cliente = nome;
       Object.keys(campos).forEach(function(c){ var val = document.getElementById(campos[c]).value.trim(); if(val) alvo[c] = val; else delete alvo[c]; });
       await saveProjetos();
+      if(csPessoa && erpPjSb()){ (async function(pe, pj){ try{ var sb = erpPjSb();   /* ERP (03/12): ligação pelo projeto */
+          await sb.from('vinculos_apps').delete().eq('app', 'projetos').eq('colecao', 'clm-projetos').eq('id_app', pj.id);
+          var r = await sb.from('vinculos_apps').insert({ app: 'projetos', colecao: 'clm-projetos', id_app: pj.id, nome_no_app: pj.nome, pessoa_id: pe.id, situacao: 'confirmado', confianca: 1, motivo: 'escolhido do cadastro (CRM) no cliente sem projeto' });
+          if(r.error) console.warn('[ERP] ligação do cliente', r.error); else { await erpPjRecarregar(); try{ render(); }catch(e){} } }catch(e){ console.warn('[ERP] ligação do cliente', e); } })(csPessoa, alvo); }
       fecharDiaModal(); render();
       if(aoCriar) aoCriar(alvo);
       else if(topicoProjetosAtivo === 'status'){ if(fichaClienteAtual === alvo.id) renderFichaCliente(); else renderClientesPagina(); }
@@ -7015,7 +7041,7 @@ function semAcento(t){ return String(t==null?'':t).normalize('NFD').replace(/[\u
     abrirFormNovoClienteFin({
       painel: document.getElementById('fechPainel'),
       titulo: 'Cadastro do cliente fechado',
-      prefill: { cliente: p.nome, endereco: p.endereco || '', contato: [p.contato, p.telefone].filter(Boolean).join(' · '), localidade: p.localidade || '' },
+      prefill: { pessoa: (ERP_PJ.porFin[p.id] || null), cliente: p.nome, endereco: p.endereco || '', contato: [p.contato, p.telefone].filter(Boolean).join(' · '), localidade: p.localidade || '' },
       aoSalvar: function(novo){ return concluirFechamentoCliente(pid, novo); },
       aoFim: function(){ fecharDiaModal(); render(); if(topicoProjetosAtivo === 'status'){ fichaClienteAtual = pid; renderFichaCliente(); } },
       aoCancelar: fecharDiaModal
@@ -7121,13 +7147,13 @@ function semAcento(t){ return String(t==null?'':t).normalize('NFD').replace(/[\u
       var q = normalizarTexto(document.getElementById('cliListaBusca').value);
       var soAb = document.getElementById('cliSoAbertos').checked; window._cliSoAbertos = soAb;
       var vistos = {}, nFech = 0, nSem = 0;
-      var nomeMostra = function(p){ var f = dadosDoCliente(p.id); return (f && f.fin && erpPjNome(f.fin.id)) || p.nome || ''; };
+      var nomeMostra = function(p){ var f = dadosDoCliente(p.id); return (f && f.fin && erpPjNome(f.fin.id)) || erpPjNome(p.id) || p.nome || ''; };
       var linhas = state.projetos.slice().sort(function(a,b){ return nomeMostra(a).localeCompare(nomeMostra(b), 'pt-BR', {sensitivity:'base'}); }).filter(function(p){
         if(p.avulso) return false;
         var k = chaveNomeCliente(p.cliente || p.nome); if(vistos[k]) return false; vistos[k] = true;
         var ehSem = situacaoCliente(p) === 'sem'; if(ehSem) nSem++; else nFech++;
         if(ehSem !== (abaCli === 'sem')) return false;
-        if(q && normalizarTexto((p.nome||'')+' '+(p.apelido||'')+' '+(p.cliente||'')+' '+(p.contato||'')+' '+(p.telefone||'')+' '+(function(){ var f = dadosDoCliente(p.id); return f && f.fin ? erpPjTexto(f.fin.id) : ''; })()).indexOf(q) === -1) return false;
+        if(q && normalizarTexto((p.nome||'')+' '+(p.apelido||'')+' '+(p.cliente||'')+' '+(p.contato||'')+' '+(p.telefone||'')+' '+(function(){ var f = dadosDoCliente(p.id); return f && f.fin ? erpPjTexto(f.fin.id) : erpPjTexto(p.id); })()).indexOf(q) === -1) return false;
         return true;
       }).map(function(p){
         var d = dadosDoCliente(p.id);
@@ -7141,7 +7167,7 @@ function semAcento(t){ return String(t==null?'':t).normalize('NFD').replace(/[\u
         var sit = situacaoCliente(p);
         var extraSem = sit === 'sem' ? '<div class="mut" style="font-size:12px;">'+[p.motivo, p.contato, p.telefone, p.localidade].filter(Boolean).map(escapeHtml).concat(p.criadoEm ? ['criado em '+fmtDate(p.criadoEm)] : []).join(' · ')+'</div>' : '';
         return '<div class="cli-linha" data-pid="'+escapeHtml(p.id)+'">'+
-          '<div style="min-width:0;"><b>'+(d.fin && erpPjNome(d.fin.id) ? escapeHtml(erpPjNome(d.fin.id)) : escapeHtml(p.nome))+'</b>'+tagSituacaoCliente(p)+(d.fin && d.fin.localidade ? ' <span class="mut">· '+escapeHtml(d.fin.localidade)+'</span>' : '')+(d.fin && erpPjNome(d.fin.id) ? '<div class="erp-pj-prop" style="font-size:11.5px;color:var(--ink-soft);margin-top:2px">proposta: '+escapeHtml(p.nome)+'</div>' : '')+(st ? '<div>'+st+'</div>' : '')+extraSem+'</div>'+
+          '<div style="min-width:0;"><b>'+(d.fin && erpPjNome(d.fin.id) ? escapeHtml(erpPjNome(d.fin.id)) : !d.fin && erpPjNome(p.id) ? escapeHtml(erpPjNome(p.id)) : escapeHtml(p.nome))+'</b>'+tagSituacaoCliente(p)+(d.fin && d.fin.localidade ? ' <span class="mut">· '+escapeHtml(d.fin.localidade)+'</span>' : '')+(d.fin && erpPjNome(d.fin.id) ? '<div class="erp-pj-prop" style="font-size:11.5px;color:var(--ink-soft);margin-top:2px">proposta: '+escapeHtml(p.nome)+'</div>' : !d.fin && erpPjNome(p.id) && erpPjFold(erpPjNome(p.id)) !== erpPjFold(p.nome) ? '<div class="erp-pj-prop" style="font-size:11.5px;color:var(--ink-soft);margin-top:2px">no app: '+escapeHtml(p.nome)+'</div>' : '')+(st ? '<div>'+st+'</div>' : '')+extraSem+'</div>'+
           '<div class="cli-num">'+
             (sit === 'sem' && podeCriarCliente() ? '<button type="button" class="btn small secondary" data-fechou="'+escapeHtml(p.id)+'">✅ Fechou projeto</button>' : '')+
             (atras ? '<span class="cli-tag r">'+atras+' atrasada'+(atras>1?'s':'')+'</span>' : '')+
@@ -7176,6 +7202,7 @@ function semAcento(t){ return String(t==null?'':t).normalize('NFD').replace(/[\u
     var fin = d.fin, verFin = podeVerFinanceiroNaFicha();
     var permRel = podeUsarRelatorios();
     var info = [];
+    if(!fin && !erpPjNome(d.pj.id) && ERP_PJ.carregado && erpPjSb()) info.push('<span style="color:#b45309">sem ligação com o cadastro (CRM) — abra "Cadastro do cliente" e escolha a empresa</span>');   /* ERP (03/12) */
     if(fin){
       if(!erpPjNome(fin.id) && ERP_PJ.carregado && erpPjSb()) info.push('<span style="color:#b45309">sem ligação com o cadastro (CRM)</span>');
       if(fin.enderecoCompleto) info.push(escapeHtml(fin.enderecoCompleto)); else if(fin.localidade) info.push(escapeHtml(fin.localidade));
@@ -7213,7 +7240,7 @@ function semAcento(t){ return String(t==null?'':t).normalize('NFD').replace(/[\u
     if(!abas.some(function(a){ return a[0] === fichaAba; })) fichaAba = 'tempo';
     raiz.innerHTML =
       '<button type="button" class="btn small secondary" id="fichaVoltar" style="margin-bottom:10px;">‹ Clientes</button>'+
-      '<div class="ficha-topo"><div style="min-width:0;"><h2 style="margin:0; font-size:22px;">'+(fin ? erpPjNomeHtml(fin.id, d.pj.nome) : escapeHtml(d.pj.nome))+'</h2>'+
+      '<div class="ficha-topo"><div style="min-width:0;"><h2 style="margin:0; font-size:22px;">'+(fin ? erpPjNomeHtml(fin.id, d.pj.nome) : erpPjNome(d.pj.id) ? escapeHtml(erpPjNome(d.pj.id)) + (erpPjFold(erpPjNome(d.pj.id)) !== erpPjFold(d.pj.nome) ? '<div class="erp-pj-prop" style="font-size:11.5px;font-weight:400;color:var(--ink-soft);margin-top:2px;white-space:normal">no app: ' + escapeHtml(d.pj.nome) + '</div>' : '') : escapeHtml(d.pj.nome))+'</h2>'+
         '<div style="font-size:12.5px; color:var(--ink-soft); margin-top:2px;">'+(d.pj.apelido ? 'Apelido: <b>'+escapeHtml(d.pj.apelido)+'</b> · ' : '')+'<span id="fichaApelido" style="text-decoration:underline; cursor:pointer;">'+(d.pj.apelido ? 'alterar' : '+ apelido (ajuda na busca)')+'</span></div>'+
         (info.length ? '<div class="mut" style="margin-top:3px;">'+info.join(' · ')+'</div>' : '')+'</div>'+
         '<div class="ficha-bts">'+
@@ -9977,7 +10004,7 @@ var caixaPerguntar = (msg, o) => caixaDialogo(Object.assign({titulo: "Informe", 
     if(ERP_PJ.carregando) return ERP_PJ.carregando;
     ERP_PJ.carregando = (async function(){
       try{
-        var v = await sb.from('vinculos_apps').select('id_app,pessoa_id').eq('app', 'projetos').eq('colecao', 'clm-financeiro').eq('situacao', 'confirmado');
+        var v = await sb.from('vinculos_apps').select('id_app,pessoa_id').eq('app', 'projetos').in('colecao', ['clm-financeiro', 'clm-projetos']).eq('situacao', 'confirmado');   /* ERP (03/12): ligação pelo projeto também (ids "pj…") */
         if(v.error) return;
         var ids = [], por = {};
         (v.data || []).forEach(function(x){ if(x.pessoa_id){ por[x.id_app] = x.pessoa_id; if(ids.indexOf(x.pessoa_id) === -1) ids.push(x.pessoa_id); } });
@@ -10928,6 +10955,7 @@ var caixaPerguntar = (msg, o) => caixaDialogo(Object.assign({titulo: "Informe", 
       if(!inp || !sb){ return; }
       var mostraLig = function(){ lig.innerHTML = fnPessoa ? '<span style="color:var(--green,#15803d)">✓ ligado ao cadastro: <b>' + escapeHtml(fnPessoa.nome) + '</b>' + (fnPessoa.codigos_cigam && fnPessoa.codigos_cigam.length ? ' · ' + escapeHtml(fnPessoa.codigos_cigam[0]) : '') + '</span>'
         : (inp.value.trim().length >= 3 ? '<span style="color:#b45309">escolha a empresa na lista do cadastro (CRM)</span>' : ''); };
+      if(opts && opts.prefill && opts.prefill.pessoa){ fnPessoa = opts.prefill.pessoa; mostraLig(); }   /* ERP (03/12): empresa da ligação do projeto */
       inp.addEventListener('input', function(){ fnPessoa = null; mostraLig(); clearTimeout(t); var q = erpPjFold(inp.value); if(q.length < 3){ box.style.display = 'none'; return; }
         t = setTimeout(async function(){ var my = ++seq; var ws = q.split(' ').filter(Boolean).slice(0, 3);
           var r = sb.from('pessoas_leve').select('id,nome,apelido,codigos_cigam').neq('status', 'inativo').limit(10);
