@@ -235,6 +235,7 @@ tr.sub td{font-family:var(--f-display);font-weight:700;font-size:12px;text-trans
 .opc-pr input,.opc-pr select{font:15px var(--f-body);padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
 .opc-pr input{width:90px}
 .opc-t.ok b{color:var(--ok)}.opc-t.no b{color:var(--red)}
+.opc-i[hidden]{display:none}
 .opc-tag{display:inline-block;font:600 11px var(--f-body);color:#fff;background:var(--ok);border-radius:6px;padding:1px 6px;margin-left:6px;vertical-align:middle}
 .mini .mrow{display:flex;align-items:center;gap:14px;padding:13px 16px}
 .mini .mrow h3{font-size:15px;flex:1;min-width:0;line-height:1.3}
@@ -397,6 +398,16 @@ const PVAZ = [[12, 'Chuveiro comum'], [20, 'Ducha'], [30, 'Ducha grande'], [45, 
 const ehPress = s => !!(s.op && s.op.tipo === 'press');
 const banhosDe = (q, vz) => vz > 0 ? Math.floor(q / vz + 1e-9) : 0;
 const pressRec = s => { const L = s.op.itens.slice().sort((a, b) => a.q - b.q); return L.find(i => banhosDe(i.q, PV[s.k]) >= PB[s.k]) || L[L.length - 1]; };
+/* 03/12: aquecedor a gás — banhos ao mesmo tempo escolhem o aquecedor (tabela da Equiper: banhos por aparelho) */
+const ehGas = s => !!(s.op && s.op.tipo === 'gas');
+const ehBanho = s => ehPress(s) || ehGas(s);
+/* em cada modelo, a menor quantidade que atende os banhos; se nenhuma atende, a maior de cada modelo */
+const gasVis = s => { const v = {}, n = PB[s.k], atende = s.op.itens.some(i => i.b >= n);
+  s.op.itens.forEach(i => { const a = v[i.fam]; if(atende){ if(i.b >= n && (!a || i.b < a.b)) v[i.fam] = i; } else if(!a || i.b > a.b) v[i.fam] = i; });
+  return Object.values(v); };
+const gasRec = s => { const L = gasVis(s), fb = (s.op.itens.find(i => i.id === s.op.base) || {}).fam, ok = L.filter(i => i.b >= PB[s.k]);
+  return ok.find(i => i.fam === fb) || ok.slice().sort((a, b) => totL(a.L) - totL(b.L))[0] || L.find(i => i.fam === fb) || L[0]; };
+const recDe = s => ehGas(s) ? gasRec(s) : pressRec(s);
 const opMud = () => { const m = {}; SYS.forEach(s => { if(s.op && on[s.k] && op[s.k] && op[s.k] !== s.op.base) m[s.k] = op[s.k]; }); return m; };
 
 function telaErro(tit, txt){
@@ -425,6 +436,7 @@ async function iniciar(){
     if(!ini && vale(R.ultima_selecao)) ini = R.ultima_selecao;
     opIni = R.ultima_opcao || null; }   // a opção de aquecedor vale a que está guardada na Equiper (se a troca foi recusada, volta a original)
   SYS.forEach(s => { if(ehPress(s)){ PV[s.k] = s.op.vz || 30; const b = s.op.itens.find(i => i.id === s.op.base) || s.op.itens[0]; PB[s.k] = Math.max(1, banhosDe(b.q, PV[s.k])); }
+    if(ehGas(s)){ const b = s.op.itens.find(i => i.id === s.op.base) || s.op.itens[0]; PB[s.k] = b.b || 1; }
     on[s.k] = s.fx || (ini ? ini.includes(s.k) : true); if(s.op){ const v = opIni && opIni[s.k]; op[s.k] = v && s.op.itens.some(i => i.id === v) ? v : s.op.base; } soma(s); });
   montar(); render();
   $('#carregando').hidden = true; $('#pagina').hidden = false;
@@ -459,9 +471,27 @@ function pressMarca(s, id){
     t.className = 'opc-t ' + (ok ? 'ok' : 'no'); t.innerHTML = `<b>${ok ? '✓' : '✕'} até ${n} banho${n === 1 ? '' : 's'}</b>${i.id === rec.id ? '<span class="opc-tag">indicada</span>' : ''}<small>de ${PV[s.k]} L/min</small>`;
     const dv = totL(i.L) - vc; d.textContent = i.id === cur.id ? 'escolhida' : (dv >= 0 ? '+ ' : '− ') + brl(Math.abs(dv)); });
 }
+function opcoesGasHtml(s, id){
+  const o = s.op;
+  return `<div class="opc" id="o-${id}"><div class="opc-h"><b>${esc(o.rot || 'Opções')}</b><span>Diga quantos banhos você quer ao mesmo tempo: indicamos o aquecedor e você pode escolher outro.</span></div>
+    <div class="opc-pr"><label>Banhos ao mesmo tempo<input type="number" min="1" max="12" step="1" data-pb="${esc(s.k)}" value="${PB[s.k]}" ${travada ? 'disabled' : ''}></label></div>
+    ${o.itens.map(i => `<label class="opc-i" data-gi="${esc(i.id)}"><input type="radio" name="op-${id}" data-op="${esc(s.k)}" value="${esc(i.id)}" ${travada ? 'disabled' : ''}>
+        <span class="opc-n"><b>${esc(i.t)}</b><small>${esc(i.sub || '')}${i.id === o.base ? ' · o do orçamento' : ''}</small></span>
+        <span class="opc-t" data-pt="${esc(i.id)}"></span>
+        <span class="opc-v" data-pd="${esc(i.id)}"></span></label>`).join('')}
+    <p class="opc-o">Banhos ao mesmo tempo que cada aparelho atende, pela tabela da Equiper (com mais de um aparelho, eles trabalham juntos). A troca é conferida pela Equiper antes de fechar o pedido.</p></div>`;
+}
+function gasMarca(s, id){
+  const box = $('o-' + id); if(!box) return; const rec = gasRec(s), cur = s.op.itens.find(i => i.id === op[s.k]) || s.op.itens[0], vc = totL(cur.L), vis = new Set(gasVis(s).map(i => i.id));
+  s.op.itens.forEach(i => { const el = box.querySelector(`[data-gi="${CSS.escape(i.id)}"]`); el.hidden = !(vis.has(i.id) || i.id === cur.id);
+    const ok = i.b >= PB[s.k], t = el.querySelector('[data-pt]'), d = el.querySelector('[data-pd]'); if(el.hidden){ t.innerHTML = d.textContent = ''; return; }
+    t.className = 'opc-t ' + (ok ? 'ok' : 'no'); t.innerHTML = `<b>${ok ? '✓' : '✕'} até ${i.b} banho${i.b === 1 ? '' : 's'}</b>${i.id === rec.id ? '<span class="opc-tag">indicado</span>' : ''}<small>ao mesmo tempo</small>`;
+    const dv = totL(i.L) - vc; d.textContent = i.id === cur.id ? 'escolhido' : (dv >= 0 ? '+ ' : '− ') + brl(Math.abs(dv)); });
+}
 function opcoesHtml(s, id){
   if(!s.op || s.op.itens.length < 2) return '';
   if(ehPress(s)) return opcoesPressHtml(s, id);
+  if(ehGas(s)) return opcoesGasHtml(s, id);
   const base = totL(s.op.itens.find(i => i.id === s.op.base).L);
   return `<div class="opc" id="o-${id}"><div class="opc-h"><b>${esc(s.op.rot || 'Opções')}</b><span>Escolha pelo tempo de aquecimento. O restante do sistema se ajusta sozinho.</span></div>
     ${s.op.itens.map(o => { const d = totL(o.L) - base;
@@ -548,7 +578,7 @@ function render(){
   $('#sel').innerHTML = SYS.map((s, i) => { const k = on[s.k], id = 's' + i;
     if($('t-' + id)) $('t-' + id).checked = k; $('c-' + id).classList.toggle('on', k); $('l-' + id).textContent = k ? (s.mini ? '' : 'Incluído') : (s.mini ? 'retirado' : 'Fora');
     if(s.op && !s.mini) document.querySelectorAll(`input[name="op-${id}"]`).forEach(r => { r.checked = r.value === op[s.k]; r.closest('.opc-i').classList.toggle('on', r.checked); });
-    if(ehPress(s)) pressMarca(s, id);
+    if(ehPress(s)) pressMarca(s, id); if(ehGas(s)) gasMarca(s, id);
     if(!s.mini){ $('fe-' + id).textContent = s.eq ? brl(s.eq) : '·'; $('fm-' + id).textContent = s.mo ? brl(s.mo) : '·'; $('fa-' + id).textContent = s.ma ? brl(s.ma) : '·'; }
     const vv = Math.round(s.tot * (k ? c.m : 1)); $('v-' + id).textContent = brl(vv);
     const pp = $('p-' + id); pp.hidden = !(k && c.ac > 0); pp.textContent = 'no pacote ' + brl(s.tot);
@@ -582,9 +612,9 @@ document.addEventListener('change', e => { const k = e.target.dataset && e.targe
     $('toast').textContent = op[ko] === s.op.base ? '' : (ehPress(s) ? 'Bomba trocada' : 'Aquecedor trocado') + ': os valores foram atualizados e a Equiper foi avisada da sua escolha.'; }
   const kb = e.target.dataset && (e.target.dataset.pb || e.target.dataset.pv);
   if(kb && !travada){ const s = SYS.find(x => x.k === kb); if(!s) return;
-    if(e.target.dataset.pb) PB[kb] = Math.max(1, Math.min(40, Math.round(Number(e.target.value) || 1))); else PV[kb] = Number(e.target.value) || 30;
-    const rec = pressRec(s); if(rec.id !== op[kb]){ op[kb] = rec.id; soma(s); $('b-s' + SYS.indexOf(s)).innerHTML = linhasHtml(s); refazTudo(); guardar();
-      $('toast').textContent = rec.id === s.op.base ? 'Voltamos para a bomba do orçamento.' : `Bomba ajustada para ${rec.t}: os valores foram atualizados e a Equiper foi avisada.`; }
+    if(e.target.dataset.pb) PB[kb] = Math.max(1, Math.min(ehGas(s) ? 12 : 40, Math.round(Number(e.target.value) || 1))); else PV[kb] = Number(e.target.value) || 30;
+    const rec = recDe(s), nm = ehGas(s) ? ['o aquecedor', 'Aquecedor'] : ['a bomba', 'Bomba']; if(rec.id !== op[kb]){ op[kb] = rec.id; soma(s); $('b-s' + SYS.indexOf(s)).innerHTML = linhasHtml(s); refazTudo(); guardar();
+      $('toast').textContent = rec.id === s.op.base ? `Voltamos para ${nm[0]} do orçamento.` : `${nm[1]} ajustado${ehGas(s) ? '' : 'a'} para ${rec.t}: os valores foram atualizados e a Equiper foi avisada.`; }
     render(); } });
 $('all').onclick = () => { SYS.forEach(s => on[s.k] = true); refazTudo(); render(); guardar(); };
 
