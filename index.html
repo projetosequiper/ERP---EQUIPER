@@ -8508,6 +8508,19 @@ function montarDadosProposta(O, G, cfg, marcas, end, regras, ops){
 }
 const cap = s => String(s || '').toLowerCase().replace(/(^|\s)(\p{L})/gu, (m, a, b) => a + b.toUpperCase()).replace(/\b(De|Da|Do|Das|Dos|E|Com|Para)\b/g, x => x.toLowerCase());
 
+function poBlocoEmail(O, R, link){
+  const n = numOrc(O.numero), cli = (pessoa(O.pagador_id) || {}).nome || (obra(O.obra_id) || {}).nome || '', pj = O.tipo === 'projeto';
+  const frase = pj ? 'Nela você pode escolher os projetos, ver os valores e aprovar.' : 'Nela você pode escolher os sistemas, ver os valores e aprovar.', val = R && R.validade ? 'Válida até ' + dataBR(R.validade) : '';
+  const f = 'font-family:Arial,Helvetica,sans-serif';
+  const html = `<table cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;max-width:520px;width:100%;border:1px solid #dcdde1;border-radius:10px;${f}">
+    <tr><td style="background:#141416;border-bottom:4px solid #d71920;padding:14px 20px;${f};font-size:12px;letter-spacing:1px;text-transform:uppercase;color:#ffffff">Equiper · ${pj ? 'Proposta de projetos' : 'Proposta comercial'}</td></tr>
+    <tr><td style="padding:18px 20px 6px;${f};color:#141416"><div style="font-size:20px;font-weight:bold">Proposta nº ${esc(n)}</div>${cli ? `<div style="font-size:14px;color:#5d5f66;margin-top:2px">${esc(cli)}</div>` : ''}</td></tr>
+    <tr><td style="padding:6px 20px 4px;${f};font-size:14px;line-height:21px;color:#141416">${frase}</td></tr>
+    <tr><td style="padding:14px 20px 8px"><table cellpadding="0" cellspacing="0" border="0"><tr><td bgcolor="#d71920" style="background:#d71920;border-radius:8px"><a href="${esc(link)}" target="_blank" style="display:inline-block;padding:12px 26px;${f};font-size:15px;font-weight:bold;color:#ffffff;text-decoration:none">Ver proposta online</a></td></tr></table></td></tr>
+    <tr><td style="padding:4px 20px 18px;${f};font-size:12px;color:#5d5f66">${val ? esc(val) + ' · ' : ''}Abre no computador ou no celular, sem precisar de senha.</td></tr></table><br>`;
+  const texto = `Proposta Equiper nº ${n}${cli ? ' · ' + cli : ''}\n${frase}\n${val ? val + '\n' : ''}Ver proposta online: ${link}`;
+  return { html, texto };
+}
 async function abrirPropostaOnline(id, auto){
   const [a, b, c, e] = await Promise.all([ sb.from('orcamentos').select('*').eq('id', id).single(), sb.from('orcamento_grupos').select('*, orcamento_itens(*)').eq('orcamento_id', id).order('ordem'),
     sb.from('propostas_online').select('*').eq('orcamento_id', id).maybeSingle(), sb.from('proposta_eventos').select('*').eq('orcamento_id', id).order('em', { ascending:false }).limit(60) ]);
@@ -8561,7 +8574,7 @@ async function abrirPropostaOnline(id, auto){
       <p class="muted" style="font-size:13px;margin:6px 0 0">O orçamento salvo ainda está como antes. <b>Aceitar</b> troca os itens no orçamento e publica a proposta de novo já com o aquecedor escolhido. <b>Recusar</b> deixa o orçamento como está.</p>
       ${pode && aberto ? `<div class="barra" style="margin-top:8px"><button class="btn" id="poTrocaNao">Recusar</button><button class="btn pri" id="poTrocaOk">✓ Aceitar a troca no orçamento</button></div>` : ''}</div>` : ''}
     <div class="card"><h2>Link do cliente</h2>
-      ${R && R.revisao ? `<div class="barra"><input id="poLink" readonly value="${esc(poLink(R.token))}" style="flex:1;min-width:260px"><button class="btn" id="poCopiar">Copiar</button><button class="btn" id="poAbrir">Abrir</button><button class="btn" id="poZap">WhatsApp</button></div>
+      ${R && R.revisao ? `<div class="barra"><input id="poLink" readonly value="${esc(poLink(R.token))}" style="flex:1;min-width:260px"><button class="btn" id="poCopiar">Copiar</button><button class="btn" id="poEmail" title="Copia um bloco bonito (com botão) para colar no corpo do e-mail">✉ Copiar para e-mail</button><button class="btn" id="poAbrir">Abrir</button><button class="btn" id="poZap">WhatsApp</button></div>
         <p class="muted" style="font-size:13px;margin:6px 0 0">Revisão ${R.revisao} publicada em ${poDH(R.publicada_em)}${R.validade ? ` · válida até ${dataBR(R.validade)}` : ''} · aberta <b>${R.aberturas}</b> vez(es)${R.ultima_abertura ? `, a última em ${poDH(R.ultima_abertura)}` : ''}.</p>
         <p id="poDif" style="font-size:13px;margin:6px 0 0"></p>
         ${R.ultima_selecao && sit !== 'confirmada' && !ap ? `<p class="muted" style="font-size:13px;margin:6px 0 0">O cliente deixou ligado: <b>${esc((pub?.sistemas || []).filter(s => R.ultima_selecao.includes(s.k)).map(s => s.t).join(', ') || 'nenhum')}</b> (${poDH(R.selecao_em)}).</p>` : ''}
@@ -8627,6 +8640,10 @@ async function abrirPropostaOnline(id, auto){
   if($('#poPub')) $('#poPub').onclick = async () => { if(R && R.revisao && !await modal('Publicar alterações?', 'O cliente passa a ver a versão nova no mesmo link.', [['Cancelar', false], ['Publicar', true, 'pri']])) return; salvar(true); };
   if($('#poCopiar')) $('#poCopiar').onclick = async () => { try{ await navigator.clipboard.writeText($('#poLink').value); toast('Link copiado.'); }catch(e){ $('#poLink').select(); toast('Selecione e copie o link.'); } };
   if($('#poAbrir')) $('#poAbrir').onclick = () => window.open($('#poLink').value, '_blank');
+  /* 03/12 (Júlio): em vez do endereço comprido, um bloco pronto para colar no e-mail (tabela simples + estilos na própria linha, que é o que os programas de e-mail aceitam) */
+  if($('#poEmail')) $('#poEmail').onclick = async () => { const b = poBlocoEmail(O, R, $('#poLink').value);
+    try{ await navigator.clipboard.write([new ClipboardItem({ 'text/html': new Blob([b.html], { type: 'text/html' }), 'text/plain': new Blob([b.texto], { type: 'text/plain' }) })]); toast('Copiado. Cole no corpo do e-mail (Ctrl+V).'); }
+    catch(e){ try{ await navigator.clipboard.writeText(b.texto); toast('Este navegador só copiou o texto com o link.'); }catch(e2){ $('#poLink').select(); toast('Selecione e copie o link.'); } } };
   if($('#poZap')) $('#poZap').onclick = () => { const nome = (pessoa(O.pagador_id) || {}).apelido || ''; window.open('https://wa.me/?text=' + encodeURIComponent(`Olá${nome ? ' ' + nome : ''}! Segue a proposta da Equiper nº ${numOrc(O.numero)}. Nela você pode escolher os sistemas, ver os valores e aprovar: ${$('#poLink').value}`), '_blank'); };
   if($('#poAtiva')) $('#poAtiva').onclick = async () => { const r = await sb.rpc('proposta_ativar', { p_orc: id, p_ativa: !R.ativa }); if(r.error) return aviso('Erro', esc(erroBanco(r.error))); toast(R.ativa ? 'Link desativado: o cliente não consegue mais abrir.' : 'Link reativado.'); abrirPropostaOnline(id); };
   if($('#poTrocaOk')) $('#poTrocaOk').onclick = async () => {
