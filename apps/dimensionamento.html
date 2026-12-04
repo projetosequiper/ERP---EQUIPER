@@ -7142,7 +7142,7 @@ function relRes(){
       ${resSomadaEm().length ? td("Observação", "Esta edificação também está somada no reservatório único de " + esc(resSomadaEm().map(x=>x.nome).join(", ")) + ".") : ""}
       ${td("Consumo diário total", `<b>${fmt(R.diario,0)} L/dia</b>`)}${td("Reservatórios", [R.sup?"caixa d'água superior":null, R.cist?"cisterna":null].filter(Boolean).join(" e ")+(R.cist&&R.sup?" (2/5 e 3/5 do volume)":""))}</tbody></table>`)}
     ${sec("Volumes de reservação", `<div class="r-resumo"><table class="r-t"><thead><tr><th>Reserva</th><th class="n">Volume total</th>${R.sup?`<th class="n">Caixa superior</th>`:""}${R.cist?`<th class="n">Cisterna</th>`:""}<th class="c">Adotado</th></tr></thead><tbody>
-      ${R.opcoes.map(o=>`<tr ${o.d===ad?'style="font-weight:700"':""}><td>${o.d} dias${o.d===3?" (norma)":""}</td><td class="n">${fmt(o.V,0)} L</td>${R.sup?`<td class="n">${fmt(o.sup,0)} L</td>`:""}${R.cist?`<td class="n">${fmt(o.cist,0)} L</td>`:""}<td class="c">${o.d===ad?"✓":""}</td></tr>`).join("")}</tbody></table></div>`)}
+      ${R.opcoes.map(o=>`<tr ${o.d===ad?'style="font-weight:700"':""}><td>${o.d} dias</td><td class="n">${fmt(o.V,0)} L</td>${R.sup?`<td class="n">${fmt(o.sup,0)} L</td>`:""}${R.cist?`<td class="n">${fmt(o.cist,0)} L</td>`:""}<td class="c">${o.d===ad?"✓":""}</td></tr>`).join("")}</tbody></table></div>`)}
     ${sec("Memorial de cálculo", memorialRes(R))}
     ${linhasObs(S.res.obs).length ? sec("Observações", `<ol class="r-obs">${linhasObs(S.res.obs).map(o=>`<li>${esc(o)}</li>`).join("")}</ol>`) : ""}
     ${relAssinatura(MREL)}</div>`;
