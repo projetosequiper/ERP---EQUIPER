@@ -2087,7 +2087,15 @@ const PASTAS_PDF = { projeto: ['pdf_projeto', 'PROJETOS', 'erp-pdf-projetos'], e
 async function pdfPasta(trocar, qual){ const [ch, rot, pid] = PASTAS_PDF[qual === 'projeto' ? 'projeto' : 'equip']; pdfPasta._hs = pdfPasta._hs || {};
   if(!pdfPastaPode()){ aviso('Só no computador', 'Gravar direto na pasta funciona no Chrome ou no Edge do computador. No celular use "Enviar ou salvar o PDF".'); return null; }
   let h = trocar ? null : (pdfPasta._hs[ch] || await pastaLe(ch));
-  if(h){ try{ let pm = await h.queryPermission({ mode: 'readwrite' }); if(pm !== 'granted') pm = await h.requestPermission({ mode: 'readwrite' }); if(pm !== 'granted') h = null; }catch(e){ h = null; } }
+  /* 04/12 (Júlio: "quando entra novamente pergunta a mesma coisa"): ao reabrir o ERP o Chrome esquece a LICENÇA da pasta (não a pasta).
+     Antes, se o pedido de licença falhava (o clique já tinha "passado"), o ERP pedia para escolher a pasta de novo. Agora pede só a
+     licença, num clique novo, e explica para escolher "Permitir em todas as visitas" (aí o Chrome não pergunta mais). */
+  if(h){ let pm = 'denied'; try{ pm = await h.queryPermission({ mode: 'readwrite' }); }catch(e){}
+    if(pm !== 'granted'){ try{ pm = await h.requestPermission({ mode: 'readwrite' }); }catch(e){ pm = 'prompt'; } }
+    if(pm !== 'granted'){ const ok = await modal('Pasta de ' + rot, `O ERP já sabe a pasta de <b>${rot}</b> (<b>${esc(h.name)}</b>), mas o navegador pede licença de novo para gravar nela.<br><br>Toque em <b>Permitir</b> e, na janela do navegador, escolha <b>"Permitir em todas as visitas"</b> (se aparecer), para não perguntar mais.`, [['Cancelar', false], ['Escolher outra pasta…', 'outra'], ['Permitir', true, 'pri']]);
+      if(!ok) return null;
+      if(ok === true){ try{ pm = await h.requestPermission({ mode: 'readwrite' }); }catch(e){ pm = 'denied'; } }
+      if(pm !== 'granted') h = null; } }
   if(!h){ if(!await modal('Pasta de ' + rot, `Escolha a seguir a pasta onde ficam os PDFs de <b>${rot}</b>. O ERP guarda a escolha neste computador e passa a gravar nela sozinho.`, [['Cancelar', false], ['Escolher a pasta', true, 'pri']])) return null;
     try{ h = await window.showDirectoryPicker({ id: pid, mode: 'readwrite' }); }catch(e){ return null; }   // cancelou
     await pastaGuarda(ch, h); }
