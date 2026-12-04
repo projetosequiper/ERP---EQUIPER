@@ -7292,9 +7292,11 @@ function valorExtenso(v){ const re = Math.floor(v + 1e-9), ce = Math.round((v - 
 function visitaCampos(tx){ tx = tx || {};
   const n = String(tx.visitas ?? '').trim() === '' ? VISITA_PADRAO.visitas : Math.max(0, parseInt(tx.visitas, 10) || 0);
   const v = String(tx.visita_valor ?? '').trim() === '' ? VISITA_PADRAO.valor : num(tx.visita_valor);
-  return { n, v }; }
-function fraseVisita(tx){ const { n, v } = visitaCampos(tx);
-  const extra = v > 0 ? ` serão acertadas ao final de cada mês no valor de ${R$(v).replace(/\s/g, ' ')} (${valorExtenso(v)}) cada.` : ' serão acertadas à parte.';
+  return { n, v, viagem: !!String(tx.visita_viagem || '').trim() }; }
+/* 04/12 (Júlio): "visita com viagem" — obra longe: o valor da visita mais as despesas de deslocamento e estadia */
+function fraseVisita(tx){ const { n, v, viagem } = visitaCampos(tx);
+  const extra = v > 0 ? ` serão acertadas ao final de cada mês no valor de ${R$(v).replace(/\s/g, ' ')} (${valorExtenso(v)}) cada${viagem ? ', acrescido das despesas de deslocamento e estadia' : ''}.`
+    : viagem ? ' serão acertadas à parte, assim como as despesas de deslocamento e estadia.' : ' serão acertadas à parte.';
   return n === 0 ? `Não está incluída visita técnica nesta proposta. Visitas técnicas${extra}`
     : n === 1 ? `Será realizada uma visita técnica para entrega final dos projetos. Visitas complementares${extra}`
     : `Serão realizadas ${extensoBR(n, true)} visitas técnicas, incluindo a de entrega final dos projetos. Visitas complementares${extra}`; }
@@ -7675,6 +7677,7 @@ async function formOrc(id, pre){
       <div class="secao-sens"><div class="grade">
         ${T === 'projeto' ? `<label class="campo">Visitas técnicas incluídas<input data-tx="visitas" id="ocVisN" inputmode="numeric" value="${esc(visitaCampos(O.textos).n)}"></label>
           <label class="campo">Valor de cada visita extra (R$)<input data-tx="visita_valor" id="ocVisV" inputmode="decimal" value="${esc(numFmt(visitaCampos(O.textos).v) || '0,00')}"></label>
+          <label class="campo" style="flex-direction:row;align-items:center;gap:8px;align-self:end;padding-bottom:10px"><input type="checkbox" data-tx="visita_viagem" id="ocVisViag" style="width:auto;min-height:0" ${visitaCampos(O.textos).viagem ? 'checked' : ''}> Visita com viagem (deslocamento e estadia à parte)</label>
           <div class="campo largo muted" id="ocVisTxt" style="font-size:12.5px"></div>` : `<label class="campo">Prazo de entrega<input id="ocPrazo" value="${esc(O.prazo_texto)}"></label>`}
         <label class="campo">Vendedor / responsável<input id="ocVend" value="${esc(O.vendedor)}"></label>
         <label class="campo largo">Observações (saem no PDF)<textarea id="ocObs" rows="2">${esc(O.observacoes)}</textarea></label>
@@ -7877,7 +7880,7 @@ async function formOrc(id, pre){
     referencia: $('#ocRef').value.trim() || null, data_orcamento: $('#ocData').value || hojeISO(), validade: $('#ocVal').value || null, desconto_tipo: $('#ocDTipo').value,
     desconto_valor: $('#ocDTipo').value === 'valor' ? num($('#ocDesc').value) : 0, desconto_percentual: $('#ocDTipo').value === 'percentual' ? num($('#ocDesc').value) : 0, frete: t.frete,
     parcelas: (lerParc(), P), prazo_texto: $('#ocPrazo') ? $('#ocPrazo').value.trim() || null : null, vendedor: $('#ocVend').value.trim() || null, observacoes: $('#ocObs').value.trim() || null, obs_internas: $('#ocObsInt') ? $('#ocObsInt').value.trim() || null : null,
-    textos: T === 'projeto' ? Object.fromEntries([...document.querySelectorAll('[data-tx]')].map(e => [e.dataset.tx, e.value])) : {}, solicitacao_id: O.solicitacao_id || null,
+    textos: T === 'projeto' ? Object.fromEntries([...document.querySelectorAll('[data-tx]')].map(e => [e.dataset.tx, e.type === 'checkbox' ? (e.checked ? '1' : '') : e.value])) : {}, solicitacao_id: O.solicitacao_id || null,
     area_m2: $('#ocArea') && $('#ocArea').value.trim() ? num($('#ocArea').value) : null, condicao_pagamento_id: $('#ocCond').value ? +$('#ocCond').value : null, tipo_operacao: $('#ocTOp').value || null }; };
   async function salvar(silencioso){
     lerItens(); const d = dadosCab();
@@ -7905,8 +7908,8 @@ async function formOrc(id, pre){
     /* 01/12 (Júlio: "o card fecha e depois abre"): salvar não fecha mais a ficha. Orçamento já existente fica como está (a lista atrás é atualizada);
        orçamento novo é aberto de novo por cima, já com o número, sem passar pela tela vazia. */
     ST._painelSujo = false; if(ST.aba === 'orc') telaOrc(); if(!id) formOrc(oid); };
-  if($('#ocVisN')){ const visPrev = () => { $('#ocVisTxt').textContent = 'Sai na proposta: ' + fraseVisita({ visitas: $('#ocVisN').value, visita_valor: $('#ocVisV').value }); };
-    visPrev(); $('#ocVisN').addEventListener('input', visPrev); $('#ocVisV').addEventListener('input', visPrev); }
+  if($('#ocVisN')){ const visPrev = () => { $('#ocVisTxt').textContent = 'Sai na proposta: ' + fraseVisita({ visitas: $('#ocVisN').value, visita_valor: $('#ocVisV').value, visita_viagem: $('#ocVisViag').checked ? '1' : '' }); };
+    visPrev(); $('#ocVisN').addEventListener('input', visPrev); $('#ocVisV').addEventListener('input', visPrev); $('#ocVisViag').addEventListener('change', visPrev); }
   if($('#ocPdf')) $('#ocPdf').onclick =async () => { if(!travado){ const oid = await salvar(true); if(!oid) return; } pdfOrcamento(id); };
   if($('#ocPdfPasta')) $('#ocPdfPasta').onclick = async () => { const h = await pdfPasta(false, O.tipo); if(!h) return; if(!travado){ const oid = await salvar(true); if(!oid) return; } if(!await orcConfirmaZerados([id])) return; pdfSalvarNaPasta([() => pdfOrcamento(id, null, { arquivo: true })], O.tipo); };
   if($('#ocEnv')) $('#ocEnv').onclick = async () => { const oid = await salvar(true); if(!oid) return; try{ await exec(sb.from('orcamentos').update({ etapa:'enviado' }).eq('id', oid), 'Marcado como enviado ao cliente.'); fecharPainel(); telaOrc(); }catch(e){} };
