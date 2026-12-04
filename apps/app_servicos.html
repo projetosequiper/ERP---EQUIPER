@@ -281,6 +281,13 @@ window.__ponteCfg={sobDemanda:true,tabela:'app_servicos_nos',prefixo:'ERPTESTE-S
         var k = (m.new && m.new.caminho) || (m.old && m.old.caminho); if(!k || pendentes[k]) return;
         if(!temNaMemoria(k)) return;          // parte que este aparelho ainda não pediu: quando pedir, já vem atualizada
         frescos[k] = true;                    // mudou enquanto uma busca estava a caminho: vale o tempo real
+        /* ERP (04/12): linha grande chega no tempo real SEM o valor — relê do banco em vez de apagar na memória (no app de Projetos isso zerou as tarefas) */
+        if(m.eventType!=='DELETE' && (!m.new || m.new.valor===undefined || (m.errors && m.errors.length))){
+          (async function(){ try{ var r = await sb.from(TABELA).select('valor').eq('caminho', k).maybeSingle(); if(r.error || !r.data || pendentes[k]) return;
+            if(JSON.stringify(ler(k))===JSON.stringify(r.data.valor)) return;
+            var antes = {}; ouvintes.forEach(function(o){ if(o.ev!=='value') antes[o.path]=clone(ler(o.path)); });
+            porNaArvore(k, r.data.valor); notificar(k, antes); }catch(e){} })();
+          return; }
         var novo = m.eventType==='DELETE' ? null : m.new.valor;
         if(JSON.stringify(ler(k))===JSON.stringify(novo)) return;
         var antes = {}; ouvintes.forEach(function(o){ if(o.ev!=='value') antes[o.path]=clone(ler(o.path)); });

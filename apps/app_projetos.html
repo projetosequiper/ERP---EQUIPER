@@ -1260,12 +1260,16 @@ window.__ponteCfg={tabela:'app_projetos_nos',prefixo:'ERPTESTE::',nome:'app de P
   /* 24/11: se a leitura inicial do banco falhar, o aplicativo abre SEM gravar nada (em 23/11 uma leitura que falhou virou "banco vazio"
      e os dados de exemplo foram gravados por cima dos clientes). As cópias diárias "clm-backup-auto-AAAA-MM-DD" não vão para o banco do ERP
      (5 MB cada; o ERP tem o próprio backup). */
-  var cargaFalhou = false, COPIA_DIARIA = /^storage\/clm-backup-auto-\d/;
+  var cargaFalhou = false, COPIA_DIARIA = /^storage\/clm-backup-auto-\d/, LISTAS_VITAIS = /^storage\/clm-(tarefas|projetos|financeiro|dimensionamentos)$/;
   function marcar(chave){ pendentes[chave]=true; clearTimeout(timer); timer=setTimeout(enviar, 250); }
   function enviar(){
     var ks=Object.keys(pendentes); pendentes={}; if(!ks.length || !sb) return;
     if(cargaFalhou){ faixa('ERP TESTE · os dados não foram lidos — nada está sendo salvo. Recarregue a página.', '#d0151b'); return; }
     ks = ks.filter(function(k){ return !COPIA_DIARIA.test(k); }); if(!ks.length) return;
+    /* ERP (04/12): trava — as listas principais nunca são gravadas vazias (em 04/12 as tarefas foram gravadas "[]" por cima de tudo) */
+    ks = ks.filter(function(k){ if(!LISTAS_VITAIS.test(k)) return true; var v = ler(k), s = typeof v === 'string' ? v.trim() : JSON.stringify(v);
+      if(v == null || s === '[]' || s === '{}' || s === '' || s === '""'){ console.error('[ERP] gravação de lista vazia bloqueada:', k); faixa('ERP TESTE · uma gravação vazia de ' + k.replace('storage/', '') + ' foi bloqueada. Recarregue a página.', '#d0151b'); window.__ponteRecarregar && window.__ponteRecarregar(k); return false; }
+      return true; }); if(!ks.length) return;
     var up=[], del=[];
     ks.forEach(function(k){ var v=ler(k); if(v==null) del.push(k); else up.push({ caminho:k, valor:v }); });
     gravando = gravando.then(async function(){
@@ -1369,7 +1373,10 @@ window.__ponteCfg={tabela:'app_projetos_nos',prefixo:'ERPTESTE::',nome:'app de P
   }); };
   Ref.prototype.remove=function(){ var p=this.path; return pronto.then(function(){ mudar(p,function(){ porNaArvore(p,null); }); }); };
   Ref.prototype.push=function(v){ var r=this.child(novaChave()); var pr = v===undefined ? Promise.resolve(r) : r.set(v).then(function(){ return r; }); r.then=pr.then.bind(pr); r.catch=pr.catch.bind(pr); return r; };
-  Ref.prototype.transaction=function(fn){ var p=this.path; return pronto.then(function(){
+  Ref.prototype.transaction=function(fn){ var p=this.path; return pronto.then(async function(){
+    /* ERP (04/12): no Firebase de verdade o valor vazio (null) da 1ª chamada é só o cache e o servidor manda o real depois;
+       aqui não há segunda chamada — então, se a memória estiver vazia, relê a linha do banco antes (em 04/12 isso gravou "[]" nas tarefas) */
+    if(ler(p)==null && sb && linhaDe(p)){ try{ var rl = await sb.from(TABELA).select('valor').eq('caminho', linhaDe(p)).maybeSingle(); if(rl.error) throw rl.error; if(rl.data && rl.data.valor!=null) porNaArvore(linhaDe(p), rl.data.valor); }catch(e){ throw new Error('não foi possível ler os dados atuais do banco — tente de novo'); } }
     var atual=clone(ler(p)), novo=fn(atual);
     if(novo===undefined) return { committed:false, snapshot:new Snap(p,atual) };
     mudar(p,function(){ porNaArvore(p, resolveSV(clone(novo))); });
@@ -1408,6 +1415,8 @@ window.__ponteCfg={tabela:'app_projetos_nos',prefixo:'ERPTESTE::',nome:'app de P
     try{
       sb.channel('ch-'+TABELA).on('postgres_changes', { event:'*', schema:'public', table:TABELA }, function(m){
         var k = (m.new && m.new.caminho) || (m.old && m.old.caminho); if(!k || pendentes[k]) return;
+        /* ERP (04/12): linha grande (ex.: tarefas, 1,8 MB) chega no tempo real SEM o valor — relê do banco em vez de apagar na memória */
+        if(m.eventType!=='DELETE' && (!m.new || m.new.valor===undefined || (m.errors && m.errors.length))){ window.__ponteRecarregar(k); return; }
         var novo = m.eventType==='DELETE' ? null : m.new.valor;
         if(JSON.stringify(ler(k))===JSON.stringify(novo)) return;
         var antes = {}; ouvintes.forEach(function(o){ if(o.ev!=='value') antes[o.path]=clone(ler(o.path)); });
