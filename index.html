@@ -7266,14 +7266,40 @@ const TITULOS_PEDIDO = ['PRESSURIZAÇÃO', 'AQUECIMENTO', 'CONFORTO', 'SAUNA VAP
   'ILUMINAÇÃO PISCINA', 'BOMBA DE CALOR', 'AQUECIMENTO SOLAR', 'REAPROVEITAMENTO', 'GÁS', 'AUTOMAÇÃO', 'MANUTENÇÃO'];
 const TEXTOS_PROJETO = {
   apresentacao: 'Estamos apresentando proposta para os Projetos Complementares, conforme solicitado por V.Sas. Os projetos serão apresentados em formato eletrônico conforme os itens abaixo.',
-  observacao: 'Nos documentos a serem fornecidos serão atendidos os critérios de projeto estabelecidos pela Associação Brasileira de Normas Técnicas (ABNT), além das determinações municipais.\nSerá realizada uma visita técnica para entrega final dos projetos. Visitas complementares serão acertadas ao final de cada mês no valor de R$ 450,00 (quatrocentos e cinquenta reais) cada.',
+  observacao: 'Nos documentos a serem fornecidos serão atendidos os critérios de projeto estabelecidos pela Associação Brasileira de Normas Técnicas (ABNT), além das determinações municipais.',   // a frase da visita sai de fraseVisita() (04/12)
   nao_incluso: 'Projeto de SPDA;\nProjetos de aprovação;\nTubulação de som, segurança, ar-condicionado além do que não descrito;\nPadrão de entrada;\n"As-built" dos projetos;\nDetalhes externos como iluminação de jardim, irrigação, etc.',
   prazo: 'Os anteprojetos serão entregues em até 40 dias. Após as verificações necessárias e a autorização do cliente, os projetos finais serão entregues em até mais 40 dias. Esses prazos são contados a partir da contratação dos serviços e estão diretamente relacionados às obrigações do cliente (item abaixo).',
   vencimento: 'Os pagamentos das parcelas vencem em até dez dias após a entrega de cada etapa.',
   obrigacoes: 'Manter a placa de obra em local visível;\nEsclarecer e complementar todas as informações ao início dos projetos, bem como fornecer plantas e cortes do projeto de arquitetura humanizado, projeto de iluminação e planta de formas, pontos elétricos e demais informações atualizadas até a data de contratação dos serviços, em formato CAD. Após esta data, cada dia de atraso nas informações solicitadas implicará em um adiamento equivalente na data de entrega dos projetos.',
   generalidades: 'Em caso de cancelamento da proposta pelo cliente, dentro do prazo de entrega dos projetos, os valores pagos não serão devolvidos;\nIremos avisar ao gestor do projeto o início de cada etapa do projeto. Desta forma, mudanças ocorridas até esta data dentro da mesma área quadrada não terão acréscimo. Mudanças após esta data resultarão em retrabalho e serão cobradas proporcionalmente;\nEm caso de aceite, esta proposta assume valor de contrato, devendo uma das vias ser assinada na última e na primeira folha e devolvida à contratada.'
 };
-const ROT_TEXTOS = { apresentacao:'Apresentação', observacao:'Observações', nao_incluso:'Não está incluso no escopo (um por linha)', prazo:'Prazo de entrega', vencimento:'Vencimento das parcelas', obrigacoes:'Obrigações do cliente (um por linha)', generalidades:'Generalidades (um por linha)' };
+/* 04/12 (Júlio): "deixa a mensagem atual de visita como padrão mas eu tenho que poder mudar o número de visitas e o valor — dependendo do
+   local da obra o valor da visita muda". A frase sai dos campos textos.visitas (padrão 1) e textos.visita_valor (padrão R$ 450,00), com o
+   valor por extenso. Propostas antigas que já tinham a frase dentro das Observações: a linha antiga é trocada pela nova (sem repetir). */
+const VISITA_PADRAO = { visitas: 1, valor: 450 };
+const semFraseVisita = s => String(s || '').split('\n').filter(l => !/visitas?\s+(t[ée]cnicas?|complementar)/i.test(l)).join('\n').replace(/\s+$/, '');
+function extensoBR(n, fem){ n = Math.floor(Math.abs(Number(n) || 0)); if(!n) return 'zero';
+  const U = ['', fem ? 'uma' : 'um', fem ? 'duas' : 'dois', 'três', 'quatro', 'cinco', 'seis', 'sete', 'oito', 'nove', 'dez', 'onze', 'doze', 'treze', 'quatorze', 'quinze', 'dezesseis', 'dezessete', 'dezoito', 'dezenove'];
+  const D = ['', '', 'vinte', 'trinta', 'quarenta', 'cinquenta', 'sessenta', 'setenta', 'oitenta', 'noventa'];
+  const C = ['', 'cento', 'duzent', 'trezent', 'quatrocent', 'quinhent', 'seiscent', 'setecent', 'oitocent', 'novecent'].map((c, i) => i > 1 ? c + (fem ? 'as' : 'os') : c);
+  const ate999 = x => { if(x === 100) return 'cem'; const c = Math.floor(x / 100), r = x % 100, p = [];
+    if(c) p.push(C[c]); if(r) p.push(r < 20 ? U[r] : D[Math.floor(r / 10)] + (r % 10 ? ' e ' + U[r % 10] : '')); return p.join(' e '); };
+  const mil = Math.floor(n / 1000) % 1000, r = n % 1000, p = [];
+  if(mil) p.push(mil === 1 ? 'mil' : ate999(mil) + ' mil'); if(r) p.push(ate999(r));
+  return p.join(mil && r && (r < 100 || r % 100 === 0) ? ' e ' : ' '); }
+function valorExtenso(v){ const re = Math.floor(v + 1e-9), ce = Math.round((v - re) * 100);
+  return [re ? extensoBR(re) + (re === 1 ? ' real' : ' reais') : '', ce ? extensoBR(ce) + (ce === 1 ? ' centavo' : ' centavos') : ''].filter(Boolean).join(' e ') || 'zero real'; }
+function visitaCampos(tx){ tx = tx || {};
+  const n = String(tx.visitas ?? '').trim() === '' ? VISITA_PADRAO.visitas : Math.max(0, parseInt(tx.visitas, 10) || 0);
+  const v = String(tx.visita_valor ?? '').trim() === '' ? VISITA_PADRAO.valor : num(tx.visita_valor);
+  return { n, v }; }
+function fraseVisita(tx){ const { n, v } = visitaCampos(tx);
+  const extra = v > 0 ? ` serão acertadas ao final de cada mês no valor de ${R$(v).replace(/\s/g, ' ')} (${valorExtenso(v)}) cada.` : ' serão acertadas à parte.';
+  return n === 0 ? `Não está incluída visita técnica nesta proposta. Visitas técnicas${extra}`
+    : n === 1 ? `Será realizada uma visita técnica para entrega final dos projetos. Visitas complementares${extra}`
+    : `Serão realizadas ${extensoBR(n, true)} visitas técnicas, incluindo a de entrega final dos projetos. Visitas complementares${extra}`; }
+const obsProjeto = tx => [semFraseVisita(tx.observacao), fraseVisita(tx)].filter(x => x && x.trim()).join('\n');
+const ROT_TEXTOS = { apresentacao:'Apresentação', observacao:'Observações (a frase da visita técnica sai sozinha, pelos campos de visitas)',nao_incluso:'Não está incluso no escopo (um por linha)', prazo:'Prazo de entrega', vencimento:'Vencimento das parcelas', obrigacoes:'Obrigações do cliente (um por linha)', generalidades:'Generalidades (um por linha)' };
 
 /* classificação automática (o código do CIGAM não diz a função do item: vale a descrição e o tipo do CIGAM) */
 function classificarProduto(desc, grupo, tipoCigam){
@@ -7619,6 +7645,7 @@ async function formOrc(id, pre){
     G = pre.copiaGrupos ? pre.copiaGrupos : pre.tipo === 'projeto' ? [{ titulo:'Projetos', itens:[] }] : (pre.grupos && pre.grupos.length ? pre.grupos : ['ITENS']).map(t => ({ titulo: t, itens: [] }));
   }
   O.textos = { ...(O.tipo === 'projeto' ? TEXTOS_PROJETO : {}), ...(O.textos || {}) };
+  if(O.tipo === 'projeto') O.textos.observacao = semFraseVisita(O.textos.observacao);   // 04/12: a frase da visita vem dos campos de visitas
   if(!O.pagador_id && O.obra_id) O.pagador_id = pagadorPadrao(O.obra_id);
   const T = O.tipo, travado = !['elaboracao','enviado'].includes(O.etapa) || !podeOrc(T), multi = T !== 'projeto';
   const tit = `${TIPOS_ORC[T][1]} Orçamento de ${TIPOS_ORC[T][0].toLowerCase()}${id ? ' nº ' + numOrc(O.numero) : ' (novo)'}`;
@@ -7646,7 +7673,9 @@ async function formOrc(id, pre){
         <select id="ocCond" style="margin-bottom:8px"><option value="">— personalizada —</option>${ST.condicoes.map(c => `<option value="${c.codigo}" ${O.condicao_pagamento_id===c.codigo?'selected':''}>${String(c.codigo).padStart(3,'0')} · ${esc(c.descricao)}</option>`).join('')}</select>
         <div id="ocParc"></div>${travado?'':'<button class="btn peq" type="button" id="ocAddP" style="margin-top:6px">+ parcela</button>'}<div id="ocParcConf" style="font-size:13px;margin-top:4px"></div></div>
       <div class="secao-sens"><div class="grade">
-        ${T === 'projeto' ? '' : `<label class="campo">Prazo de entrega<input id="ocPrazo" value="${esc(O.prazo_texto)}"></label>`}
+        ${T === 'projeto' ? `<label class="campo">Visitas técnicas incluídas<input data-tx="visitas" id="ocVisN" inputmode="numeric" value="${esc(visitaCampos(O.textos).n)}"></label>
+          <label class="campo">Valor de cada visita extra (R$)<input data-tx="visita_valor" id="ocVisV" inputmode="decimal" value="${esc(numFmt(visitaCampos(O.textos).v) || '0,00')}"></label>
+          <div class="campo largo muted" id="ocVisTxt" style="font-size:12.5px"></div>` : `<label class="campo">Prazo de entrega<input id="ocPrazo" value="${esc(O.prazo_texto)}"></label>`}
         <label class="campo">Vendedor / responsável<input id="ocVend" value="${esc(O.vendedor)}"></label>
         <label class="campo largo">Observações (saem no PDF)<textarea id="ocObs" rows="2">${esc(O.observacoes)}</textarea></label>
         <label class="campo largo" style="background:#fff8e1;border-radius:6px;padding:6px">🔒 Observações internas (só a equipe vê — não saem no PDF nem na proposta online)<textarea id="ocObsInt" rows="2">${esc(O.obs_internas)}</textarea></label></div></div>
@@ -7876,7 +7905,9 @@ async function formOrc(id, pre){
     /* 01/12 (Júlio: "o card fecha e depois abre"): salvar não fecha mais a ficha. Orçamento já existente fica como está (a lista atrás é atualizada);
        orçamento novo é aberto de novo por cima, já com o número, sem passar pela tela vazia. */
     ST._painelSujo = false; if(ST.aba === 'orc') telaOrc(); if(!id) formOrc(oid); };
-  if($('#ocPdf')) $('#ocPdf').onclick = async () => { if(!travado){ const oid = await salvar(true); if(!oid) return; } pdfOrcamento(id); };
+  if($('#ocVisN')){ const visPrev = () => { $('#ocVisTxt').textContent = 'Sai na proposta: ' + fraseVisita({ visitas: $('#ocVisN').value, visita_valor: $('#ocVisV').value }); };
+    visPrev(); $('#ocVisN').addEventListener('input', visPrev); $('#ocVisV').addEventListener('input', visPrev); }
+  if($('#ocPdf')) $('#ocPdf').onclick =async () => { if(!travado){ const oid = await salvar(true); if(!oid) return; } pdfOrcamento(id); };
   if($('#ocPdfPasta')) $('#ocPdfPasta').onclick = async () => { const h = await pdfPasta(false, O.tipo); if(!h) return; if(!travado){ const oid = await salvar(true); if(!oid) return; } if(!await orcConfirmaZerados([id])) return; pdfSalvarNaPasta([() => pdfOrcamento(id, null, { arquivo: true })], O.tipo); };
   if($('#ocEnv')) $('#ocEnv').onclick = async () => { const oid = await salvar(true); if(!oid) return; try{ await exec(sb.from('orcamentos').update({ etapa:'enviado' }).eq('id', oid), 'Marcado como enviado ao cliente.'); fecharPainel(); telaOrc(); }catch(e){} };
   if($('#ocCrm')) $('#ocCrm').onclick = () => formContatoCRM({ pessoa_id: O.pagador_id, obra_id: O.obra_id, orcamento_id: id, assunto: 'Orçamento' }, () => formOrc(id));
@@ -7963,7 +7994,7 @@ async function pdfOrcamento(id, juntos, opt){   // opt.arquivo: devolve o arquiv
   const faixa = pdfFaixa([
     ['Cliente', cli, doc && doc.documento ? 'CPF/CNPJ ' + docFmt(doc.documento) : ''],   // 25/11 (Júlio): sem IE e sem pessoa de contato no PDF
     ['Local', ob.nome || (end ? 'Endereço do cliente' : '—'), esc(end)],   // 02/12: sem obra, não repete o nome do cliente
-    O.tipo === 'projeto' ? ['Área construída', O.area_m2 ? qtdTxt(O.area_m2, 'M2') : '—'] : ['Faturamento', O.empresa || 'A definir', O.prazo_texto ? 'Prazo: ' + esc(String(O.prazo_texto).charAt(0).toUpperCase() + String(O.prazo_texto).slice(1)) : '']]);
+    O.tipo === 'projeto' ? null : ['Faturamento',   // 04/12 (Júlio): a área construída não sai mais na proposta O.empresa || 'A definir', O.prazo_texto ? 'Prazo: ' + esc(String(O.prazo_texto).charAt(0).toUpperCase() + String(O.prazo_texto).slice(1)) : '']]);
   const assin = esq => `<div class="ass"><div>EQUIPER PROJETOS E INSTALAÇÕES${O.vendedor ? '<br>' + esc(O.vendedor) : ''}</div><div>${esq}</div></div>`;
   const resumoTot = extra => pdfResumo([...extra, ...(Number(O.frete) ? [['Frete', R$(O.frete)]] : []),
     ...(desc > 0 ? [['Total geral', R$(bruto), 'g'], ['Desconto', '− ' + R$(desc)], ['Total com desconto', R$(total), 'v']] : [['Total geral', R$(total), 'v']])]);
@@ -7976,10 +8007,10 @@ async function pdfOrcamento(id, juntos, opt){   // opt.arquivo: devolve o arquiv
       <h2>Preço e escopo dos serviços</h2>
       ${pdfTabela([{ t:'Item', w:'40px' }, 'Projeto', { t:'Valor', num:true, w:'120px' }],
         itens.map(it => it.tipo === 'titulo' ? { tit: it.descricao } : [String(++k).padStart(2, '0'),
-          `<b>${esc(it.descricao)}</b>${Number(it.quantidade) !== 1 || ['M2','PTO','M','H'].includes(String(it.unidade).toUpperCase()) ? ` <span class="muted">(${qtdTxt(it.quantidade, it.unidade)} × ${R$(it.preco_unit)})</span>` : ''}${linhas(it.escopo).length ? `<ul style="color:#555;font-size:9.5px">${linhas(it.escopo).map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}`, R$(it.total)]),
+          `<b>${esc(it.descricao)}</b>${String(it.unidade).toUpperCase() !== 'M2' && (Number(it.quantidade) !== 1 || ['PTO','M','H'].includes(String(it.unidade).toUpperCase())) ? ` <span class="muted">(${qtdTxt(it.quantidade, it.unidade)} × ${R$(it.preco_unit)})</span>` : ''}${linhas(it.escopo).length ? `<ul style="color:#555;font-size:9.5px">${linhas(it.escopo).map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}`, R$(it.total)]),
         ['Total dos projetos', null, R$(bruto)])}
       ${resumoTot([])}
-      <h2>Observações</h2>${pdfNota(linhas(tx.observacao).map(x => `<p>${esc(x)}</p>`).join('') + (linhas(tx.nao_incluso).length ? `<p style="margin-top:6px"><b>Não está incluso no escopo do projeto:</b></p><ul>${linhas(tx.nao_incluso).map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''))}
+      <h2>Observações</h2>${pdfNota(linhas(obsProjeto(tx)).map(x => `<p>${esc(x)}</p>`).join('') + (linhas(tx.nao_incluso).length ? `<p style="margin-top:6px"><b>Não está incluso no escopo do projeto:</b></p><ul>${linhas(tx.nao_incluso).map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''))}
       <h2>Forma de pagamento</h2>${parcTab}${tx.vencimento ? `<p style="margin-top:6px">${esc(tx.vencimento)}</p>` : ''}
       <h2>Prazo de entrega</h2><p>${esc(tx.prazo)}</p>
       <h2>Obrigações do cliente</h2><ul>${linhas(tx.obrigacoes).map(x => `<li>${esc(x)}</li>`).join('')}</ul>
@@ -8580,7 +8611,7 @@ function montarDadosProposta(O, G, cfg, marcas, end, regras, ops){
   const sistemas = porItem ? G.flatMap(g => { const c = cs[g.titulo] || {}; let sec = '';
     return g.itens.map(it => { if(it.tipo === 'titulo'){ sec = cap(it.descricao); return null; }
       const v = Math.round(Number(it.quantidade) * Number(it.preco_unit) * 100), q = Number(it.quantidade);
-      const det = q !== 1 || ['M2','PTO','M','H'].includes(String(it.unidade).toUpperCase()) ? q.toLocaleString('pt-BR') + ' ' + String(it.unidade || 'un').toLowerCase().replace('m2', 'm²') : '';
+      const det = String(it.unidade).toUpperCase() !== 'M2' && (q !== 1 || ['PTO','M','H'].includes(String(it.unidade).toUpperCase())) ? q.toLocaleString('pt-BR') + ' ' + String(it.unidade || 'un').toLowerCase().replace('m2', 'm²') : '';
       return { k: g.ordem + '|' + g.titulo + '|' + it.ordem, area: sec || (c.area || '').trim() || 'Projetos', ill: 'proj', mini: true, t: it.descricao, d: '',
         esc: String(it.escopo || '').split('\n').map(x => x.trim().replace(/^[-•]\s*/, '')).filter(Boolean), b: [], L: [[it.descricao, det, v, 0, 0]], note: '' }; }).filter(Boolean); })
   : poSecoes(G, cs).map(s => {
@@ -9538,7 +9569,7 @@ const AUX_PADRAO = {
   press: { p: PRESS_P, vz: PRESS_VZ, banhos: 3, vazoes: auxCopia(PRESS_VAZOES), curva: {} },
   /* banho e potências: planilha "Dimensionamento boiler comercial e industrial (Modelo) Baggio.xlsx" (04/12) */
   gas: { gas: 'GN', max: GAS_MAX_UN, fam: Object.fromEntries(GAS_FAM.map(F => [F.f, { b: F.b, mec: !!F.mec }])),
-    banho: { tempo: 10, taf: 25, taq: 60, tmix: 42 }, modo: 'fisica',
+    banho: { tempo: 10, taf: 25, taq: 60, tmix: 42 }, modo: 'planilha',   // 04/12 (Júlio): "quero usar a planilha, muito mais detalhada"
     cap: { e35: { k: 49130, ef: 0.86 }, c40: { k: 49794, ef: 0.96 }, e43: { k: 60700, ef: 0.86 } } },
   boiler: { pos: 'Vertical', solar: false, recirc: false, resist: 'Não' },
   sauna: { tipo: 'Vapor', regiao: 'Quente', alt: '2,3', altB: '0,5', vidro: 2, cap: {} } };
