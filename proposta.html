@@ -303,7 +303,7 @@ tr.sub td{font-family:var(--f-display);font-weight:700;font-size:12px;text-trans
             <button class="btn ok" id="aprovar" type="button">Aprovar esta proposta</button>
             <button class="btn ghost" id="alterar" type="button">Pedir alteração</button>
             <button class="btn ghost" id="all" type="button">Incluir todos os sistemas</button>
-            <button class="btn ghost" id="copy" type="button">Copiar minha seleção</button>
+            <button class="btn ghost" id="copy" type="button">Copiar texto resumido da proposta para enviar por WhatsApp</button>
             <div class="toast" id="toast" role="status"></div>
             <textarea class="copybox" id="copytext" readonly hidden aria-label="Texto da seleção"></textarea>
           </div>
@@ -631,7 +631,7 @@ function selecaoTexto(){
   return `Proposta Equiper nº ${D.numero} · ${D.cliente}\n\nO que quero contratar:\n${a.join('\n') || '(nenhum)'}\n` + (f.length ? `\nRetirados:\n${f.join('\n')}\n` : '') + `\nTotal: ${brl(c.tot)}`;
 }
 $('copy').onclick = () => { const t = selecaoTexto(), box = $('copytext'); box.value = t;
-  const done = ok => { $('toast').textContent = ok ? 'Seleção copiada.' : 'Selecione o texto abaixo e copie.'; if(!ok){ box.hidden = false; box.focus(); box.select(); } };
+  const done = ok => { $('toast').textContent = ok ? 'Texto copiado. Agora é só colar no WhatsApp.' : 'Selecione o texto abaixo e copie.'; if(!ok){ box.hidden = false; box.focus(); box.select(); } };
   try{ navigator.clipboard.writeText(t).then(() => { box.hidden = true; done(true); }, () => done(false)); }catch(e){ done(false); } };
 
 /* ---------- janelas ---------- */
