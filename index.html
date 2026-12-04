@@ -2084,7 +2084,7 @@ const pdfPastaPode = () => typeof window.showDirectoryPicker === 'function' && !
 /* 26/11 (Júlio): "precisamos ter 2 pastas diferentes para projetos e equipamentos" — qual = 'projeto' usa a pasta dos projetos;
    qualquer outro tipo (equipamento, serviço) usa a pasta dos equipamentos, que é a que já estava escolhida (chave 'pdf'). */
 const PASTAS_PDF = { projeto: ['pdf_projeto', 'PROJETOS', 'erp-pdf-projetos'], equip: ['pdf', 'EQUIPAMENTOS', 'erp-pdf-pedidos'] };
-async function pdfPasta(trocar, qual){ const [ch, rot, pid] = PASTAS_PDF[qual === 'projeto' ? 'projeto' : 'equip']; pdfPasta._hs = pdfPasta._hs || {};
+async function pdfPasta(trocar, qual){ const [ch, rot, pid] = PASTAS_PDF[qual === 'projeto' ? 'projeto' : 'equip']; pdfPasta._hs = pdfPasta._hs || {}; pdfPasta._baixar = false;
   if(!pdfPastaPode()){ aviso('Só no computador', 'Gravar direto na pasta funciona no Chrome ou no Edge do computador. No celular use "Enviar ou salvar o PDF".'); return null; }
   let h = trocar ? null : (pdfPasta._hs[ch] || await pastaLe(ch));
   /* 04/12 (Júlio: "quando entra novamente pergunta a mesma coisa"): ao reabrir o ERP o Chrome esquece a LICENÇA da pasta (não a pasta).
@@ -2097,13 +2097,30 @@ async function pdfPasta(trocar, qual){ const [ch, rot, pid] = PASTAS_PDF[qual ==
       if(ok === true){ try{ pm = await h.requestPermission({ mode: 'readwrite' }); }catch(e){ pm = 'denied'; } }
       if(pm !== 'granted') h = null; } }
   if(!h){ if(!await modal('Pasta de ' + rot, `Escolha a seguir a pasta onde ficam os PDFs de <b>${rot}</b>. O ERP guarda a escolha neste computador e passa a gravar nela sozinho.`, [['Cancelar', false], ['Escolher a pasta', true, 'pri']])) return null;
-    try{ h = await window.showDirectoryPicker({ id: pid, mode: 'readwrite' }); }catch(e){ return null; }   // cancelou
+    /* 04/12 (Júlio: "escolho a pasta e não salva o pdf nem o caminho"): antes qualquer falha da janela de pasta (licença negada, pasta
+       bloqueada pelo navegador, clique "vencido") fechava calada. Agora mostra o motivo e deixa tentar de novo ou baixar o PDF. */
+    for(let tent = 0; !h; tent++){
+      try{ h = await window.showDirectoryPicker({ id: pid, mode: 'readwrite' }); }
+      catch(e){ const nm = String(e && e.name || ''), msg = String(e && e.message || e);
+        const r = await modal('A pasta não foi escolhida', `${/AbortError/.test(nm) && !/system|sistema|blocked|bloque/i.test(msg) ? 'A janela da pasta foi fechada sem escolher (ou o navegador perguntou <b>"Permitir que o site edite os arquivos?"</b> e a resposta foi não).' : 'O navegador não deixou usar essa pasta.'}<br><br>Na janela do navegador, entre em <b>Y:\\!Comercial\\ORÇAMENTOS\\${rot}</b>, clique em <b>Selecionar pasta</b> e depois em <b>Ver arquivos</b> / <b>Salvar alterações</b>.<div class="muted" style="font-size:11.5px;margin-top:8px">Detalhe: ${esc(nm)} ${esc(msg)}</div>`,
+          [['Cancelar', false], ['Baixar o PDF', 'baixar'], ['Tentar de novo', true, 'pri']]);
+        if(r === 'baixar'){ pdfPasta._baixar = true; return { baixar: true, name: 'Downloads' }; }
+        if(!r) return null; }
+    }
     if(!await pastaGuarda(ch, h)) pdfPasta._naoGuardou = true; }
   return pdfPasta._hs[ch] = h;
 }
 /* geradores: funções que devolvem (uma promessa de) arquivo PDF — ver pdfJanela({ emArquivo: true }) */
 async function pdfSalvarNaPasta(geradores, qual){ const rot = PASTAS_PDF[qual === 'projeto' ? 'projeto' : 'equip'][1];
-  const h = await pdfPasta(false, qual); if(!h) return null;
+  const h = pdfPasta._baixar ? { baixar: true } : await pdfPasta(false, qual); if(!h) return null;
+  if(h.baixar){ pdfPasta._baixar = false;   // sem pasta: baixa os PDFs normalmente (vão para Downloads)
+    const ok = [];
+    for(let i = 0; i < geradores.length; i++){ toast(`Gerando PDF ${i + 1} de ${geradores.length}…`);
+      try{ const f = await geradores[i](); if(!f || !f.name) continue; const u = URL.createObjectURL(f), a = document.createElement('a'); a.href = u; a.download = f.name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 60000); ok.push(f.name); }catch(e){}
+    }
+    await aviso('PDF baixado', ok.length ? `Baixado para a pasta Downloads:<br>${ok.map(n => '• ' + esc(n)).join('<br>')}<br><br>Copie para Y:\\!Comercial\\ORÇAMENTOS\\${rot}.` : 'Não foi possível gerar o PDF.');
+    return ok;
+  }
   const feitos = [], falhas = [];
   for(let i = 0; i < geradores.length; i++){
     toast(`Gerando PDF ${i + 1} de ${geradores.length}…`);
