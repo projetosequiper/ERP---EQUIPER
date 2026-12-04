@@ -13512,7 +13512,7 @@ var caixaPerguntar = (msg, o) => caixaDialogo(Object.assign({titulo: "Informe", 
   try{ return window.top !== window && window.top.__erpNivelApp ? window.top.__erpNivelApp(t) : null; }catch(e){ return null; } }
   function erpVe(t, padrao){ var n = erpNivelApp(t); return n == null ? padrao : n >= 1; }
   /* ERP (04/12): só projetista — entra direto em Projetista, sem as áreas Projetos e Financeiro */
-  var ERP_SO_PROJETISTA = ['Douglas Toraldo'];
+  var ERP_SO_PROJETISTA = ['Douglas Toraldo', 'Bernardo Guimarães'];
   function erpSoProjetista(){
     var s = window.__erpSSO && window.__erpSSO(); if(!s || !s.email) return false;
     var em = String(s.email).toLowerCase(), m = state.emailsProjetistas || {};
