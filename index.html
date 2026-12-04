@@ -7994,7 +7994,7 @@ async function pdfOrcamento(id, juntos, opt){   // opt.arquivo: devolve o arquiv
   const faixa = pdfFaixa([
     ['Cliente', cli, doc && doc.documento ? 'CPF/CNPJ ' + docFmt(doc.documento) : ''],   // 25/11 (Júlio): sem IE e sem pessoa de contato no PDF
     ['Local', ob.nome || (end ? 'Endereço do cliente' : '—'), esc(end)],   // 02/12: sem obra, não repete o nome do cliente
-    O.tipo === 'projeto' ? null : ['Faturamento',   // 04/12 (Júlio): a área construída não sai mais na proposta O.empresa || 'A definir', O.prazo_texto ? 'Prazo: ' + esc(String(O.prazo_texto).charAt(0).toUpperCase() + String(O.prazo_texto).slice(1)) : '']]);
+    O.tipo === 'projeto' ? null /* 04/12 (Júlio): a área construída não sai mais na proposta */ : ['Faturamento', O.empresa || 'A definir', O.prazo_texto ? 'Prazo: ' + esc(String(O.prazo_texto).charAt(0).toUpperCase() + String(O.prazo_texto).slice(1)) : '']]);
   const assin = esq => `<div class="ass"><div>EQUIPER PROJETOS E INSTALAÇÕES${O.vendedor ? '<br>' + esc(O.vendedor) : ''}</div><div>${esq}</div></div>`;
   const resumoTot = extra => pdfResumo([...extra, ...(Number(O.frete) ? [['Frete', R$(O.frete)]] : []),
     ...(desc > 0 ? [['Total geral', R$(bruto), 'g'], ['Desconto', '− ' + R$(desc)], ['Total com desconto', R$(total), 'v']] : [['Total geral', R$(total), 'v']])]);
