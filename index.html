@@ -9282,7 +9282,7 @@ async function expAuxiliado(){
   const LST = { vidros: ['c', 'a', 'comprimento', 'altura', 'Vidro', 'vidro'], bancos: ['c', 'l', 'comprimento', 'profundidade', 'Banco', 'banco'] };
   const listaHtml = k => { const [a, b, ra, rb, nm, nm2] = LST[k];
     return `<div data-xal="${k}">${sa[k].map((x, i) => `<div style="display:flex;gap:6px;align-items:center;margin:3px 0"><span class="muted" style="font-size:12px;width:58px">${nm} ${i + 1}</span>
-      <input data-xai="${k}:${i}:${a}" inputmode="decimal" value="${esc(x[a] || '')}" placeholder="${ra}" style="width:105px"> × <input data-xai="${k}:${i}:${b}" inputmode="decimal" value="${esc(x[b] || '')}" placeholder="${rb}" style="width:105px"> m
+      <input data-xai="${k}:${i}:${a}" inputmode="decimal" value="${esc(x[a] || '')}" placeholder="${ra}" style="width:140px;font-size:13px"> × <input data-xai="${k}:${i}:${b}" inputmode="decimal" value="${esc(x[b] || '')}" placeholder="${rb}" style="width:140px;font-size:13px"> m
       ${sa[k].length > 1 ? `<button class="btn peq" type="button" data-xadel="${k}:${i}">✕</button>` : ''}</div>`).join('')}
       <button class="btn peq" type="button" data-xaadd="${k}">+ ${nm2}</button></div>`; };
   const inclui = (id, k, rot) => `<label style="display:flex;gap:8px;align-items:center;font-size:14px;margin:2px 0 8px"><input type="checkbox" id="${id}" style="width:auto" ${A[k] ? 'checked' : ''}> <b>Incluir ${rot} no orçamento</b></label>`;
@@ -9325,7 +9325,9 @@ async function expAuxiliado(){
     document.querySelectorAll('[data-xas="alt"]').forEach(el => { if(el !== t) el.value = sa.alt; });
     document.querySelectorAll('[data-xai]').forEach(el => { const [k, i, c] = el.dataset.xai.split(':'); if(sa[k][+i]) sa[k][+i][c] = el.value; });
     if([A.banhos, A.vz, A.p].join('|') !== k0) A.selP = A.selG = null;   // respostas novas → volta a indicação
-    if(JSON.stringify(sa) !== s0) A.selS = null;
+    if(JSON.stringify(sa) !== s0){ A.selS = null;
+      // 04/12: começou a preencher as medidas da sauna → já marca "Incluir a sauna" (dá para desmarcar)
+      if(!A.sauna && $('#xaCS') && t && t.dataset && ('xas' in t.dataset || 'xai' in t.dataset) && expAuxSaunaVol(sa).v > 0){ A.sauna = true; $('#xaCS').checked = true; } }
     desenha(); };
   const liga = () => { document.querySelectorAll('#xaB,#xaV,#xaPr,#xaGas,#xaCP,#xaCG,#xaCS,[data-xab],[data-xas],[data-xai]').forEach(el => { el.oninput = le; el.onchange = le; });
     document.querySelectorAll('[data-xaaba]').forEach(b => b.onclick = () => { A.aba = b.dataset.xaaba; desenha(); const m = $('#mTxt'); if(m) m.scrollTop = 0; });
