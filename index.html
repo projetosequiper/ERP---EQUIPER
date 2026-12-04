@@ -7299,8 +7299,8 @@ function fraseVisita(tx){ const { n, v, viagem } = visitaCampos(tx);
   const extra = v > 0 ? ` serão acertadas ao final de cada mês no valor de ${R$(v).replace(/\s/g, ' ')} (${valorExtenso(v)}) cada${viagem ? ', acrescido das despesas de deslocamento e estadia' : ''}.`
     : viagem ? ' serão acertadas à parte, assim como as despesas de deslocamento e estadia.' : ' serão acertadas à parte.';
   return n === 0 ? `Não está incluída visita técnica nesta proposta. Visitas técnicas${extra}`
-    : n === 1 ? `Será realizada uma visita técnica para entrega final dos projetos. Visitas complementares${extra}`
-    : `Serão realizadas ${extensoBR(n, true)} visitas técnicas, incluindo a de entrega final dos projetos. Visitas complementares${extra}`; }
+    : n === 1 ? `Será realizada uma visita técnica. Visitas complementares${extra}`   // 04/12 (Júlio): sem "para entrega final dos projetos"
+    : `Serão realizadas ${extensoBR(n, true)} visitas técnicas. Visitas complementares${extra}`; }
 const obsProjeto = tx => [semFraseVisita(tx.observacao), fraseVisita(tx)].filter(x => x && x.trim()).join('\n');
 const ROT_TEXTOS = { apresentacao:'Apresentação', observacao:'Observações (a frase da visita técnica sai sozinha, pelos campos de visitas)',nao_incluso:'Não está incluso no escopo (um por linha)', prazo:'Prazo de entrega', vencimento:'Vencimento das parcelas', obrigacoes:'Obrigações do cliente (um por linha)', generalidades:'Generalidades (um por linha)' };
 
