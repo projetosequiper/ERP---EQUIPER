@@ -9280,7 +9280,7 @@ function expAuxBombas(bar, vz){
     L.push({ id: 'p:' + fam, sis: P.s, g: x.g, e: x.e, n: C.un, t: (C.un > 1 ? C.un + ' × ' : '') + C.n, sub: (EXP.prod[cod] || {}).descricao || '', q, banhos: pressBanhos(q, vz) }); });
   return expAuxComTotal(L);
 }
-/* ---- Contas da planilha "Dimensionamento boiler comercial e industrial (Modelo) Baggio.xlsx" (04/12, Júlio: "quero usar essa planilha
+/* ---- Contas da planilha de dimensionamento de boiler da Equiper ("Dimensionamento boiler comercial e industrial") (04/12, Júlio: "quero usar essa planilha
    como base… adicionar o tempo de banho e a temperatura de AF e AQ… no boiler informar o volume do boiler para calcular o restante") ----
    % de água quente no banho = (T banho − T fria) ÷ (T quente − T fria); mistura = banhos × vazão; água quente por banho = vazão × tempo × %.
    Potência para o aquecedor de passagem: conta "física" = mistura × (T banho − T fria) × 60 kcal/h (= água quente × (T quente − T fria));
@@ -9342,7 +9342,7 @@ function expAuxSaunas(tipo, regiao){
 }
 
 /* ---- Aquecimento com boiler (04/12, Júlio: "temos que criar o de Aquecimento com boiler… informar o volume do boiler para calcular o restante") ----
-   O vendedor informa o volume (e quantos boilers); a conta da planilha Baggio dá quantos banhos o boiler atende, o déficit e a potência de
+   O vendedor informa o volume (e quantos boilers); a conta da planilha da Equiper dá quantos banhos o boiler atende, o déficit e a potência de
    apoio; cada opção é um modelo de aquecedor de apoio (E35, E43, C40 — mesmo gás) na quantidade que cobre essa potência.
    O sistema "AQUECIMENTO COM BOILER" inteiro: reservatório na posição escolhida (+ o que vem junto), apoio, e, se marcados, o conjunto
    solar do mesmo volume (um por boiler) e a recirculação. Indicado = o que usa menos aparelhos e, empatado, o mais barato. */
@@ -9418,7 +9418,7 @@ async function expAuxiliado(){
   const pS = auxPar('sauna'), pB = auxPar('boiler');   // 04/12: padrões da Configuração do orçamento auxiliado (mod/44d)
   const A = ST._expAux = Object.assign({ banhos: Math.max(1, Math.round(Number(auxPar('press').banhos) || 3)), vz: PRESS_VZ, p: PRESS_P, gas: auxPar('gas').gas || 'GN', press: temP, aquec: temG, sauna: false, boiler: false, selP: null, selG: null, selS: null, selB: null }, ST._expAux || {});
   A.bo = Object.assign({ pos: pB.pos, solar: !!pB.solar, recirc: !!pB.recirc, resist: pB.resist || 'Não', vol: null, q: 1, volAuto: true }, A.bo || {});
-  const pG = auxPar('gas'); A.d = Object.assign({}, pG.banho, A.d || {}); const modo = pG.modo;   // tempo de banho e temperaturas (planilha Baggio)
+  const pG = auxPar('gas'); A.d = Object.assign({}, pG.banho, A.d || {}); const modo = pG.modo;   // tempo de banho e temperaturas (planilha da Equiper)
   const n2t = (v, d) => v == null || v === '' ? d : String(v).replace('.', ',');
   A.sa = A.sa || { modo: 'medidas', larg: '', comp: '', alt: n2t(pS.alt, '2,3'), area: '', vol: '', vidros: [{ c: '', a: '' }], bancos: [{ c: '', l: '' }], altB: n2t(pS.altB, '0,5'), tipo: pS.tipo || 'Vapor', regiao: pS.regiao || 'Quente' };
   A.sa.vmodo = A.sa.vmodo || 'medidas'; A.sa.bmodo = A.sa.bmodo || 'medidas';
@@ -9473,7 +9473,7 @@ async function expAuxiliado(){
           no tempo do banho o boiler dá ${expAuxFmt(K.vb, 1)} L/min<br>Potência de apoio necessária: <b id="xaBKcal">${expAuxFmtK(K.kcalh)} kcal/h</b>${K.kcalh <= 0 ? ' <span class="muted">(o boiler cobre os banhos; o apoio só recupera)</span>' : ''}</div>` : '')
       + (!A.bo.vol ? '<p class="muted">Nenhum boiler na Configuração do Express.</p>' : L.length ? L.map(o => linha(o, rec && o.id === rec.id, o.id === A.selB, 'xaBo', o.kcal >= K.kcalh - 0.5, `${expAuxFmtK(o.kcal)} kcal/h`, `recupera em ${expAuxFmt(o.horas * 60, 0)} min`)).join('')
           : `<p class="muted">Não há boiler de ${A.bo.vol} L ${esc(String(A.bo.pos).toLowerCase())} ou aquecedor de apoio (${A.gas}) que dê ${expAuxFmtK(K.kcalh)} kcal/h com até ${GAS_MAX_UN} aparelhos.</p>`)
-      + `<p class="muted" style="font-size:12px;margin:2px 0">Conta da planilha de dimensionamento de boiler (Baggio). Recuperação = volume × (T quente − T fria) ÷ potência real do apoio. O valor é o do sistema inteiro: reservatório com kit boiler, vaso de expansão, quadro e material; aquecedor de apoio com instalação e bombas de apoio${A.bo.solar ? '; conjunto solar do mesmo volume' : ''}${A.bo.recirc ? '; recirculação' : ''}.</p>`; }
+      + `<p class="muted" style="font-size:12px;margin:2px 0">Conta da planilha de dimensionamento de boiler da Equiper. Recuperação = volume × (T quente − T fria) ÷ potência real do apoio. O valor é o do sistema inteiro: reservatório com kit boiler, vaso de expansão, quadro e material; aquecedor de apoio com instalação e bombas de apoio${A.bo.solar ? '; conjunto solar do mesmo volume' : ''}${A.bo.recirc ? '; recirculação' : ''}.</p>`; }
     if(E.S){ const { V, T, L, rec } = E.S; $('#xaVolBox').innerHTML = `Volume: <b id="xaVol">${expAuxFmt(V.v)} m³</b> <span class="muted" style="font-size:12px">(${esc(V.txt)})</span>`;
       $('#xaResS').innerHTML = (!(V.v > 0) ? '<p class="muted">Preencha as medidas (ou o volume) para indicar a máquina.</p>' : !T.length ? '<p class="muted">Nenhuma máquina na Configuração do Express.</p>'
           : !rec ? `<p style="color:#b45309;font-size:13px">Nenhuma máquina cobre ${expAuxFmt(V.v)} m³ (a maior vai até ${expAuxFmt(Math.max(...T.map(o => o.cap)))} m³).</p>`
@@ -9600,12 +9600,12 @@ const auxCopia = v => JSON.parse(JSON.stringify(v));
 /* padrões = o que valia no código antes desta tela (fotografado aqui, antes de qualquer troca) */
 const AUX_PADRAO = {
   press: { p: PRESS_P, vz: PRESS_VZ, banhos: 3, vazoes: auxCopia(PRESS_VAZOES), curva: {} },
-  /* banho e potências: planilha "Dimensionamento boiler comercial e industrial (Modelo) Baggio.xlsx" (04/12) */
+  /* banho e potências: planilha de dimensionamento de boiler da Equiper ("Dimensionamento boiler comercial e industrial") (04/12) */
   gas: { gas: 'GN', max: GAS_MAX_UN, fam: Object.fromEntries(GAS_FAM.map(F => [F.f, { b: F.b, mec: !!F.mec }])),
     banho: { tempo: 10, taf: 25, taq: 60, tmix: 42 }, modo: 'planilha',   // 04/12 (Júlio): "quero usar a planilha, muito mais detalhada"
     /* 04/12 (Júlio: "confira as informações oficiais da Rinnai para esses modelos em cada tipo de gás"): manuais rinnai.com.br/uploads/manual/
        242 (REU-E351 FEC: 49.130 kcal/h, 85 %, GN e GLP), 224 (REU-E430 FER: GN 60.700 kcal/h 85 % · GLP 62.800 kcal/h 86 %),
-       211 (REU-C400 FFR: 49.794 kcal/h, 96 %, GN e GLP). A planilha Baggio tinha E35 86 % e E43 60.700 × 86 %. */
+       211 (REU-C400 FFR: 49.794 kcal/h, 96 %, GN e GLP). A planilha da Equiper tinha E35 86 % e E43 60.700 × 86 %. */
     cap: { e35: { GN: { k: 49130, ef: 0.85 }, GLP: { k: 49130, ef: 0.85 } }, c40: { GN: { k: 49794, ef: 0.96 }, GLP: { k: 49794, ef: 0.96 } },
       e43: { GN: { k: 60700, ef: 0.85 }, GLP: { k: 62800, ef: 0.86 } } } },
   boiler: { pos: 'Vertical', solar: false, recirc: false, resist: 'Não' },
@@ -9637,7 +9637,7 @@ function auxSaunaCap(e, regiao){
 }
 /* ---------------- a tela ---------------- */
 ST.auxCfg = { aba: null, par: null, sujo: false, ex: { banhos: 2, vz: 16, vol: 1200, gas: 'GN' } };
-/* 04/12 (Júlio: "acho que tem que ter as contas que são feitas lá"): as linhas da planilha Baggio, com os números da tela (mesmo os ainda
+/* 04/12 (Júlio: "acho que tem que ter as contas que são feitas lá"): as linhas da planilha da Equiper, com os números da tela (mesmo os ainda
    não salvos) e um exemplo de banhos / vazão / volume (o da planilha: 2 banhos de 16 L/min, boiler de 1.200 L) */
 function auxContasHtml(G, ex, comBoiler){
   const C = auxBanhoCalc(Object.assign({ banhos: ex.banhos, vz: ex.vz, modo: G.modo }, G.banho)), K = auxBoilerCalc(C, Number(ex.vol) || 0);
@@ -9700,8 +9700,8 @@ async function telaAuxCfg(){
     return `<h3 class="axh">Dados do banho que já vêm preenchidos <span class="muted" style="font-weight:400;font-size:12px">· ${oQue}</span></h3>
       <div class="grade">${campo(pf + 'banho.tempo', 'Tempo de banho (min)', G0.banho.tempo)}${campo(pf + 'banho.taf', 'Temperatura da água fria (°C)', G0.banho.taf)}${campo(pf + 'banho.taq', 'Temperatura da água quente (°C)', G0.banho.taq)}${campo(pf + 'banho.tmix', 'Temperatura do banho (°C)', G0.banho.tmix)}</div>
       <div class="grade">${sel(pf + 'gas', 'Tipo de gás que vem marcado', G0.gas, ['GN', 'GLP'])}${campo(pf + 'max', 'Máximo de aparelhos em cascata', G0.max)}
-        ${sel(pf + 'modo', 'Conta da potência', G0.modo, [['fisica', 'Mistura × (T banho − T fria)'], ['planilha', 'Igual à planilha Baggio (água quente × (T banho − T fria))']])}</div>
-      <p class="muted" style="font-size:12px;margin:2px 0 0">A planilha Baggio multiplica a água quente pela diferença da temperatura do <b>banho</b>: dá cerca de metade da potência que a água precisa (com 42 °C, 25 °C e 60 °C, 49 %). "Mistura × (T banho − T fria)" é a mesma coisa que "água quente × (T quente − T fria)".</p>
+        ${sel(pf + 'modo', 'Conta da potência', G0.modo, [['fisica', 'Mistura × (T banho − T fria)'], ['planilha', 'Igual à planilha da Equiper (água quente × (T banho − T fria))']])}</div>
+      <p class="muted" style="font-size:12px;margin:2px 0 0">A planilha da Equiper multiplica a água quente pela diferença da temperatura do <b>banho</b>: dá cerca de metade da potência que a água precisa (com 42 °C, 25 °C e 60 °C, 49 %). "Mistura × (T banho − T fria)" é a mesma coisa que "água quente × (T quente − T fria)".</p>
       <h3 class="axh">Potência dos aquecedores por gás <span class="muted" style="font-weight:400;font-size:12px">· aparelhos = potência ÷ (kcal/h × rendimento) · valores dos manuais da Rinnai</span></h3>
       <table class="reg" data-sem-ordem style="max-width:820px"><thead><tr><th>Modelo</th><th>Gás</th><th style="text-align:right">Potência nominal (kcal/h)</th><th style="text-align:right">Rendimento</th><th style="text-align:right">Real (kcal/h)</th></tr></thead><tbody>
       ${fams.map(F => ['GN', 'GLP'].map((g, gi) => { const c = auxCapDe(G0.cap, F.f, g); return `<tr>${gi ? '' : `<td rowspan="2">${esc(F.n)}</td>`}<td>${g}</td><td><input data-ax="${pf}cap.${F.f}.${g}.k" data-num value="${esc(n2(c.k))}" style="width:90px;text-align:right" ${dis}></td>
@@ -9733,7 +9733,7 @@ async function telaAuxCfg(){
       ${chk('solar', 'Com aquecimento solar', P.solar)}${chk('recirc', 'Com recirculação / conforto', P.recirc)}
       ${C.par.gas ? blocoBanho('@gas.', C.par.gas, 'os mesmos da aba ' + AUX_SIS.gas[1] + ' (mudou aqui, muda lá)') : ''}
       ${C.par.gas ? auxExHtml(true) : ''}
-      <h3 class="axh">Como o boiler é dimensionado <span class="muted" style="font-weight:400;font-size:12px">· planilha "Dimensionamento boiler comercial e industrial" (Baggio)</span></h3>
+      <h3 class="axh">Como o boiler é dimensionado <span class="muted" style="font-weight:400;font-size:12px">· planilha de dimensionamento de boiler da Equiper</span></h3>
       <ul style="font-size:13px;margin:4px 0 0;padding-left:20px;line-height:1.6">
         <li>% de água quente = (T banho − T fria) ÷ (T quente − T fria)</li>
         <li>Água quente por banho = vazão × tempo × %; nos N banhos = × N</li>
