@@ -8219,9 +8219,21 @@ async function telaExpress(){
     mexeu(); telaExpress(); toast(r.length + ' sistema(s) acrescentado(s) pelo orçamento auxiliado.'); };
   document.querySelectorAll('[data-xadd]').forEach(b => b.onclick = () => { X.inst.push(novaInst(EXP.sis.find(s => s.id === b.dataset.xadd))); mexeu(); telaExpress(); });
   /* 02/12 (Júlio): piscina já dimensionada em Projetos → Dimensionamento entra pronta no Express (aquecedor, filtro, bomba e gerador de cloro) */
-  if(X.cliente && typeof pisDimsDoCliente === 'function') pisDimsDoCliente(X.cliente).then(dims => { const box = $('#xDim'); if(!box || ST.express !== X || !dims.length) return;
-    const sP = EXP.sis.find(s => s.ativo && /piscina/i.test(s.nome)); if(!sP) return;
-    box.innerHTML = `<div style="margin-top:10px;background:#eff6ff;border:1px solid #bfdbfe;border-radius:10px;padding:9px 11px;font-size:13px">📐 Este cliente tem piscina dimensionada em <b>Projetos → Dimensionamento</b>:
+  const sPis = EXP.sis.find(s => s.ativo && /piscina/i.test(s.nome));
+  const dimBox = (dims, outros, escolhido) => { const box = $('#xDim'); if(!box || ST.express !== X) return; const sP = sPis;
+    const temPis = X.inst.some(i => /piscina/i.test((EXP.sis.find(s => s.id === i.sis) || {}).nome || ''));
+    if(!dims.length){ box.innerHTML = !temPis || X.inst.some(i => i.dim) ? '' : `<div style="margin-top:10px;background:#fffbeb;border:1px solid #fde68a;border-radius:10px;padding:9px 11px;font-size:13px">📐 ${outros.length
+        ? `Este cliente tem dimensionamento em Projetos (${outros.map(d => esc(d.titulo || (obra(d.obra_id) || {}).nome || '')).join(', ')}), mas <b>sem o volume da piscina preenchido</b>. Preencha a piscina no Dimensionamento e volte aqui.`
+        : 'Não achei dimensionamento de piscina ligado a este cliente (nem pela obra, nem pelo número do orçamento).'}
+        <button class="btn peq" id="xDimBusca" style="margin-left:6px">🔎 Procurar dimensionamento</button></div>`;
+      if($('#xDimBusca')) $('#xDimBusca').onclick = async () => { const T = await pisDimsTodos(); if(!T.length) return aviso('Dimensionamento', 'Nenhum dimensionamento com piscina em Projetos.');
+        const pr = modal('Escolher o dimensionamento da piscina', `<input id="xDimF" placeholder="Buscar por obra, cliente ou número" style="width:100%;margin-bottom:8px"><div id="xDimL" style="max-height:55vh;overflow:auto"></div>`, [['Cancelar', false]]);
+        const lin = d => { const c = pisEquip(d.dados).carga; return `<button class="btn" data-xdimp="${d.id}" style="display:block;width:100%;text-align:left;margin:3px 0"><b>${esc((obra(d.obra_id) || {}).nome || '')}</b>${d.titulo ? ' · ' + esc(d.titulo) : ''}${c ? ` · ${String(c.V).replace('.', ',')} m³` : ''} <span class="muted">· ${esc(((pessoa(clienteDaObra(d.obra_id)) || {}).nome) || '')}</span></button>`; };
+        const filtra = () => { const q = ($('#xDimF').value || '').toLowerCase(); $('#xDimL').innerHTML = T.filter(d => !q || [(obra(d.obra_id) || {}).nome, d.titulo, ((pessoa(clienteDaObra(d.obra_id)) || {}).nome)].join(' ').toLowerCase().includes(q)).map(lin).join('') || '<p class="muted">Nada encontrado.</p>';
+          document.querySelectorAll('[data-xdimp]').forEach(b => b.onclick = () => { esc1 = T.find(x => x.id === b.dataset.xdimp); $('#mBtns button').click(); }); };
+        let esc1 = null; $('#xDimF').oninput = filtra; filtra(); await pr; if(esc1) dimBox([esc1], [], true); };
+      return; }
+    box.innerHTML = `<div style="margin-top:10px;background:#eff6ff;border:1px solid #bfdbfe;border-radius:10px;padding:9px 11px;font-size:13px">📐 ${escolhido ? 'Dimensionamento escolhido' : 'Este cliente tem piscina dimensionada'} em <b>Projetos → Dimensionamento</b>:
       ${dims.map(d => { const e = pisEquip(d.dados), ja = X.inst.some(i => i.dim && i.dim.id === d.id), c = e.carga;
         return `<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:6px"><span style="flex:1 1 300px"><b>${esc((obra(d.obra_id) || {}).nome || '')}</b>${d.titulo ? ' · ' + esc(d.titulo) : ''}${c ? ` · ${String(c.V).replace('.', ',')} m³ a ${c.T} °C` : ''}<br><span class="muted">${e.itens.map(x => (x.q > 1 && !/^\d+x/.test(x.nome) ? x.q + '× ' : '') + esc(x.nome)).join(' · ') || 'sem equipamentos calculados'}</span></span>
           <button class="btn peq ${ja ? '' : 'pri'}" data-xdim="${d.id}" ${e.itens.length ? '' : 'disabled'}>${ja ? '↻ Trazer de novo' : '+ Trazer para o orçamento'}</button></div>`; }).join('')}</div>`;
@@ -8233,7 +8245,8 @@ async function telaExpress(){
         if(!achou && EXP.prod[x.cod]) inst.extras.push({ id: expId('x'), codigo: x.cod, nome: EXP.prod[x.cod].descricao, quantidade: x.q }); });
       const ant = X.inst.findIndex(i => i.dim && i.dim.id === d.id);
       if(ant >= 0){ if(X.inst[ant].orc) inst.orc = { ...X.inst[ant].orc, refaz: true }; X.inst[ant] = inst; } else X.inst.push(inst);
-      mexeu(); toast('Piscina trazida do dimensionamento. Confira os itens.'); telaExpress(); }); }, () => {});
+      mexeu(); toast('Piscina trazida do dimensionamento. Confira os itens.'); telaExpress(); }); };
+  if(X.cliente && sPis && typeof pisDimsDoCliente === 'function') pisDimsDoCliente(X.cliente, true).then(L => dimBox(L.filter(d => pisTemPiscina(d.dados)), L), () => {});
   document.querySelectorAll('[data-xrem]').forEach(b => b.onclick = () => { X.inst.splice(+b.dataset.xrem, 1); mexeu(); telaExpress(); });
   document.querySelectorAll('[data-xt]').forEach(i => i.onchange = () => { X.inst[+i.dataset.xt].titulo = i.value.trim() || X.inst[+i.dataset.xt].titulo; mexeu(); });
   document.querySelectorAll('[data-xp]').forEach(s => s.onchange = () => { const [k, p] = s.dataset.xp.split(':'); X.inst[+k].resp[p] = s.value; mexeu(); telaExpress(); });
@@ -8305,9 +8318,9 @@ async function telaExpress(){
         <div class="lista">${todos.map(g => `<div class="item"><div><div class="nome">Orçamento ${numOrc(g.numero)} <span class="tag ${g.o === 'criado' ? 'ok' : ''}">${g.o}</span></div><div class="sub">${esc(g.titulo)}</div></div><div class="acoes">${pastaBt(g)}<button class="btn peq pri" data-xorc="${g.id}">Abrir</button></div></div>`).join('')
           + (res.mantidos || []).map(g => `<div class="item"><div><div class="nome">Orçamento ${numOrc(g.numero)} <span class="tag inat">mantido</span></div><div class="sub">${esc(g.titulo)} · foi alterado em Orçamentos: o express não passou por cima</div></div><div class="acoes">${pastaBt(g)}<button class="btn peq" data-xorc="${g.id}">Abrir</button></div></div>`).join('')
           + res.travados.map(g => `<div class="item"><div><div class="nome">Orçamento ${numOrc(g.numero)} <span class="tag inat">não alterado</span></div><div class="sub">${esc(g.titulo)} · já aprovado, perdido ou cancelado: o express não mexe nele</div></div>${g.id ? `<div class="acoes">${pastaBt(g)}</div>` : ''}</div>`).join('')}</div>
-        ${X.inst.filter(i => i.orc).length > 1 ? `<div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap;align-items:center"><button class="btn pri" data-xpdf>🖨 Imprimir todos em um único arquivo</button>
-          ${pdfPastaPode() ? `<button class="btn" data-xpsep title="Grava na pasta dos pedidos um PDF de cada orçamento, com o nome no padrão">💾 Salvar todos na pasta (um por pedido)</button>
-          <button class="btn" data-xpuni title="Grava na pasta dos pedidos um único PDF com todos os orçamentos e o total somado">💾 Salvar todos em um único arquivo</button>` : ''}</div>` : ''}
+        ${X.inst.filter(i => i.orc).length > 1 ? `<div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">${pdfPastaPode() ? `<button class="btn pri" data-xpuni title="Grava na pasta dos pedidos um único PDF com todos os orçamentos e o total somado">💾 Salvar todos em um único arquivo</button>
+          <button class="btn" data-xpsep title="Grava na pasta dos pedidos um PDF de cada orçamento, com o nome no padrão">💾 Salvar todos na pasta (um por pedido)</button>`
+          : '<button class="btn pri" data-xpdf>🖨 Imprimir todos em um único arquivo</button>'}</div>` : ''}
         <p class="muted" style="font-size:12px;margin-top:10px">Cada sistema é um orçamento separado em Vendas → Orçamentos. Mudou algo aqui no express? Toque em Salvar ou em Atualizar orçamentos: os orçamentos em elaboração ou enviados recebem a mudança, com o mesmo número.</p></div>`);
     document.querySelectorAll('#folha [data-xorc]').forEach(b => b.onclick = () => abrirOrc(b.dataset.xorc));
     document.querySelectorAll('#folha [data-xpdf]').forEach(b => b.onclick = pdfTodos);
@@ -8769,7 +8782,7 @@ async function abrirPropostaOnline(id, auto){
     try{ await navigator.clipboard.write([new ClipboardItem({ 'text/html': new Blob([b.html], { type: 'text/html' }), 'text/plain': new Blob([b.texto], { type: 'text/plain' }) })]); toast('Copiado. Cole no corpo do e-mail (Ctrl+V).'); }
     catch(e){ try{ await navigator.clipboard.writeText(b.texto); toast('Este navegador só copiou o texto com o link.'); }catch(e2){ $('#poLink').select(); toast('Selecione e copie o link.'); } } };
   /* 04/12 (Júlio: "link bonito para o WhatsApp igual ao do e-mail"): mensagem com negrito e o link sozinho no fim — o WhatsApp mostra o cartão da Equiper (og:image da proposta) */
-  if($('#poZap')) $('#poZap').onclick = () => { const pe = pessoa(O.pagador_id) || {}, nome = (pe.apelido || '').trim(), pj = O.tipo === 'projeto', cli = pe.nome || (obra(O.obra_id) || {}).nome || '';
+  if($('#poZap')) $('#poZap').onclick = () => { const pe = pessoa(O.pagador_id) || {}, nome = (pe.apelido || '').trim(), pj = O.tipo === 'projeto', cli = pe.nome || (obra(O.obra_id) || {}).nome || ''; /* 04/12: sem emoji — o WhatsApp do computador troca por "?" */
     const msg = [`Olá${nome ? ' ' + nome : ''}!`, '', `Segue a *${pj ? 'proposta de projetos' : 'proposta'} da Equiper nº ${numOrc(O.numero)}*${cli && !nome ? ' · ' + cli : ''}.`,
       `Nela você pode escolher ${pj ? 'os projetos' : 'os sistemas'}, ver os valores e aprovar, pelo celular ou pelo computador, sem senha.`,
       R && R.validade ? `Válida até *${dataBR(R.validade)}*` : '', '', '*Ver a proposta online:*', $('#poLink').value].filter((x, i, a) => x !== '' || a[i - 1] !== '').join('\n');
@@ -8929,9 +8942,24 @@ const pisTemPiscina = dados => !!(dados && dados.pis && (pisN((dados.pis.pool ||
 const pisHorasTxt = h => h == null ? '' : h >= 48 ? `${Math.floor(h / 24)} dia(s) e ${Math.round(h % 24)} h` : h >= 10 ? Math.round(h) + ' h' : String(Math.round(h * 10) / 10).replace('.', ',') + ' h';
 
 /* dimensionamentos (com piscina) das obras de um cliente — para o Express */
-async function pisDimsDoCliente(pessoaId){
-  const obras = [...new Set((ST.pagadores || []).filter(g => g.pessoa_id === pessoaId).map(g => g.obra_id))]; if(!obras.length) return [];
-  const r = await sb.from('dimensionamentos').select('id,obra_id,titulo,atualizado_em,dados').in('obra_id', obras).order('atualizado_em', { ascending: false });
+/* 04/12 (Júlio: "não tem nada de puxar o dimensionamento feito para esse cliente em projetos"): acha o dimensionamento pelas obras
+   do cliente (pagador), pelas obras dos orçamentos dele e pelo número do orçamento no título ("Orçamento 010508").
+   pisDimsDoCliente(id, true) devolve também os sem piscina preenchida (para avisar). */
+async function pisDimsDoCliente(pessoaId, todos){
+  const obras = new Set((ST.pagadores || []).filter(g => g.pessoa_id === pessoaId).map(g => g.obra_id)), nums = [];
+  try { const o = await sb.from('orcamentos').select('numero,obra_id').eq('pagador_id', pessoaId);
+    (o.data || []).forEach(x => { if(x.obra_id) obras.add(x.obra_id); if(x.numero) nums.push(String(x.numero).replace(/\D/g, '').replace(/^0+/, '')); }); } catch(e){}
+  const sel = 'id,obra_id,titulo,atualizado_em,dados', vistos = {}, L = [];
+  const poe = r => (r.data || []).forEach(d => { if(!vistos[d.id]){ vistos[d.id] = 1; L.push(d); } });
+  if(obras.size) poe(await sb.from('dimensionamentos').select(sel).in('obra_id', [...obras]));
+  if(nums.length){ const r = await sb.from('dimensionamentos').select(sel).ilike('titulo', '%or%amento%');
+    poe({ data: (r.data || []).filter(d => { const m = String(d.titulo || '').match(/(\d{3,})/); return m && nums.includes(m[1].replace(/^0+/, '')); }) }); }
+  L.sort((a, b) => String(b.atualizado_em || '').localeCompare(String(a.atualizado_em || '')));
+  return todos ? L : L.filter(d => pisTemPiscina(d.dados));
+}
+/* todos os dimensionamentos com piscina (para escolher à mão quando o do cliente não foi achado) */
+async function pisDimsTodos(){
+  const r = await sb.from('dimensionamentos').select('id,obra_id,titulo,atualizado_em,dados').order('atualizado_em', { ascending: false });
   return (r.data || []).filter(d => pisTemPiscina(d.dados));
 }
 /* a piscina de um orçamento: o dimensionamento de onde ele nasceu, ou o mais recente da obra */
