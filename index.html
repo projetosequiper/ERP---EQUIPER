@@ -2079,7 +2079,7 @@ function pdfPartes(t){ const m = String(t || '').match(/^(.*?)\s+(?:—|·|-)\s+
    o nome no padrão. Arquivo com o mesmo nome é substituído. O navegador pode pedir "permitir editar arquivos" — é só aceitar. */
 function pastaBanco(){ return new Promise((ok, err) => { const r = indexedDB.open('erp-pastas', 1); r.onupgradeneeded = () => r.result.createObjectStore('h'); r.onsuccess = () => ok(r.result); r.onerror = () => err(r.error); }); }
 async function pastaLe(ch){ try{ const db = await pastaBanco(); return await new Promise(ok => { const q = db.transaction('h').objectStore('h').get(ch); q.onsuccess = () => ok(q.result || null); q.onerror = () => ok(null); }); }catch(e){ return null; } }
-async function pastaGuarda(ch, h){ try{ const db = await pastaBanco(); await new Promise((ok, err) => { const t = db.transaction('h', 'readwrite'); t.objectStore('h').put(h, ch); t.oncomplete = ok; t.onerror = () => err(t.error); }); }catch(e){} }
+async function pastaGuarda(ch, h){ try{ const db = await pastaBanco(); await new Promise((ok, err) => { const t = db.transaction('h', 'readwrite'); t.objectStore('h').put(h, ch); t.oncomplete = ok; t.onerror = () => err(t.error); }); return true; }catch(e){ pastaGuarda.erro = String(e && e.message || e); return false; } }
 const pdfPastaPode = () => typeof window.showDirectoryPicker === 'function' && !matchMedia('(pointer:coarse)').matches;
 /* 26/11 (Júlio): "precisamos ter 2 pastas diferentes para projetos e equipamentos" — qual = 'projeto' usa a pasta dos projetos;
    qualquer outro tipo (equipamento, serviço) usa a pasta dos equipamentos, que é a que já estava escolhida (chave 'pdf'). */
@@ -2098,7 +2098,7 @@ async function pdfPasta(trocar, qual){ const [ch, rot, pid] = PASTAS_PDF[qual ==
       if(pm !== 'granted') h = null; } }
   if(!h){ if(!await modal('Pasta de ' + rot, `Escolha a seguir a pasta onde ficam os PDFs de <b>${rot}</b>. O ERP guarda a escolha neste computador e passa a gravar nela sozinho.`, [['Cancelar', false], ['Escolher a pasta', true, 'pri']])) return null;
     try{ h = await window.showDirectoryPicker({ id: pid, mode: 'readwrite' }); }catch(e){ return null; }   // cancelou
-    await pastaGuarda(ch, h); }
+    if(!await pastaGuarda(ch, h)) pdfPasta._naoGuardou = true; }
   return pdfPasta._hs[ch] = h;
 }
 /* geradores: funções que devolvem (uma promessa de) arquivo PDF — ver pdfJanela({ emArquivo: true }) */
@@ -2108,10 +2108,21 @@ async function pdfSalvarNaPasta(geradores, qual){ const rot = PASTAS_PDF[qual ==
   for(let i = 0; i < geradores.length; i++){
     toast(`Gerando PDF ${i + 1} de ${geradores.length}…`);
     try{ const f = await geradores[i](); if(!f || !f.name) throw new Error('sem arquivo');
-      const fh = await h.getFileHandle(f.name, { create: true }), wr = await fh.createWritable(); await wr.write(f); await wr.close(); feitos.push(f.name);
+      const fh = await h.getFileHandle(f.name, { create: true }), wr = await fh.createWritable(); await wr.write(f); await wr.close();
+      /* 04/12 (Júlio: "ainda não salva… no meu funcionou, no do Júlio não"): confere lendo de volta da pasta — só diz "salvo" se o arquivo
+         está lá com o tamanho certo */
+      const g = await (await h.getFileHandle(f.name)).getFile();
+      if(g.size !== f.size) throw new Error(`o arquivo ficou com ${Math.round(g.size / 1024)} KB em vez de ${Math.round(f.size / 1024)} KB`);
+      feitos.push(f.name + ' (' + Math.round(g.size / 1024).toLocaleString('pt-BR') + ' KB, conferido)');
     }catch(e){ falhas.push(String(e && e.message || e)); }
   }
-  const outra = await modal(falhas.length ? 'Nem tudo foi salvo' : 'PDF salvo na pasta', `${feitos.length ? `Gravado na pasta de ${rot} <b>${esc(h.name)}</b>:<br>${feitos.map(n => '• ' + esc(n)).join('<br>')}` : 'Nenhum arquivo foi gravado.'}${falhas.length ? `<br><br><span style="color:var(--verm)">${falhas.length} não deu certo: ${esc(falhas[0])}</span>` : ''}`,
+  /* o que tem na pasta escolhida: ajuda a ver se é a pasta certa (a dos pedidos tem centenas de PEDIDO_…) */
+  let nPed = 0, nTot = 0; try{ for await (const [nm] of h.entries()){ nTot++; if(/^PEDIDO_/i.test(nm)) nPed++; if(nTot > 20000) break; } }catch(e){ nTot = -1; }
+  const nav = ((navigator.userAgentData && navigator.userAgentData.brands || []).map(b => b.brand).find(b => /chrome|edge|opera|brave/i.test(b)) || navigator.userAgent.match(/(Edg|Chrome|Firefox|Safari)\/[\d.]+/)?.[0] || 'navegador');
+  const dica = nTot >= 0 && nPed < 5 ? `<br><br><b style="color:#b45309">Atenção:</b> a pasta <b>${esc(h.name)}</b> escolhida neste computador tem só ${nPed} arquivo(s) PEDIDO_ (de ${nTot}). A pasta dos pedidos da rede tem centenas — talvez seja outra pasta com o mesmo nome (ex.: uma cópia em Documentos ou Downloads). Toque em <b>Trocar a pasta</b> e escolha a da rede (Y:\\!Comercial\\ORÇAMENTOS\\${rot}).` : '';
+  const guarda = pdfPasta._naoGuardou ? `<br><br><span style="color:#b45309">Este navegador não deixou guardar a escolha da pasta (${esc(pastaGuarda.erro || 'janela anônima ou bloqueio de dados')}): ele vai perguntar a pasta toda vez.</span>` : '';
+  const outra = await modal(falhas.length ? 'Nem tudo foi salvo' : 'PDF salvo na pasta', `${feitos.length ? `Gravado na pasta de ${rot} <b>${esc(h.name)}</b>:<br>${feitos.map(n => '• ' + esc(n)).join('<br>')}` : 'Nenhum arquivo foi gravado.'}${falhas.length ? `<br><br><span style="color:var(--verm)">${falhas.length} não deu certo: ${esc(falhas[0])}</span>` : ''}${dica}${guarda}
+    <div class="muted" style="font-size:11.5px;margin-top:10px">Pasta com ${nTot < 0 ? '?' : nTot.toLocaleString('pt-BR')} arquivo(s), ${nPed.toLocaleString('pt-BR')} PEDIDO_ · ${esc(nav)}</div>`,
     [['OK', false, 'pri'], ['Trocar a pasta de ' + rot + '…', true]]);
   if(outra){ const n = await pdfPasta(true, qual); if(n) toast('Pasta de ' + rot + ' trocada para "' + n.name + '". Vale a partir do próximo PDF.'); }
   return feitos;
