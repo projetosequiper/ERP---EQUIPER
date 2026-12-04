@@ -150,6 +150,10 @@ select.st-amar option,select.st-verd option,select.st-verm option{background:#ff
 /* modal */
 #modal{position:fixed;inset:0;background:rgba(0,0,0,.35);display:flex;align-items:center;justify-content:center;z-index:30}
 #modal .box{background:#fff;border-radius:18px;padding:22px;width:min(440px,92%);box-shadow:0 20px 50px rgba(0,0,0,.2)}
+/* 04/12: janela alta não passa da tela — o texto rola e os botões ficam sempre à vista */
+#modal .box{max-height:94vh;display:flex;flex-direction:column}
+#modal #mTxt{overflow:auto;min-height:0;flex:1 1 auto}
+#modal .box.larga{width:min(880px,96%)}
 #modal h3{margin:0 0 8px;font-size:16px}
 .thOrd{cursor:pointer;user-select:none;white-space:nowrap}.thOrd:hover{color:var(--verm)}.ordSeta{font-size:10px;color:var(--verm)}
 .pnFiltros{display:flex;flex-wrap:wrap;align-items:center}.pnFiltros select,.pnFiltros input{width:auto!important;min-width:0;padding:7px 10px;font-size:13px}
@@ -8298,13 +8302,22 @@ async function telaExpress(){
   const mostraResultado = res => { const todos = res.criados.map(g => ({ ...g, o: 'criado' })).concat(res.atualizados.map(g => ({ ...g, o: 'atualizado' })));
     abrirPainel(`<div class="cab"><h2>Orçamentos do express</h2><button class="btn peq" style="margin-left:auto" data-fechar>Fechar</button></div>
       <div class="card" data-nao-suja="1">${res.erro ? '<p style="color:var(--verm)">Atenção: houve erro no meio do caminho e nem todos os sistemas foram gravados. Confira e toque de novo em gerar.</p>' : ''}
-        <div class="lista">${todos.map(g => `<div class="item"><div><div class="nome">Orçamento ${numOrc(g.numero)} <span class="tag ${g.o === 'criado' ? 'ok' : ''}">${g.o}</span></div><div class="sub">${esc(g.titulo)}</div></div><div class="acoes"><button class="btn peq pri" data-xorc="${g.id}">Abrir</button></div></div>`).join('')
-          + (res.mantidos || []).map(g => `<div class="item"><div><div class="nome">Orçamento ${numOrc(g.numero)} <span class="tag inat">mantido</span></div><div class="sub">${esc(g.titulo)} · foi alterado em Orçamentos: o express não passou por cima</div></div><div class="acoes"><button class="btn peq" data-xorc="${g.id}">Abrir</button></div></div>`).join('')
-          + res.travados.map(g => `<div class="item"><div><div class="nome">Orçamento ${numOrc(g.numero)} <span class="tag inat">não alterado</span></div><div class="sub">${esc(g.titulo)} · já aprovado, perdido ou cancelado: o express não mexe nele</div></div></div>`).join('')}</div>
-        ${X.inst.filter(i => i.orc).length > 1 ? '<div style="margin-top:12px"><button class="btn pri" data-xpdf>🖨 Imprimir todos em um único arquivo</button> <span class="muted" style="font-size:12px">um pedido por sistema, com o total somado</span></div>' : ''}
+        <div class="lista">${todos.map(g => `<div class="item"><div><div class="nome">Orçamento ${numOrc(g.numero)} <span class="tag ${g.o === 'criado' ? 'ok' : ''}">${g.o}</span></div><div class="sub">${esc(g.titulo)}</div></div><div class="acoes">${pastaBt(g)}<button class="btn peq pri" data-xorc="${g.id}">Abrir</button></div></div>`).join('')
+          + (res.mantidos || []).map(g => `<div class="item"><div><div class="nome">Orçamento ${numOrc(g.numero)} <span class="tag inat">mantido</span></div><div class="sub">${esc(g.titulo)} · foi alterado em Orçamentos: o express não passou por cima</div></div><div class="acoes">${pastaBt(g)}<button class="btn peq" data-xorc="${g.id}">Abrir</button></div></div>`).join('')
+          + res.travados.map(g => `<div class="item"><div><div class="nome">Orçamento ${numOrc(g.numero)} <span class="tag inat">não alterado</span></div><div class="sub">${esc(g.titulo)} · já aprovado, perdido ou cancelado: o express não mexe nele</div></div>${g.id ? `<div class="acoes">${pastaBt(g)}</div>` : ''}</div>`).join('')}</div>
+        ${X.inst.filter(i => i.orc).length > 1 ? `<div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap;align-items:center"><button class="btn pri" data-xpdf>🖨 Imprimir todos em um único arquivo</button>
+          ${pdfPastaPode() ? `<button class="btn" data-xpsep title="Grava na pasta dos pedidos um PDF de cada orçamento, com o nome no padrão">💾 Salvar todos na pasta (um por pedido)</button>
+          <button class="btn" data-xpuni title="Grava na pasta dos pedidos um único PDF com todos os orçamentos e o total somado">💾 Salvar todos em um único arquivo</button>` : ''}</div>` : ''}
         <p class="muted" style="font-size:12px;margin-top:10px">Cada sistema é um orçamento separado em Vendas → Orçamentos. Mudou algo aqui no express? Toque em Salvar ou em Atualizar orçamentos: os orçamentos em elaboração ou enviados recebem a mudança, com o mesmo número.</p></div>`);
     document.querySelectorAll('#folha [data-xorc]').forEach(b => b.onclick = () => abrirOrc(b.dataset.xorc));
-    document.querySelectorAll('#folha [data-xpdf]').forEach(b => b.onclick = pdfTodos); };
+    document.querySelectorAll('#folha [data-xpdf]').forEach(b => b.onclick = pdfTodos);
+    /* 04/12 (Júlio): salvar na pasta daqui mesmo — cada pedido na sua linha; embaixo, todos separados ou todos num arquivo só */
+    document.querySelectorAll('#folha [data-xpasta]').forEach(b => b.onclick = () => pastaSalva([b.dataset.xpasta], false));
+    document.querySelectorAll('#folha [data-xpsep]').forEach(b => b.onclick = () => pastaSalva(X.inst.filter(i => i.orc).map(i => i.orc.id), false));
+    document.querySelectorAll('#folha [data-xpuni]').forEach(b => b.onclick = () => pastaSalva(X.inst.filter(i => i.orc).map(i => i.orc.id), true)); };
+  const pastaBt = g => typeof pdfPastaPode === 'function' && pdfPastaPode() ? `<button class="btn peq" data-xpasta="${g.id}" title="Grava o PDF deste orçamento na pasta dos pedidos, com o nome no padrão">💾 Pasta</button>` : '';
+  const pastaSalva = async (ids, unico) => { if(!ids.length) return; if(!await orcConfirmaZerados(ids)) return;
+    pdfSalvarNaPasta(unico ? [() => pdfOrcamento(ids[0], ids, { arquivo: true })] : ids.map(id => () => pdfOrcamento(id, null, { arquivo: true }))); };
   document.querySelectorAll('[data-xorc2]').forEach(a => a.onclick = e => { e.preventDefault(); abrirOrc(a.dataset.xorc2); });
   if($('#xPdfTodos')) $('#xPdfTodos').onclick = pdfTodos;
   /* 26/11: grava na pasta o PDF único (quando há mais de um pedido) e um PDF de cada pedido */
@@ -8666,7 +8679,7 @@ async function abrirPropostaOnline(id, auto){
         <label class="campo">Vazão do chuveiro que vem marcada (L/min)<input id="poPressVz" inputmode="decimal" value="${esc(String(cfg.press.vz || PRESS_VZ).replace('.', ','))}"></label></div>
       <div id="poPressPrev" style="margin-top:8px"></div></div>` : ''}
     ${temGas ? `<div class="card" id="poGas"><h2>🔥 Aquecedor a gás · escolha pelo número de banhos</h2>
-      <p class="muted" style="font-size:13px;margin-top:0">Na página, o cliente informa quantos banhos quer ao mesmo tempo; o aquecedor indicado muda sozinho (o mesmo modelo do orçamento, na quantidade que atende) e ele pode escolher outro. Tabela: até o E21 = 1 banho; E27, E33 e E35 = 2 banhos cada; E43 = 3 banhos cada; C40 = 3 banhos cada. Mesmo gás do orçamento; instalação, engate, exaustão e cabos vêm da Configuração do Express. A troca só entra no orçamento depois que você aceitar.</p>
+      <p class="muted" style="font-size:13px;margin-top:0">Na página, o cliente informa quantos banhos quer ao mesmo tempo; o aquecedor indicado muda sozinho (o mesmo modelo do orçamento, na quantidade que atende) e ele pode escolher outro. Tabela: até o E21 = 1 banho; E27, E33 e E35 = 2 banhos cada; E43 = 3 banhos cada; C40 = 3 banhos cada. Cascata (mais de um aparelho) só no E35, E43 e C40. Mesmo gás do orçamento; instalação, engate, exaustão e cabos vêm da Configuração do Express. A troca só entra no orçamento depois que você aceitar.</p>
       <label class="campo" style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" id="poGasOn" style="width:auto" ${cfg.gas.on === false ? '' : 'checked'}> Oferecer a escolha na proposta</label>
       <div id="poGasPrev" style="margin-top:8px"></div></div>` : ''}
     <div class="card"><h2>Textos da página</h2><div class="grade">
@@ -9065,9 +9078,12 @@ const GAS_FAM = [
   { f: 'e21', n: 'Rinnai E21',  re: /\bE21\b/i,   b: 1 },
   { f: 'e27', n: 'Rinnai E27',  re: /\bE27\b/i,   b: 2 },
   { f: 'e33', n: 'Rinnai E33',  re: /\bE33\b/i,   b: 2 },
-  { f: 'e35', n: 'Rinnai E35',  re: /\breu\s*E?35\b/i, b: 2 },
-  { f: 'e43', n: 'Rinnai E43',  re: /\bE43\d?\b/i, b: 3 },
-  { f: 'c40', n: 'Rinnai C40 Sensei', re: /\bC400?\b/i, b: 3 } ];
+  { f: 'e35', n: 'Rinnai E35',  re: /\breu\s*E?35\b/i, b: 2, mec: true },
+  { f: 'e43', n: 'Rinnai E43',  re: /\bE43\d?\b/i, b: 3, mec: true },
+  { f: 'c40', n: 'Rinnai C40 Sensei', re: /\bC400?\b/i, b: 3, mec: true } ];
+/* 04/12 (Júlio): "não são todos os modelos que podem funcionar em cascata (sistema MEC)… não dá para combinar 3 E10".
+   Só E35 (placa master MSB), E43 (cabo EZ Connect) e C40 (cabo cascata) vão em mais de um aparelho; os outros, sempre 1. */
+const gasMaxUn = F => F.mec ? GAS_MAX_UN : 1;
 const GAS_MAX_UN = 6, GAS_MAX_B = 12;
 const gasEhAquec = d => /aquec/i.test(d || '') && /rinnai/i.test(d || '');
 const gasFam = d => gasEhAquec(d) ? GAS_FAM.find(x => x.re.test(d)) || null : null;
@@ -9091,7 +9107,7 @@ function gasOpcoes(itens, cfg){
   const b0 = nq * fB.b, bMax = Math.min(GAS_MAX_B, Math.max(b0 + 3, 2 * b0));
   const lista = [], opd = {};
   GAS_FAM.forEach(F => { const cod = codDe(F); if(!cod) return;
-    const ns = []; for(let B = 1; B <= bMax; B++){ const n = Math.ceil(B / F.b); if(n <= GAS_MAX_UN && !ns.includes(n)) ns.push(n); }
+    const ns = []; for(let B = 1; B <= bMax; B++){ const n = Math.ceil(B / F.b); if(n <= gasMaxUn(F) && !ns.includes(n)) ns.push(n); }
     if(F === fB && !ns.includes(nq)) ns.push(nq);
     ns.sort((a, b) => a - b).forEach(n => { const id = cod + 'x' + n, b = n * F.b;
       const o = { id, fam: F.f, t: (n > 1 ? n + ' × ' : '') + F.n, sub: `${b} banho${b > 1 ? 's' : ''} ao mesmo tempo${n > 1 ? ' · ' + n + ' aparelhos' : ''}`, b, n };
@@ -9121,12 +9137,13 @@ function expAuxBombas(bar, vz){
     L.push({ id: 'p:' + fam, sis: P.s, g: x.g, e: x.e, n: C.un, t: (C.un > 1 ? C.un + ' × ' : '') + C.n, sub: (EXP.prod[cod] || {}).descricao || '', q, banhos: pressBanhos(q, vz), preco: C.un * (Number((EXP.prod[cod] || {}).preco) || 0) }); });
   return L;
 }
-/* opções de aquecedor a gás: cada modelo da tabela, na quantidade que atende os banhos (até GAS_MAX_UN aparelhos) */
+/* opções de aquecedor a gás: só os modelos que vão em cascata (E35, E43, C40 — Júlio, 04/12; os outros ficam para escolher à mão no Express),
+   na quantidade que atende os banhos (até GAS_MAX_UN aparelhos) */
 function expAuxAquec(banhos, gas){
   const A = expAuxEquip('^\\s*aquecimento\\s*$', e => { const d = (EXP.prod[expCod(e.codigo)] || {}).descricao || ''; return !!gasFam(d) && gasTipo(d) === gas; }); if(!A) return [];
   const L = [];
-  GAS_FAM.forEach(F => { const x = A.eqs.find(o => gasFam(EXP.prod[expCod(o.e.codigo)].descricao) === F && Number(EXP.prod[expCod(o.e.codigo)].preco) > 0); if(!x) return;
-    const n = Math.ceil(banhos / F.b); if(n > GAS_MAX_UN) return; const cod = expCod(x.e.codigo);
+  GAS_FAM.filter(F => F.mec).forEach(F => { const x = A.eqs.find(o => gasFam(EXP.prod[expCod(o.e.codigo)].descricao) === F && Number(EXP.prod[expCod(o.e.codigo)].preco) > 0); if(!x) return;
+    const n = Math.ceil(banhos / F.b); if(n > gasMaxUn(F)) return; const cod = expCod(x.e.codigo);
     L.push({ id: 'g:' + F.f, sis: A.s, g: x.g, e: x.e, n, t: (n > 1 ? n + ' × ' : '') + F.n, sub: EXP.prod[cod].descricao, banhos: n * F.b, preco: n * Number(EXP.prod[cod].preco) }); });
   return L;
 }
@@ -9179,7 +9196,7 @@ async function expAuxiliado(){
     if(A.aquec){ const L = expAuxAquec(A.banhos, A.gas), rec = expAuxRecAquec(L);
       if(!A.selG || !L.some(o => o.id === A.selG)) A.selG = rec ? rec.id : null;
       h += `<h3 style="margin:14px 0 4px;font-size:15px">🔥 Aquecedor a gás (${esc(A.gas)})</h3>${L.length ? L.map(o => linha(o, rec && o.id === rec.id, o.id === A.selG, 'xaG', o.banhos >= A.banhos, bTxt(o.banhos), `${o.n} aparelho${o.n > 1 ? 's' : ''} · ${R$(o.preco)}`)).join('') : `<p class="muted">Nenhum aquecedor atende ${A.banhos} banhos com até ${GAS_MAX_UN} aparelhos.</p>`}
-        <p class="muted" style="font-size:12px;margin:2px 0">Tabela da Equiper: até o E21 = 1 banho; E27, E33 e E35 = 2 por aparelho; E43 e C40 = 3. Indicado: o que usa menos aparelhos (empatado, o mais barato). Valores só do aparelho; instalação e acessórios entram pela Configuração.</p>`; }
+        <p class="muted" style="font-size:12px;margin:2px 0">Só os modelos que vão em cascata (sistema MEC): E35 = 2 banhos por aparelho; E43 e C40 = 3. Indicado: o que usa menos aparelhos (empatado, o mais barato). Valores só do aparelho; instalação e acessórios entram pela Configuração.</p>`; }
     if(A.sauna){ const V = expAuxSaunaVol(sa), L = expAuxSaunas(sa.tipo, sa.regiao), rec = V.v > 0 ? L.find(o => o.cap >= V.v) || null : null;
       if(!A.selS || !L.some(o => o.id === A.selS)) A.selS = rec ? rec.id : null;
       // mostra a indicada e as próximas maiores (e a escolhida, se for outra)
@@ -9222,7 +9239,7 @@ async function expAuxiliado(){
         <div><b style="font-size:13px">Bancos</b> <span class="muted" style="font-size:12px">(comprimento × profundidade)</span>${listaHtml('bancos')}
           <label class="campo" style="margin-top:4px;max-width:180px">Altura dos bancos (m)<input data-xas="altB" inputmode="decimal" value="${esc(sa.altB || '')}"></label></div></div>
       <div class="grade" data-xam="volume">${inp('vol', 'Volume (m³)', 'ex.: 12,5')}</div></div>` : ''}
-    <div id="xaRes" style="max-height:46vh;overflow:auto"></div>`, [['Cancelar', false], ['Acrescentar ao orçamento', true, 'pri']]);
+    <div id="xaRes"></div>`, [['Cancelar', false], ['Acrescentar ao orçamento', true, 'pri']]);
   const le = () => { const k0 = [A.banhos, A.vz, A.p].join('|'), s0 = JSON.stringify(sa);
     A.banhos = Math.max(1, Math.min(40, Math.round(num($('#xaB').value) || 1))); A.vz = Number($('#xaV').value) || PRESS_VZ;
     A.p = Math.max(0.5, Math.min(6, num($('#xaPr').value) || PRESS_P)); if($('#xaGas')) A.gas = $('#xaGas').value;
@@ -9236,8 +9253,10 @@ async function expAuxiliado(){
     document.querySelectorAll('[data-xaadd]').forEach(b => b.onclick = () => { le(); const k = b.dataset.xaadd; sa[k].push({ [LST[k][0]]: '', [LST[k][1]]: '' }); refazLista(k); });
     document.querySelectorAll('[data-xadel]').forEach(b => b.onclick = () => { le(); const [k, i] = b.dataset.xadel.split(':'); sa[k].splice(+i, 1); A.selS = null; refazLista(k); }); };
   const refazLista = k => { const el = document.querySelector(`[data-xal="${k}"]`); if(el) el.outerHTML = listaHtml(k); liga(); desenha(); };
+  const box = $('#modal .box'); if(box) box.classList.add('larga');   // janela larga (os campos ficam lado a lado)
   liga(); desenha();
-  if(!await pr) return null;
+  const okR = await pr; if(box) box.classList.remove('larga');
+  if(!okR) return null;
   const out = [];
   if(A.press && A.selP){ const o = expAuxBombas(A.p, A.vz).find(x => x.id === A.selP); if(o) out.push({ sis: o.sis, g: o.g, e: o.e, n: o.n, nota: `${A.banhos} banho(s) de ${A.vz} L/min a ${String(A.p).replace('.', ',')} bar` }); }
   if(A.aquec && A.selG){ const o = expAuxAquec(A.banhos, A.gas).find(x => x.id === A.selG); if(o) out.push({ sis: o.sis, g: o.g, e: o.e, n: o.n, resp: { gas: A.gas, mec: o.n > 1 ? 'Sim' : 'Não' }, nota: `${A.banhos} banho(s) ao mesmo tempo` }); }
@@ -13664,6 +13683,74 @@ async function avisosBackup(){
   if(u && d < dias) return [];
   return [{ ord: 6.5, aba:'adm_backup', ic:'adm_backup', txt: u ? `Último backup do ERP foi há <b>${d} dia(s)</b> — fazer um novo` : 'Nenhum backup do ERP feito ainda — <b>fazer o primeiro</b>' }];
 }
+
+/* ================== Administração → Backup: "Voltar dados para um horário" (script 122, só diretoria) ==================
+   04/12 (Júlio, depois das tarefas zeradas às 09:50: "não perder mais nenhum dado nunca mais"): o banco guarda sozinho a versão anterior de
+   cada item dos apps (cada tarefa, cliente, projeto…) a cada gravação. Aqui a diretoria escolhe a lista e o horário, confere o que muda e volta.
+   A volta também fica no histórico (dá para desfazer voltando para o horário de antes). */
+const HIST_NOMES = { 'storage/clm-tarefas': 'Projetos · Tarefas (quadro)', 'storage/clm-projetos': 'Projetos · Clientes / projetos', 'storage/clm-financeiro': 'Projetos · Financeiro',
+  'storage/clm-dimensionamentos': 'Projetos · Dimensionamentos', 'storage/clm-reunioes': 'Projetos · Reuniões / agenda', 'storage/clm-relatorios-visita': 'Projetos · Relatórios de visita',
+  'storage/clm-consideracoes-iniciais': 'Projetos · Considerações iniciais', 'storage/clm-registros-art': 'Projetos · ART', 'storage/clm-equipe': 'Projetos · Equipe' };
+const histNome = (t, c) => HIST_NOMES[c] || (t === 'app_servicos_nos' ? 'Serviços · ' : 'Projetos · ') + c.replace(/^storage\/clm-/, '');
+let HIST_PJ = null;   // id do projeto → nome (para as tarefas, que só guardam o projetoId)
+const histItem = v => { if(!v || typeof v !== 'object') return '';
+  if(v.projetoId && v.tipo) return [HIST_PJ && HIST_PJ[v.projetoId], v.tipo, v.responsavel].filter(Boolean).join(' · ') + (v.obs ? ' — ' + String(v.obs).slice(0, 50) : '');
+  return String(v.titulo || v.title || v.nome || v.name || v.cliente || v.descricao || v.id || '').slice(0, 90); };
+const histLocal = d => { const z = new Date(d); z.setMinutes(z.getMinutes() - z.getTimezoneOffset()); return z.toISOString().slice(0, 16); };
+
+window.telaBackup = (orig => async function(...a){
+  await orig.apply(this, a);
+  if(!diretoria() || !$('#conteudo') || $('#hsCard')) return;
+  const r = await sb.from('app_hist_resumo').select('*').order('ultimo', { ascending: false });
+  const L = r.data || [];
+  const card = document.createElement('div'); card.className = 'card'; card.id = 'hsCard';
+  card.innerHTML = `<h2>Voltar dados para um horário</h2>
+    <p style="margin-top:0">Toda gravação dos apps de Projetos e de Serviços guarda a versão anterior de cada item (cada tarefa, cliente, projeto…). Se algo sumir ou for estragado,
+      escolha a lista e o horário em que estava certo, confira e volte. A volta também fica guardada (dá para desfazer). As outras telas do ERP guardam a versão antiga de toda alteração e exclusão. Guarda 90 dias.</p>
+    ${r.error ? `<div class="vazio">Falta rodar o script <b>122_historico_dados.sql</b>. <span class="muted">${esc(erroBanco(r.error))}</span></div>` : !L.length ? '<div class="vazio">Nenhuma mudança guardada ainda (o histórico começou em 04/12/2026).</div>' : `
+    <div class="barra" style="flex-wrap:wrap;gap:8px">
+      <select id="hsLista" style="min-width:260px">${L.map((x, i) => `<option value="${i}">${esc(histNome(x.tabela, x.caminho))} · ${x.registros} mudança(s)</option>`).join('')}</select>
+      <input type="datetime-local" id="hsQuando" value="${histLocal(new Date(Date.now() - 3600e3))}">
+      <button class="btn" id="hsConferir">Conferir</button><button class="btn pri" id="hsVoltar">Voltar para esse horário</button></div>
+    <div id="hsRes" style="margin-top:8px"></div><div id="hsUlt" style="margin-top:10px"></div>`}`;
+  $('#conteudo').prepend(card);
+  if(!L.length || r.error) return;
+  const sel = () => L[+$('#hsLista').value], quando = () => { const v = $('#hsQuando').value; return v ? new Date(v).toISOString() : null; };
+  const ultimas = async () => {
+    const x = sel(); $('#hsUlt').innerHTML = '<span class="muted">Carregando as últimas mudanças…</span>';
+    const h = await sb.from('app_hist').select('em,op,item,por,valor').eq('tabela', x.tabela).eq('caminho', x.caminho).order('em', { ascending: false }).limit(400);
+    await carregaUsuariosFin?.();
+    if(!HIST_PJ){ HIST_PJ = {}; try{ const pj = await sb.from('app_projetos_nos').select('valor').eq('caminho', 'storage/clm-projetos').maybeSingle(); let l = pj.data && pj.data.valor; if(typeof l === 'string') l = JSON.parse(l); (l || []).forEach(x => { if(x && x.id) HIST_PJ[x.id] = x.nome || x.cliente || ''; }); }catch(e){} }
+    // junta as mudanças do mesmo momento (ex.: uma lista inteira apagada de uma vez)
+    const seg = e => String(e).slice(0, 19), G = []; (h.data || []).forEach(y => { const u = G[G.length - 1]; if(u && seg(u.em) === seg(y.em) && u.op === y.op) u.n.push(y); else G.push({ em: y.em, op: y.op, por: y.por, n: [y] }); });
+    // itens "criados" não têm versão anterior: o nome vem da lista de agora
+    const AT = {}; try{ const c = await sb.from(x.tabela).select('valor').eq('caminho', x.caminho).maybeSingle(); let l = c.data && c.data.valor; if(typeof l === 'string') l = JSON.parse(l); if(Array.isArray(l)) l.forEach(i => { if(i && i.id) AT[i.id] = i; }); else if(l && typeof l === 'object') Object.assign(AT, l); }catch(e){}
+    const OP = { alterado: 'mudou', apagado: 'apagado', criado: 'criado', linha: 'mudou' };
+    $('#hsUlt').innerHTML = `<details open><summary style="cursor:pointer"><b>Últimas mudanças</b> <span class="muted">(clique num horário para escolher)</span></summary><table class="reg" style="margin-top:6px"><thead><tr><th>Quando</th><th>Quem</th><th>O quê</th><th>Item</th></tr></thead><tbody>
+      ${G.slice(0, 40).map(g => `<tr><td style="white-space:nowrap"><a href="#" data-hs="${esc(g.em)}">${new Date(g.em).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' })}</a></td><td>${esc(typeof nomeUsuario === 'function' && g.por ? nomeUsuario(g.por) : '')}</td><td>${g.n.length > 1 ? `<b>${g.n.length}</b> ` : ''}${OP[g.op] || g.op}${g.n.length > 1 ? 's' : ''}</td><td>${g.n.slice(0, 3).map(y => esc(histItem(y.valor || AT[y.item]) || y.item || '')).join('<br>')}${g.n.length > 3 ? `<br><span class="muted">e mais ${g.n.length - 3}</span>` : ''}</td></tr>`).join('')}</tbody></table></details>`;
+    $('#hsUlt').querySelectorAll('[data-hs]').forEach(a => a.onclick = e => { e.preventDefault(); $('#hsQuando').value = histLocal(new Date(new Date(a.dataset.hs).getTime() - 1000)); conferir(); });
+  };
+  const conferir = async (aplicar = false) => {
+    const x = sel(), q = quando(); if(!q) return toast('Escolha o horário.');
+    $('#hsRes').innerHTML = '<span class="muted">Conferindo…</span>';
+    let res; try{ res = await sb.rpc('app_hist_restaurar', { p_tabela: x.tabela, p_caminho: x.caminho, p_ate: q, p_aplicar: aplicar }); }catch(e){ res = { error: e }; }
+    if(res.error) return $('#hsRes').innerHTML = `<span style="color:var(--verm)">${esc(erroBanco(res.error))}</span>`;
+    const d = res.data || {}, nada = !d.voltam && !d.saem && !d.mudam;
+    $('#hsRes').innerHTML = nada ? '<span class="muted">Nesse horário a lista estava igual à de agora — nada a voltar.</span>'
+      : `${aplicar ? '<b style="color:var(--verde)">✓ Voltou.</b> ' : '<b>Voltando para esse horário:</b> '}${d.voltam ? `<b>${d.voltam}</b> item(ns) voltam · ` : ''}${d.saem ? `<b>${d.saem}</b> criado(s) depois saem · ` : ''}${d.mudam ? `<b>${d.mudam}</b> voltam ao que eram` : ''}${d.itens_no_horario != null ? ` <span class="muted">(${d.itens_no_horario} itens naquele horário)</span>` : ''}
+        ${aplicar ? '<br><span class="muted">Quem estiver com o app aberto vê a mudança sozinho; se não, feche e abra o ERP.</span>' : ''}`;
+    return d;
+  };
+  $('#hsLista').onchange = () => { $('#hsRes').innerHTML = ''; ultimas(); };
+  $('#hsConferir').onclick = () => conferir(false);
+  $('#hsVoltar').onclick = async () => {
+    const d = await conferir(false); if(!d || (!d.voltam && !d.saem && !d.mudam)) return;
+    if(!confirm(`Voltar "${histNome(sel().tabela, sel().caminho)}" para ${new Date(quando()).toLocaleString('pt-BR')}?\n\nO que foi feito depois desse horário nesta lista sai (fica guardado no histórico e dá para desfazer).`)) return;
+    await conferir(true); ultimas();
+  };
+  ultimas();
+})(window.telaBackup);
+Object.assign(TELAS, { adm_backup: window.telaBackup });
 
 /* ================== Comissões por período (script 30) ==================
    Período com dia de corte (padrão 19): de 20 de um mês a 19 do seguinte.
