@@ -7972,8 +7972,9 @@ async function pdfOrcamento(id, juntos, opt){   // opt.arquivo: devolve o arquiv
        vários pedidos num PDF só — PEDIDO_010972_a_10975_CARLOS MIRANDA. Maiúsculas, sem acento. */
     arquivo: (() => { const limpo = t => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[\\/:*?"<>|]/g, ' ').replace(/\s+/g, ' ').trim().toUpperCase();
       const nomeCli = limpo((pg && pg.nome) || ob.nome || cli), tits = [...new Set(G.map(g => limpo(g.titulo)).filter(t => t && t !== 'ITENS'))];
-      const tit = variosOrc ? '' : (tits.join(' + ') || limpo(O.referencia));
-      return [O.tipo === 'projeto' ? 'PROPOSTA' : 'PEDIDO', variosOrc ? (ns => numOrc(ns[0]) + '_a_' + ns[ns.length - 1])(OS.map(o => Number(o.numero)).sort((x, y) => x - y)) : n, nomeCli, tit].filter(Boolean).join('_').slice(0, 150); })() });
+      /* 04/12 (Júlio): proposta de projeto no mesmo padrão da pasta PROJETOS — PEDIDO_003595_MAIRA TORRES (sem os títulos dos grupos) */
+      const tit = variosOrc || O.tipo === 'projeto' ? '' : (tits.join(' + ') || limpo(O.referencia));
+      return ['PEDIDO', variosOrc ? (ns => numOrc(ns[0]) + '_a_' + ns[ns.length - 1])(OS.map(o => Number(o.numero)).sort((x, y) => x - y)) : n, nomeCli, tit].filter(Boolean).join('_').slice(0, 150); })() });
 }
 
 Object.assign(TELAS, { orc: telaOrc, produtos: telaProdutos });
