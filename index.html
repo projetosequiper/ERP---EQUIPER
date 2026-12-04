@@ -7292,7 +7292,8 @@ function valorExtenso(v){ const re = Math.floor(v + 1e-9), ce = Math.round((v - 
 function visitaCampos(tx){ tx = tx || {};
   const n = String(tx.visitas ?? '').trim() === '' ? VISITA_PADRAO.visitas : Math.max(0, parseInt(tx.visitas, 10) || 0);
   const v = String(tx.visita_valor ?? '').trim() === '' ? VISITA_PADRAO.valor : num(tx.visita_valor);
-  return { n, v, viagem: !!String(tx.visita_viagem || '').trim() }; }
+  const viagem = !!String(tx.visita_viagem || '').trim();
+  return { n: viagem ? 0 : n, v, viagem }; }   // 04/12 (Júlio): "as visitas com viagem não têm visita incluída na proposta"
 /* 04/12 (Júlio): "visita com viagem" — obra longe: o valor da visita mais as despesas de deslocamento e estadia */
 function fraseVisita(tx){ const { n, v, viagem } = visitaCampos(tx);
   const extra = v > 0 ? ` serão acertadas ao final de cada mês no valor de ${R$(v).replace(/\s/g, ' ')} (${valorExtenso(v)}) cada${viagem ? ', acrescido das despesas de deslocamento e estadia' : ''}.`
@@ -7909,7 +7910,12 @@ async function formOrc(id, pre){
        orçamento novo é aberto de novo por cima, já com o número, sem passar pela tela vazia. */
     ST._painelSujo = false; if(ST.aba === 'orc') telaOrc(); if(!id) formOrc(oid); };
   if($('#ocVisN')){ const visPrev = () => { $('#ocVisTxt').textContent = 'Sai na proposta: ' + fraseVisita({ visitas: $('#ocVisN').value, visita_valor: $('#ocVisV').value, visita_viagem: $('#ocVisViag').checked ? '1' : '' }); };
-    visPrev(); $('#ocVisN').addEventListener('input', visPrev); $('#ocVisV').addEventListener('input', visPrev); $('#ocVisViag').addEventListener('change', visPrev); }
+    /* com viagem não há visita incluída: o campo vai para 0 e fica travado; desmarcando, volta o número de antes (ou 1) */
+    let nAntes = $('#ocVisN').value !== '0' ? $('#ocVisN').value : '1';
+    const visViag = () => { const v = $('#ocVisViag').checked, cx = $('#ocVisN');
+      if(v){ if(cx.value !== '0') nAntes = cx.value; cx.value = '0'; } else if(cx.disabled) cx.value = nAntes;
+      cx.disabled = v || $('#ocVisViag').disabled; visPrev(); };
+    visViag(); $('#ocVisN').addEventListener('input', visPrev); $('#ocVisV').addEventListener('input', visPrev); $('#ocVisViag').addEventListener('change', visViag); }
   if($('#ocPdf')) $('#ocPdf').onclick =async () => { if(!travado){ const oid = await salvar(true); if(!oid) return; } pdfOrcamento(id); };
   if($('#ocPdfPasta')) $('#ocPdfPasta').onclick = async () => { const h = await pdfPasta(false, O.tipo); if(!h) return; if(!travado){ const oid = await salvar(true); if(!oid) return; } if(!await orcConfirmaZerados([id])) return; pdfSalvarNaPasta([() => pdfOrcamento(id, null, { arquivo: true })], O.tipo); };
   if($('#ocEnv')) $('#ocEnv').onclick = async () => { const oid = await salvar(true); if(!oid) return; try{ await exec(sb.from('orcamentos').update({ etapa:'enviado' }).eq('id', oid), 'Marcado como enviado ao cliente.'); fecharPainel(); telaOrc(); }catch(e){} };
