@@ -9186,6 +9186,42 @@ function expAuxSaunas(tipo, regiao){
       ...(gf && gf !== o.g ? { extra: [{ g: gf, e: gf.equipamentos[0], n: f }] } : {}) }; }).filter(o => o.cap > 0);
 }
 
+/* 04/12 (Júlio): "quando eu selecionar a bomba, mesmo a que não está recomendada… quero que apareça a curva da bomba com o ponto
+   que selecionamos marcado nela". Curva do fabricante (PRESS_CURVAS, uma bomba) em L/min × metros; a linha tracejada é a pressão de
+   trabalho; ● o ponto pedido (banhos × vazão do chuveiro, na pressão) e ○ o que a bomba entrega nessa pressão. Um eixo só; texto em tinta de texto. */
+function expAuxCurvaSvg(fam, bar, banhos, vz){
+  const C = PRESS_CURVAS[fam]; if(!C) return '';
+  const W = 640, H = 270, ml = 46, mr = 16, mt = 14, mb = 40, pw = W - ml - mr, ph = H - mt - mb;
+  const pts = C.Q.map((q, i) => [q * 1000 / 60, C.H[i]]), hT = Number(bar) * 10.2, qB = pressVazao(fam, bar), qP = banhos * vz;
+  const xMax = Math.max(pts[pts.length - 1][0], qP, qB) * 1.08, yMax = Math.max(...C.H, hT) * 1.12;
+  const X = v => ml + v / xMax * pw, Y = v => mt + ph - v / yMax * ph, f = v => Math.round(v).toLocaleString('pt-BR');
+  const passo = (m, n) => { const r = m / n, e = 10 ** Math.floor(Math.log10(r)), k = [1, 2, 5, 10].find(k => k * e >= r); return k * e; };
+  const sx = passo(xMax, 6), sy = passo(yMax, 5), gx = [], gy = [];
+  for(let v = 0; v <= xMax; v += sx) gx.push(v); for(let v = 0; v <= yMax; v += sy) gy.push(v);
+  const ok = qB >= qP, ink = 'var(--texto, #1f2937)', mut = '#6b7280', grid = '#e5e7eb', cor = '#2563eb';
+  const lado = x => x > ml + pw * 0.62 ? 'end' : 'start', dx = x => lado(x) === 'end' ? -10 : 10;
+  return `<div style="margin-top:10px;border:1px solid #e5e7eb;border-radius:10px;padding:8px 10px">
+    <div style="display:flex;gap:8px;align-items:baseline;flex-wrap:wrap;font-size:13px"><b>Curva da ${esc(C.n)} (uma bomba)</b>
+      <span style="flex:1"></span><span>${ok ? '✓' : '✕'} pedido ${f(qP)} L/min · a bomba dá ${f(qB)} L/min a ${String(bar).replace('.', ',')} bar ${ok ? `<span class="muted">(sobra ${f(qB - qP)} L/min)</span>` : `<b style="color:#b91c1c">(falta ${f(qP - qB)} L/min)</b>`}</span></div>
+    <svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;display:block" role="img" aria-label="Curva da ${esc(C.n)}: pressão por vazão, com o ponto pedido marcado">
+      ${gy.map(v => `<line x1="${ml}" x2="${ml + pw}" y1="${Y(v)}" y2="${Y(v)}" stroke="${grid}" stroke-width="1"/><text x="${ml - 6}" y="${Y(v) + 4}" text-anchor="end" font-size="11" fill="${mut}">${f(v)}</text>`).join('')}
+      ${gx.map(v => `<text x="${X(v)}" y="${mt + ph + 16}" text-anchor="middle" font-size="11" fill="${mut}">${f(v)}</text>`).join('')}
+      <line x1="${ml}" x2="${ml + pw}" y1="${mt + ph}" y2="${mt + ph}" stroke="#9ca3af" stroke-width="1"/>
+      <text x="${ml + pw / 2}" y="${H - 4}" text-anchor="middle" font-size="11" fill="${mut}">Vazão (L/min)</text>
+      <text x="12" y="${mt + ph / 2}" text-anchor="middle" font-size="11" fill="${mut}" transform="rotate(-90 12 ${mt + ph / 2})">Altura (m)</text>
+      <line x1="${ml}" x2="${ml + pw}" y1="${Y(hT)}" y2="${Y(hT)}" stroke="${mut}" stroke-width="1.5" stroke-dasharray="5 4"/>
+      <text x="${ml + 6}" y="${Y(hT) + 15}" text-anchor="start" font-size="11" fill="${ink}">${String(bar).replace('.', ',')} bar = ${expAuxFmt(hT, 1)} m</text>
+      <polyline points="${pts.map(([q, h]) => X(q) + ',' + Y(h)).join(' ')}" fill="none" stroke="${cor}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+      ${pts.map(([q, h]) => `<circle cx="${X(q)}" cy="${Y(h)}" r="7" fill="transparent"><title>${f(q)} L/min a ${expAuxFmt(h, 1)} m</title></circle>`).join('')}
+      <line x1="${X(qP)}" x2="${X(qP)}" y1="${Y(hT)}" y2="${mt + ph}" stroke="${ink}" stroke-width="1" stroke-dasharray="2 3"/>
+      ${qB > 0 ? `<circle cx="${X(qB)}" cy="${Y(hT)}" r="5" fill="#fff" stroke="${cor}" stroke-width="2"><title>A bomba dá ${f(qB)} L/min a ${String(bar).replace('.', ',')} bar</title></circle>
+      <text x="${X(qB) + dx(X(qB))}" y="${Y(hT) + 18}" text-anchor="${lado(X(qB))}" font-size="11" fill="${ink}">○ bomba: ${f(qB)} L/min</text>` : ''}
+      <circle cx="${X(qP)}" cy="${Y(hT)}" r="6" fill="${ink}" stroke="#fff" stroke-width="2"><title>Pedido: ${banhos} banho(s) × ${vz} L/min = ${f(qP)} L/min a ${String(bar).replace('.', ',')} bar</title></circle>
+      <text x="${X(qP) + dx(X(qP))}" y="${Y(hT) - 10}" text-anchor="${lado(X(qP))}" font-size="12" font-weight="700" fill="${ink}">● pedido: ${banhos} × ${vz} = ${f(qP)} L/min</text>
+    </svg>
+    <p class="muted" style="font-size:11.5px;margin:2px 0 0">${ok ? 'O ponto pedido fica embaixo da curva: a bomba atende.' : 'O ponto pedido fica acima/à direita da curva: nessa pressão a bomba não entrega essa vazão.'} Passe o mouse na curva para ver cada ponto.</p></div>`;
+}
+
 /* abre o assistente; devolve [{ sis, g, e, n, resp, nota, extra? }] com o que acrescentar, ou null */
 async function expAuxiliado(){
   await expCarrega();
@@ -9221,7 +9257,8 @@ async function expAuxiliado(){
     document.querySelectorAll('[data-xab]').forEach(el => { if(document.activeElement !== el) el.value = A.banhos; });   // banhos iguais nas duas abas
     if(E.P){ const { L, rec } = E.P; $('#xaResP').innerHTML = (L.length ? L.map(o => linha(o, rec && o.id === rec.id, o.id === A.selP, 'xaP', o.banhos >= A.banhos, bTxt(o.banhos), `${o.q.toLocaleString('pt-BR')} L/min a ${String(A.p).replace('.', ',')} bar`)).join('') : '<p class="muted">Nenhuma bomba com curva na Configuração.</p>')
       + (L.length && !rec ? '<p style="color:#b45309;font-size:13px;margin:4px 0">Nenhuma bomba atende sozinha esses banhos nessa pressão: escolha a maior ou divida em mais de um sistema.</p>' : '')
-      + '<p class="muted" style="font-size:12px;margin:2px 0">Vazão de uma bomba (no Twin a outra é reserva; a Scala2 vai em dupla com revezamento). O valor é o do sistema inteiro, com instalação, filtro, material e quadro da Configuração.</p>'; }
+      + '<p class="muted" style="font-size:12px;margin:2px 0">Vazão de uma bomba (no Twin a outra é reserva; a Scala2 vai em dupla com revezamento). O valor é o do sistema inteiro, com instalação, filtro, material e quadro da Configuração.</p>'
+      + (E.P.sel ? expAuxCurvaSvg(E.P.sel.id.slice(2), A.p, A.banhos, A.vz) : ''); }
     if(E.G){ const { L, rec } = E.G; $('#xaResG').innerHTML = (L.length ? L.map(o => linha(o, rec && o.id === rec.id, o.id === A.selG, 'xaG', o.banhos >= A.banhos, bTxt(o.banhos), `${o.n} aparelho${o.n > 1 ? 's' : ''}${o.n > 1 ? ' em cascata (MEC)' : ''}`)).join('') : `<p class="muted">Nenhum aquecedor atende ${A.banhos} banhos com até ${GAS_MAX_UN} aparelhos.</p>`)
       + '<p class="muted" style="font-size:12px;margin:2px 0">Só os modelos que vão em cascata (sistema MEC): E35 = 2 banhos por aparelho; E43 e C40 = 3. O valor é o do sistema inteiro: instalação, engate, exaustão e, com mais de um aparelho, as peças da cascata do modelo (placa master / cabos).</p>'; }
     if(E.S){ const { V, T, L, rec } = E.S; $('#xaVolBox').innerHTML = `Volume: <b id="xaVol">${expAuxFmt(V.v)} m³</b> <span class="muted" style="font-size:12px">(${esc(V.txt)})</span>`;
