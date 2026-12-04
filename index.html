@@ -8770,9 +8770,9 @@ async function abrirPropostaOnline(id, auto){
     catch(e){ try{ await navigator.clipboard.writeText(b.texto); toast('Este navegador só copiou o texto com o link.'); }catch(e2){ $('#poLink').select(); toast('Selecione e copie o link.'); } } };
   /* 04/12 (Júlio: "link bonito para o WhatsApp igual ao do e-mail"): mensagem com negrito e o link sozinho no fim — o WhatsApp mostra o cartão da Equiper (og:image da proposta) */
   if($('#poZap')) $('#poZap').onclick = () => { const pe = pessoa(O.pagador_id) || {}, nome = (pe.apelido || '').trim(), pj = O.tipo === 'projeto', cli = pe.nome || (obra(O.obra_id) || {}).nome || '';
-    const msg = [`Olá${nome ? ' ' + nome : ''}! 👋`, '', `Segue a *${pj ? 'proposta de projetos' : 'proposta'} da Equiper nº ${numOrc(O.numero)}*${cli && !nome ? ' · ' + cli : ''}.`,
+    const msg = [`Olá${nome ? ' ' + nome : ''}!`, '', `Segue a *${pj ? 'proposta de projetos' : 'proposta'} da Equiper nº ${numOrc(O.numero)}*${cli && !nome ? ' · ' + cli : ''}.`,
       `Nela você pode escolher ${pj ? 'os projetos' : 'os sistemas'}, ver os valores e aprovar, pelo celular ou pelo computador, sem senha.`,
-      R && R.validade ? `📅 Válida até *${dataBR(R.validade)}*` : '', '', '👉 *Ver a proposta online:*', $('#poLink').value].filter((x, i, a) => x !== '' || a[i - 1] !== '').join('\n');
+      R && R.validade ? `Válida até *${dataBR(R.validade)}*` : '', '', '*Ver a proposta online:*', $('#poLink').value].filter((x, i, a) => x !== '' || a[i - 1] !== '').join('\n');
     window.open('https://wa.me/?text=' + encodeURIComponent(msg), '_blank'); };
   if($('#poAtiva')) $('#poAtiva').onclick = async () => { const r = await sb.rpc('proposta_ativar', { p_orc: id, p_ativa: !R.ativa }); if(r.error) return aviso('Erro', esc(erroBanco(r.error))); toast(R.ativa ? 'Link desativado: o cliente não consegue mais abrir.' : 'Link reativado.'); abrirPropostaOnline(id); };
   if($('#poTrocaOk')) $('#poTrocaOk').onclick = async () => {
