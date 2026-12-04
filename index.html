@@ -8751,7 +8751,12 @@ async function abrirPropostaOnline(id, auto){
   if($('#poEmail')) $('#poEmail').onclick = async () => { const b = poBlocoEmail(O, R, $('#poLink').value);
     try{ await navigator.clipboard.write([new ClipboardItem({ 'text/html': new Blob([b.html], { type: 'text/html' }), 'text/plain': new Blob([b.texto], { type: 'text/plain' }) })]); toast('Copiado. Cole no corpo do e-mail (Ctrl+V).'); }
     catch(e){ try{ await navigator.clipboard.writeText(b.texto); toast('Este navegador só copiou o texto com o link.'); }catch(e2){ $('#poLink').select(); toast('Selecione e copie o link.'); } } };
-  if($('#poZap')) $('#poZap').onclick = () => { const nome = (pessoa(O.pagador_id) || {}).apelido || ''; window.open('https://wa.me/?text=' + encodeURIComponent(`Olá${nome ? ' ' + nome : ''}! Segue a proposta da Equiper nº ${numOrc(O.numero)}. Nela você pode escolher os sistemas, ver os valores e aprovar: ${$('#poLink').value}`), '_blank'); };
+  /* 04/12 (Júlio: "link bonito para o WhatsApp igual ao do e-mail"): mensagem com negrito e o link sozinho no fim — o WhatsApp mostra o cartão da Equiper (og:image da proposta) */
+  if($('#poZap')) $('#poZap').onclick = () => { const pe = pessoa(O.pagador_id) || {}, nome = (pe.apelido || '').trim(), pj = O.tipo === 'projeto', cli = pe.nome || (obra(O.obra_id) || {}).nome || '';
+    const msg = [`Olá${nome ? ' ' + nome : ''}! 👋`, '', `Segue a *${pj ? 'proposta de projetos' : 'proposta'} da Equiper nº ${numOrc(O.numero)}*${cli && !nome ? ' · ' + cli : ''}.`,
+      `Nela você pode escolher ${pj ? 'os projetos' : 'os sistemas'}, ver os valores e aprovar, pelo celular ou pelo computador, sem senha.`,
+      R && R.validade ? `📅 Válida até *${dataBR(R.validade)}*` : '', '', '👉 *Ver a proposta online:*', $('#poLink').value].filter((x, i, a) => x !== '' || a[i - 1] !== '').join('\n');
+    window.open('https://wa.me/?text=' + encodeURIComponent(msg), '_blank'); };
   if($('#poAtiva')) $('#poAtiva').onclick = async () => { const r = await sb.rpc('proposta_ativar', { p_orc: id, p_ativa: !R.ativa }); if(r.error) return aviso('Erro', esc(erroBanco(r.error))); toast(R.ativa ? 'Link desativado: o cliente não consegue mais abrir.' : 'Link reativado.'); abrirPropostaOnline(id); };
   if($('#poTrocaOk')) $('#poTrocaOk').onclick = async () => {
     if(!await modal('Aceitar a troca?', `O orçamento nº ${numOrc(O.numero)} passa a ter o equipamento que o cliente escolheu (e o que acompanha ele). O total vai de <b>${poBRL(R.troca.total_antes)}</b> para <b>${poBRL(R.troca.total_novo)}</b> e a proposta é publicada de novo.`, [['Cancelar', false], ['Aceitar', true, 'pri']])) return;
