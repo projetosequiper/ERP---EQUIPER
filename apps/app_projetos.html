@@ -12623,6 +12623,7 @@ var caixaPerguntar = (msg, o) => caixaDialogo(Object.assign({titulo: "Informe", 
 
   function mostrarGateProjetosManager(containerId, aoVoltar){
     /* ERP-SSO */ var _sso = window.__erpSSO && window.__erpSSO();
+    if(_sso && erpSoProjetista()){ mostrarGateProjetistaIndividual(containerId, aoVoltar); return; }   /* ERP (04/12) */
     if(_sso && erpVe('app_pj_projetos', /^(diretoria|projetos)$/.test(_sso.perfil))){ if(!state.emailGerente){ state.emailGerente = _sso.email; saveEmailGerente(); } entrarEmProjetos(); return; }
     if(window.__erpSSO && window.__erpSSO()){ erpSemAcesso(containerId, aoVoltar); return; }   /* ERP: sem senha — quem não tem o perfil vê o aviso */
     var gate = document.getElementById(containerId);
@@ -12707,6 +12708,7 @@ var caixaPerguntar = (msg, o) => caixaDialogo(Object.assign({titulo: "Informe", 
   var nomeFinanceiroAtual = null;
   function mostrarGateFinanceiroIndividual(containerId, aoVoltar){
     /* ERP-SSO fin */ var _sso = window.__erpSSO && window.__erpSSO();
+    if(_sso && window.__erpModo !== 'financeiro' && erpSoProjetista()){ erpSemAcesso(containerId, aoVoltar); return; }   /* ERP (04/12) */
     if(_sso && erpVe('app_pj_financeiro', /^(diretoria|administrativo)$/.test(_sso.perfil))){
       state.usuariosFinanceiro = state.usuariosFinanceiro || []; state.emailsFinanceiroInd = state.emailsFinanceiroInd || {};
       var _n = Object.keys(state.emailsFinanceiroInd).filter(function(k){ return String(state.emailsFinanceiroInd[k]||'').toLowerCase() === String(_sso.email).toLowerCase(); })[0];
@@ -13027,6 +13029,7 @@ var caixaPerguntar = (msg, o) => caixaDialogo(Object.assign({titulo: "Informe", 
       var _pp2 = /^(diretoria|projetos)$/.test(_sso2.perfil), _pf2 = /^(diretoria|administrativo)$/.test(_sso2.perfil);
       var _fin = window.__erpModo === 'financeiro';   /* o Financeiro de Projetos fica nos dois lugares (decisão de 17/11, por enquanto): na base Projetos e no Administrativo do ERP — são os mesmos dados */
       var _ok = { projetos: !_fin && erpVe('app_pj_projetos', _pp2), projetista: !_fin && erpVe('app_pj_projetista', _pp2), financeiro: erpVe('app_pj_financeiro', _pf2) };
+      if(!_fin && erpSoProjetista()){ _ok.projetos = false; _ok.financeiro = false; }   /* ERP (04/12) */
       sidebar.querySelectorAll('[data-area]').forEach(function(el){ if(!_ok[el.getAttribute('data-area')]) el.remove(); });
       [['navProjetos','projetos'],['navProjetista','projetista'],['navFinanceiro','financeiro']].forEach(function(x){ var b = document.getElementById(x[0]); if(b && !_ok[x[1]]) b.style.display = 'none'; });
     }
@@ -13508,6 +13511,16 @@ var caixaPerguntar = (msg, o) => caixaDialogo(Object.assign({titulo: "Informe", 
   function erpNivelApp(t){ if(t === 'app_pj_f_usuarios' && window.__erpSSO && window.__erpSSO()) return 0;   /* "Usuários com acesso" foi substituída pela tela Acessos do ERP */
   try{ return window.top !== window && window.top.__erpNivelApp ? window.top.__erpNivelApp(t) : null; }catch(e){ return null; } }
   function erpVe(t, padrao){ var n = erpNivelApp(t); return n == null ? padrao : n >= 1; }
+  /* ERP (04/12): só projetista — entra direto em Projetista, sem as áreas Projetos e Financeiro */
+  var ERP_SO_PROJETISTA = ['Douglas Toraldo'];
+  function erpSoProjetista(){
+    var s = window.__erpSSO && window.__erpSSO(); if(!s || !s.email) return false;
+    var em = String(s.email).toLowerCase(), m = state.emailsProjetistas || {};
+    if(state.emailGerente && String(state.emailGerente).toLowerCase() === em) return false;
+    var nome = Object.keys(m).filter(function(k){ return String(m[k] || '').toLowerCase() === em; })[0];
+    if(!nome) return false;
+    return s.perfil === 'projetos' || ERP_SO_PROJETISTA.some(function(x){ return mesmaPessoa(x, nome); });
+  }
   function erpSemAcesso(containerId, aoVoltar){
     var g = document.getElementById(containerId); if(!g) return;
     g.innerHTML = '<div class="gate-box" style="margin:30px auto; max-width:360px;"><img src="'+LOGO_EQUIPER+'" alt="Equiper" class="gate-logo"><h2>Sem acesso</h2>'+
@@ -13521,7 +13534,7 @@ var caixaPerguntar = (msg, o) => caixaDialogo(Object.assign({titulo: "Informe", 
     var _erp = window.__erpSSO && window.__erpSSO();
     if(_erp){
       var _pp = /^(diretoria|projetos)$/.test(_erp.perfil), _pf = /^(diretoria|administrativo)$/.test(_erp.perfil);
-      selecionado = window.__erpModo === 'financeiro' ? 'financeiro' : erpVe('app_pj_projetos', _pp) ? 'projetos' : erpVe('app_pj_projetista', _pp) ? 'desenhista' : erpVe('app_pj_financeiro', _pf) ? 'financeiro' : 'projetos';
+      selecionado = window.__erpModo === 'financeiro' ? 'financeiro' : erpSoProjetista() ? 'desenhista' : erpVe('app_pj_projetos', _pp) ? 'projetos' : erpVe('app_pj_projetista', _pp) ? 'desenhista' : erpVe('app_pj_financeiro', _pf) ? 'financeiro' : 'projetos';
     }
     function montar(){
       if(!selecionado){
