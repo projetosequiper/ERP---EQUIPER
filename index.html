@@ -3891,7 +3891,8 @@ function corFundoTela(){
 appAltura(); addEventListener('resize', appAltura); addEventListener('orientationchange', () => setTimeout(appAltura, 300));
 
 /* tema claro/escuro: escolhido na tela das áreas, guardado no aparelho. Vale para a tela das áreas e para os aplicativos de
-   Serviços e Projetos (que já tinham os dois modos). O Administrativo (base do ERP) só tem o claro, por enquanto. */
+   Serviços e Projetos (que já tinham os dois modos). Desde 05/12 vale também para o Administrativo (mod/90_tema_escuro_adm.js,
+   que embrulha aplicaTema) e pode ser trocado no menu do nome (03_inicio.js). */
 function temaErp(){ try{ return localStorage.getItem('erp-tema') === 'escuro' ? 'escuro' : 'claro'; }catch(e){ return 'claro'; } }
 function aplicaTema(){
   const esc = temaErp() === 'escuro'; window.__erpTema = temaErp(); document.body.classList.toggle('temaEscuro', esc); corFundoTela();
@@ -15252,6 +15253,108 @@ function notasAbasPoe(){
     Promise.resolve(ret).then(sai, sai);
     return ret;
   };
+})();
+
+/* ============ 05/12 (Júlio: "faz" o modo escuro também nas telas do Administrativo) ============
+   O tema escuro (escolhido na tela das áreas ou no menu do nome — temaErp()/aplicaTema() do 07_setores) agora vale para o ERP todo.
+   Como as telas têm muitas cores fixas (fundos brancos, faixas amarelas, etiquetas coloridas…), em vez de reescrever cor por cor,
+   este módulo CONVERTE as cores na hora, mantendo o tom: fundo claro → escuro (amarelo claro → âmbar escuro, vermelho claro →
+   vinho), texto escuro → claro (laranja escuro → laranja claro), bordas claras → cinza escuro. Vale para as regras de CSS (inclusive
+   as que os módulos colocam depois) e para as cores escritas direto nos elementos (style="…"). Voltando para o claro, tudo é desfeito.
+   Fica de fora o que já é escuro (topo, menu, login, tela das áreas, apps de Projetos/Serviços, PDFs). */
+(() => {
+  const PULA = /#setorTela|\.st[A-Z]|#login|\.lg-|^\s*header|\sheader|#menu|\.hd-|\.topo|#appWrap|tema-escuro|temaEscuro|data-theme|#pnDica|#toast|\.versaoNova/;
+  const cx = document.createElement('canvas').getContext('2d');
+  const cache = new Map();
+  function rgba(s){ if(!s || /var\(|inherit|initial|unset|currentcolor|transparent/i.test(s)) return null;
+    if(cache.has(s)) return cache.get(s); let r = null;
+    const m = String(s).match(/rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:[,\s/]+([\d.]+%?))?\s*\)/i);
+    if(m) r = [+m[1], +m[2], +m[3], m[4] == null ? 1 : (/%$/.test(m[4]) ? parseFloat(m[4]) / 100 : +m[4])];
+    else { cx.fillStyle = '#000'; cx.fillStyle = s; const v = cx.fillStyle;
+      if(/^#[0-9a-f]{6}$/i.test(v)) r = [parseInt(v.slice(1, 3), 16), parseInt(v.slice(3, 5), 16), parseInt(v.slice(5, 7), 16), 1];
+      else { const k = v.match(/rgba?\(([^)]+)\)/); if(k){ const p = k[1].split(',').map(Number); r = [p[0], p[1], p[2], p[3] ?? 1]; } } }
+    cache.set(s, r); return r; }
+  function hsl([r, g, b]){ r /= 255; g /= 255; b /= 255; const mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2; let h = 0, s = 0;
+    if(mx !== mn){ const d = mx - mn; s = l > .5 ? d / (2 - mx - mn) : d / (mx + mn);
+      h = mx === r ? (g - b) / d + (g < b ? 6 : 0) : mx === g ? (b - r) / d + 2 : (r - g) / d + 4; h *= 60; }
+    return [h, s, l]; }
+  const css = (h, s, l, a) => `hsla(${h.toFixed(0)},${(s * 100).toFixed(0)}%,${(l * 100).toFixed(1)}%,${a})`;
+  /* fundo: só os claros (mais de 60% de luz) viram escuros; vermelho da marca, botões escuros etc. ficam como estão */
+  function fundo(v){ const c = rgba(v); if(!c || c[3] === 0) return null; const [h, s, l] = hsl(c); if(l < .6) return null;
+    return css(h, Math.min(s, 1) * .42, Math.min(.42, .115 + (1 - l) * 1.15), c[3]); }
+  /* texto: só os escuros viram claros; cinza → cinza claro, colorido → mesma cor mais clara */
+  function texto(v){ const c = rgba(v); if(!c) return null; const [h, s, l] = hsl(c); if(l >= .55) return null;
+    return s < .22 ? css(h, s, .93 - l * .35, c[3]) : css(h, Math.min(s, .85), .7 + (.55 - l) * .15, c[3]); }
+  /* borda: as claras viram cinza escuro */
+  function borda(v){ const c = rgba(v); if(!c || c[3] === 0) return null; const [h, s, l] = hsl(c); if(l < .62) return null;
+    return css(h, s * .35, Math.max(.2, .34 - (l - .62) * .35), c[3]); }
+  const grad = v => /gradient/.test(v) && !/url\(/.test(v) ? v.replace(/rgba?\([^)]*\)|#[0-9a-f]{3,8}\b/gi, m => fundo(m) || m) : null;
+  const PROPS = [['background-color', fundo], ['color', texto], ['border-top-color', borda], ['border-right-color', borda], ['border-bottom-color', borda], ['border-left-color', borda], ['background-image', grad], ['outline-color', borda], ['fill', null]];
+  function converte(st){ const out = [];
+    for(const [p, f] of PROPS){ if(!f) continue; const v = st.getPropertyValue(p); if(!v) continue; const n = f(v); if(n && n !== v) out.push([p, n, st.getPropertyPriority(p)]); }
+    return out; }
+
+  /* ---- regras de CSS ---- */
+  let estilo = null; const feitas = new WeakSet();
+  function seletor(sel){ const partes = []; let prof = 0, cur = '';
+    for(const ch of sel){ if(ch === '(') prof++; if(ch === ')') prof--; if(ch === ',' && !prof){ partes.push(cur); cur = ''; } else cur += ch; }
+    partes.push(cur);
+    return partes.map(s => s.trim()).filter(Boolean).map(s => /^(html|:root)\b/.test(s) ? null : /^body\b/.test(s) ? s.replace(/^body/, 'body.temaEscuro') : 'body.temaEscuro ' + s).filter(Boolean).join(','); }
+  function regras(lista, dentro){ let txt = '';
+    for(const r of lista){
+      if(r.type === 4 && r.cssRules){ const t = regras(r.cssRules); if(t) txt += `@media ${r.media.mediaText}{${t}}`; continue; }
+      if(r.type !== 1 || !r.selectorText || PULA.test(r.selectorText)) continue;
+      const mud = converte(r.style); if(!mud.length) continue;
+      const sel = seletor(r.selectorText); if(!sel) continue;
+      txt += `${sel}{${mud.map(([p, v, imp]) => `${p}:${v}${imp ? ' !important' : ''}`).join(';')}}`; }
+    return txt; }
+  function folhas(){ let txt = '';
+    for(const sh of [...document.styleSheets]){ const no = sh.ownerNode; if(!no || no === estilo || feitas.has(no)) continue; feitas.add(no);
+      let rs; try{ rs = sh.cssRules; }catch(e){ continue; } if(!rs) continue; txt += regras(rs); }
+    if(txt){ estilo = estilo || Object.assign(document.createElement('style'), { id: 'temaEscuroAuto' }); estilo.textContent += txt; document.head.appendChild(estilo); } }
+
+  /* ---- cores escritas direto nos elementos ---- */
+  const nosso = new WeakMap();
+  const fora = el => el.closest('#setorTela,#login,header,#menu,#appWrap,#toast');
+  function elemento(el){ if(el.nodeType !== 1 || !el.hasAttribute('style')) return; const at = el.getAttribute('style');
+    if(nosso.get(el) === at || !/color|background|border/i.test(at) || fora(el)) return;
+    if(el.dataset.tcOrig == null || nosso.has(el)) el.dataset.tcOrig = at;   // guarda o original (ou o que o ERP gravou depois)
+    const mud = converte(el.style); if(!mud.length){ nosso.set(el, at); return; }
+    mud.forEach(([p, v, imp]) => el.style.setProperty(p, v, imp)); nosso.set(el, el.getAttribute('style')); }
+  function arvore(raiz){ if(raiz.nodeType !== 1) return; elemento(raiz); raiz.querySelectorAll('[style]').forEach(elemento); }
+  const obs = new MutationObserver(lista => { let css = false;
+    for(const m of lista){
+      if(m.type === 'attributes'){ elemento(m.target); continue; }
+      m.addedNodes.forEach(n => { if(n.nodeName === 'STYLE' || n.nodeName === 'LINK') css = true; else arvore(n); }); }
+    if(css) folhas(); });
+
+  let ligado = false;
+  function temaAdm(esc){
+    if(esc && !ligado){ ligado = true; folhas(); if(estilo) estilo.media = 'all'; arvore(document.body);
+      obs.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['style'] }); }
+    else if(!esc && ligado){ ligado = false; obs.disconnect(); if(estilo) estilo.media = 'not all';
+      document.querySelectorAll('[data-tc-orig]').forEach(el => { el.setAttribute('style', el.dataset.tcOrig); delete el.dataset.tcOrig; nosso.delete(el); }); }
+    document.documentElement.style.colorScheme = esc ? 'dark' : '';
+  }
+  window.temaAdm = temaAdm;
+  /* cores-base (variáveis) do ERP no escuro */
+  const base = document.createElement('style'); base.id = 'temaEscuroBase'; base.textContent = `
+body.temaEscuro{--preto:#ececf0;--fundo:#121214;--card:#1c1c1f;--borda:#36363c;--texto2:#a3a3aa;--verm:#ff4a50;--verde:#3ecf7a;--amar:#e8a93a;background-color:#121214}
+body.temaEscuro.comMenu{background-image:none}
+body.temaEscuro ::placeholder{color:#7d7d84}
+body.temaEscuro main a:not(.btn),body.temaEscuro #painel a:not(.btn),body.temaEscuro #modal a:not(.btn){color:#8fb8ff}
+body.temaEscuro input:focus,body.temaEscuro select:focus,body.temaEscuro textarea:focus{outline-color:rgba(255,74,80,.25)}
+body.temaEscuro .card{box-shadow:0 8px 26px rgba(0,0,0,.35)}
+body.temaEscuro #modal{background:rgba(0,0,0,.6)}
+body.temaEscuro #painel{background:rgba(0,0,0,.5)}
+body.temaEscuro .chip.on{background:#ececf0;color:#111;border-color:#ececf0}
+body.temaEscuro .chip.on .muted{color:#555}
+body.temaEscuro select option{background:#1c1c1f;color:#ececf0}
+body.temaEscuro img:not(.ico):not([src*="svg"]){filter:none}`;
+  document.head.appendChild(base);
+  const ap0 = window.aplicaTema;
+  if(typeof ap0 === 'function'){ window.aplicaTema = aplicaTema = function(){ const r = ap0.apply(this, arguments); temaAdm(document.body.classList.contains('temaEscuro')); return r; }; }
+  temaAdm(document.body.classList.contains('temaEscuro'));
 })();
 
 
