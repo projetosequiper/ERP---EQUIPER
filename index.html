@@ -2224,8 +2224,13 @@ function ico(k, cls = ''){ return `<svg class="ico ${cls}" viewBox="0 0 24 24" f
 const PERFIL_TXT = { diretoria:'Diretoria', administrativo:'Administrativo', projetos:'Projetos', servicos:'Serviços', tecnico:'Técnico', agente:'Agente (Claude)' };
 function primeiroNome(n){ const p = String(n || '').trim().split(/\s+/); return p.length >= 3 && !/^(da|de|do|das|dos|e)$/i.test(p[1]) ? p[0] + ' ' + p[1] : (p[0] || ''); }
 
-function ajustaFundoTopo(){ const d = document.querySelector('.hd-dir'); if(!d) return; const r = d.getBoundingClientRect(); if(r.width) document.documentElement.style.setProperty('--dirW', Math.round(window.innerWidth - r.left + 96) + 'px'); }
+/* parte preta da direita do topo: do primeiro ícone até a borda, com folga para a diagonal (64px) + 56px de respiro.
+   05/12 (Júlio: "a parte preta tem que ser maior para caber todos [os ícones]"): antes era medida só ao abrir — entrando por Projetos/
+   Serviços (onde busca, calculadora e chat ficam escondidos) e voltando ao Administrativo, os ícones ficavam fora do preto.
+   Agora acompanha sempre que a área dos ícones muda de tamanho. */
+function ajustaFundoTopo(){ const d = document.querySelector('.hd-dir'); if(!d) return; const r = d.getBoundingClientRect(); if(r.width) document.documentElement.style.setProperty('--dirW', Math.round(window.innerWidth - r.left + 120) + 'px'); }
 window.addEventListener('resize', () => ajustaFundoTopo());
+if(window.ResizeObserver){ const ro = new ResizeObserver(() => ajustaFundoTopo()); const liga = () => { const d = document.querySelector('.hd-dir'); if(d) ro.observe(d); else setTimeout(liga, 500); }; liga(); }
 function montaTopo(){
   $('#btnMenu').innerHTML = ico('menu');
   $('#btnSino').innerHTML = ico('sino') + '<span class="badge hidden" id="sinoN"></span>';
