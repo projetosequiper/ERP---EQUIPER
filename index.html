@@ -7907,6 +7907,9 @@ async function formOrc(id, pre){
     document.querySelectorAll('[data-ir3]').forEach(b => b.onclick = async () => { const f = { proposta: window.formProposta || (typeof formProposta === 'function' && formProposta), pedido: typeof formPedido === 'function' && formPedido, atividade: typeof formAtividade === 'function' && formAtividade }[b.dataset.ir3d];
       if(f && b.dataset.ir3id){ fecharPainel(); return f(b.dataset.ir3id); }
       fecharPainel(); ST.aba = b.dataset.ir3; await carregar(); desenhar(); });
+    /* 05/12 (script 124): onde está a proposta de projeto — sinal no A receber ou já no app de Projetos */
+    const props = G.filter(g => g.destino === 'proposta' && g.destino_id).map(g => g.destino_id);
+    if(props.length) orcSituacaoProjetoApp(props, id);
   }
 
   const dadosCab = () => { const t = totais(), ov = $('#ocObra').value; return { tipo: T, obra_id: ov && ov !== '__nova' ? ov : null, pagador_id: cliId, empresa: $('#ocEmp').value || null, aos_cuidados: $('#ocAtt').value.trim() || null,
@@ -7969,7 +7972,8 @@ async function formOrc(id, pre){
     if(O.etapa !== 'aprovado_parcial' && !travado){ const oid = await salvar(true); if(!oid) return; }
     const r2 = await sb.from('orcamento_grupos').select('id,titulo,total,aprovado,empresa').eq('orcamento_id', id).order('ordem'); const gs = (r2.data || []).filter(g => g.aprovado !== true);
     const empOrc = ($('#ocEmp') ? $('#ocEmp').value : O.empresa) || '', faltaEmp = !empOrc && gs.some(g => !g.empresa);
-    const destino = T === 'projeto' ? 'Projetos (proposta, parcelas e uma tarefa por disciplina)' : T === 'equipamento' ? 'Obras e pedidos (um pedido por sistema, aguardando o sinal) e o A receber' : 'a Agenda de serviços (atividade para escalar o técnico, com o valor da OS)';
+    /* 05/12 (script 124): projeto aprovado vai primeiro para o A receber (só o sinal); com o sinal recebido, vai sozinho para o app de Projetos */
+    const destino = T === 'projeto' ? 'o <b>A receber</b>, para cobrar o <b>sinal</b>. Quando o sinal for recebido, o cliente vai sozinho para o <b>app de Projetos</b> (financeiro com a 2ª parcela e o saldo, projeto e tarefas)' : T === 'equipamento' ? 'Obras e pedidos (um pedido por sistema, aguardando o sinal) e o A receber' : 'a Agenda de serviços (atividade para escalar o técnico, com o valor da OS)';
     const escolha = await new Promise(ok => { $('#mTit').textContent = 'O cliente aprovou?';
       $('#mTxt').innerHTML = `Vai para ${destino}.${$('#ocObra') && $('#ocObra').value === '__nova' ? `<div style="margin-top:6px">A obra <b>“${esc((pessoa(cliId) || {}).apelido || (pessoa(cliId) || {}).nome || '')}”</b> será criada para este cliente.</div>` : ''}<div style="margin-top:10px">${gs.map(g => `<label style="display:flex;gap:6px;align-items:center;margin:4px 0"><input type="checkbox" data-ag="${g.id}" checked style="width:auto"> ${esc(g.titulo)} · ${R$(g.total)}</label>`).join('')}</div>
         <label class="campo" style="margin-top:8px">Data da aprovação<input id="mDataAp" type="date" value="${hojeISO()}"></label>
@@ -8092,6 +8096,49 @@ async function pdfOrcamento(id, juntos, opt){   // opt.arquivo: devolve o arquiv
       const tit = variosOrc || O.tipo === 'projeto' ? '' : (tits.join(' + ') || limpo(O.referencia));
       return ['PEDIDO', variosOrc ? (ns => numOrc(ns[0]) + '_a_' + ns[ns.length - 1])(OS.map(o => Number(o.numero)).sort((x, y) => x - y)) : n, nomeCli, tit].filter(Boolean).join('_').slice(0, 150); })() });
 }
+
+/* =================== 05/12 (script 124): orçamento de projeto → sinal no A receber → app de Projetos =================== */
+const dhBR = t => t ? new Date(t).toLocaleString('pt-BR', { day:'2-digit', month:'2-digit', year:'numeric', hour:'2-digit', minute:'2-digit' }) : '';
+async function orcSituacaoProjetoApp(props, orcId){
+  try{
+    const [a, b] = await Promise.all([ sb.from('propostas_projeto').select('id,numero_proposta,plano_parcelas,app_fin_id,app_enviado_em,app_erro').in('id', props),
+      sb.from('parcelas_projeto').select('proposta_id,nome,situacao,valor,data_recebimento').in('proposta_id', props) ]);
+    if(a.error || !$('#ocDestinos')) return;
+    const pode = ST.eu.perfil === 'diretoria' || nivelTela('fn_receber') >= 3;
+    const html = (a.data || []).filter(p => p.plano_parcelas).map(p => {
+      const ps = (b.data || []).filter(x => x.proposta_id === p.id), aberto = ps.filter(x => x.situacao !== 'Recebido'), rec = ps.filter(x => x.situacao === 'Recebido');
+      if(p.app_fin_id) return `<div class="item" data-projapp="ok"><div>✓ <b>No app de Projetos</b> desde ${dhBR(p.app_enviado_em)} · sinal de ${R$(rec.reduce((s, x) => s + Number(x.valor), 0))} recebido${rec.length ? ' em ' + dataBR(rec.map(x => x.data_recebimento).sort().pop()) : ''}.<div class="muted" style="font-size:12.5px">No Financeiro do app ficam a 2ª parcela e o saldo (liberados pela etapa das disciplinas); o projeto aparece no quadro do app.</div></div></div>`;
+      if(p.app_erro) return `<div class="item" data-projapp="erro"><div style="color:var(--verm)">⚠ Sinal recebido, mas <b>não foi para o app de Projetos</b>: ${esc(p.app_erro)}</div>${pode ? `<div class="acoes"><button class="btn peq pri" data-projenv="${p.id}">Mandar para o app agora</button></div>` : ''}</div>`;
+      return `<div class="item" data-projapp="sinal"><div>⏳ <b>Aguardando o sinal no A receber</b>: ${aberto.map(x => `${esc(x.nome)} ${R$(x.valor)}`).join(' + ')}.<div class="muted" style="font-size:12.5px">Quando o financeiro der "Recebido", o cliente vai sozinho para o app de Projetos.</div></div>${nivelTela('fn_receber') >= 1 ? '<div class="acoes"><button class="btn peq" data-projrec>Abrir o A receber</button></div>' : ''}</div>`;
+    }).join('');
+    if(!html) return;
+    const box = document.createElement('div'); box.className = 'secao-sens'; box.id = 'ocProjApp'; box.innerHTML = `<h3>Projeto</h3>${html}`;
+    $('#ocProjApp')?.remove(); $('#ocDestinos').appendChild(box);
+    box.querySelectorAll('[data-projenv]').forEach(bt => bt.onclick = async () => { bt.disabled = true;
+      try{ const r = await sb.rpc('projeto_enviar_app', { p_proposta: bt.dataset.projenv }); if(r.error) throw r.error; toast('Cliente enviado para o app de Projetos.'); orcSituacaoProjetoApp(props, orcId); }
+      catch(e){ bt.disabled = false; aviso('Não foi para o app', esc(erroBanco(e))); } });
+    box.querySelectorAll('[data-projrec]').forEach(bt => bt.onclick = async () => { fecharPainel(); ST.aba = 'fn_receber'; ST.busca = ''; await carregarSeVelho(); desenhar(); });
+  }catch(e){}
+}
+/* depois do "Recebido" de um sinal de projeto no A receber: avisa que o cliente foi para o app de Projetos (ou por que não foi) */
+async function avisoSinalApp(x){
+  try{
+    const ref = x && (x.ref_id || x.proposta_id); if(!ref) return;
+    const r = await sb.from('propostas_projeto').select('numero_proposta,plano_parcelas,app_fin_id,app_enviado_em,app_erro').eq('id', ref).maybeSingle();
+    const p = r.data; if(!p || !p.plano_parcelas) return;
+    if(p.app_fin_id && Date.now() - new Date(p.app_enviado_em).getTime() < 5 * 60e3)
+      return aviso('Sinal recebido ✓', `O cliente da proposta <b>${esc(p.numero_proposta || '')}</b> foi para o <b>Financeiro do app de Projetos</b>, com o sinal recebido e a 2ª parcela e o saldo aguardando. O projeto aparece no quadro de Projetos para criar as tarefas.`);
+    if(p.app_erro) return aviso('Sinal recebido, mas não foi para o app', `${esc(p.app_erro)}<br><br>Abra o orçamento ${esc(p.numero_proposta || '')} e use <b>Mandar para o app agora</b>.`);
+  }catch(e){}
+}
+(() => { const b0 = window.baixarTitulo; if(typeof b0 !== 'function') return;
+  window.baixarTitulo = baixarTitulo = function(origem, x, depois){ return b0(origem, x, async r => { if(depois) await depois(r); if(origem === 'projeto') avisoSinalApp(x); }); }; })();
+/* sino: sinal recebido que não conseguiu ir para o app */
+(window.AVISOS_EXTRA = window.AVISOS_EXTRA || []).push(async () => {
+  if(!(ST.eu.perfil === 'diretoria' || nivelTela('fn_receber') >= 3)) return [];
+  const r = await sb.from('propostas_projeto').select('id,numero_proposta,app_erro').not('app_erro', 'is', null).is('app_fin_id', null);
+  return (r.data || []).map(p => ({ ord: 1.5, aba: 'orc', ic: 'pj_projetos', txt: `Proposta <b>${esc(p.numero_proposta || '')}</b>: sinal recebido, mas não foi para o app de Projetos — abra o orçamento e use "Mandar para o app agora"` }));
+});
 
 Object.assign(TELAS, { orc: telaOrc, produtos: telaProdutos });
 
