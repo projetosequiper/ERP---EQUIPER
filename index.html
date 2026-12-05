@@ -60,6 +60,10 @@ header .deco .dir{right:0;width:var(--dirW,520px);background:linear-gradient(180
 .dr-cab b{font-size:14px}.dr-cab span{font-size:12px;color:var(--texto2)}
 .dr-it{display:flex;align-items:center;gap:10px;width:100%;border:0;background:none;padding:10px;border-radius:10px;cursor:pointer;text-align:left;font-size:13px;color:#1c1c1e}
 .dr-it:hover{background:#f3f3f6}
+.dr-tema{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:6px 10px;font-size:13px;color:#1c1c1e}
+.dr-seg{display:flex;gap:2px;background:#f0f0f3;border-radius:10px;padding:3px}
+.dr-seg button{border:0;background:none;padding:6px 10px;border-radius:8px;font-size:12.5px;cursor:pointer;color:#1c1c1e;white-space:nowrap}
+.dr-seg button.ativo{background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.18);font-weight:600}
 .dr-it.novo{background:#fff5f5}.dr-it.novo span{font-weight:600}.dr-it.visto{opacity:.6}.dr-it.visto:hover{opacity:1}
 .dr-sep{font-size:11px;color:#8e8e93;text-transform:uppercase;letter-spacing:.4px;padding:10px 10px 4px;border-top:1px solid #eee;margin-top:4px}.dr-it .ico{width:20px;height:20px;color:var(--verm);flex:0 0 20px}
 .dr-vazio{padding:16px 10px;color:var(--texto2);font-size:13px;text-align:center}
@@ -2239,8 +2243,14 @@ function montaTopo(){
       <div class="dr-cab"><b>${esc(ST.eu.nome || '')}</b><span>${esc((window.__erpEu || {}).email || '')}</span><span>${esc(PERFIL_TXT[ST.eu.perfil] || '')}</span></div>
       ${nivelTela('inicio') >= 1 ? `<button class="dr-it" data-dr="inicio">${ico('inicio')} Início</button>` : ''}
       <button class="dr-it" data-dr="foto">${ico('usuario')} Alterar foto</button>
+      ${typeof temaErp === 'function' ? `<div class="dr-tema"><span>Tema</span><div class="dr-seg" role="group" aria-label="Tema">${[['claro', '☀️ Claro'], ['escuro', '🌙 Escuro']].map(([k, r]) => `<button type="button" data-temadr="${k}" class="${temaErp() === k ? 'ativo' : ''}">${r}</button>`).join('')}</div></div>` : ''}
       ${appInstalado() ? '' : `<button class="dr-it" data-dr="instalar">${ico('inicio')} Instalar o ERP neste aparelho</button>`}
-      <button class="dr-it" data-dr="sair">${ico('sair')} Sair do ERP</button>`); };
+      <button class="dr-it" data-dr="sair">${ico('sair')} Sair do ERP</button>`);
+    /* 05/12 (Júlio): "coloca a opção de deixar em modo claro e escuro aqui também, não só na página inicial" — mesmo tema da tela das
+       áreas (guardado no aparelho); o menu fica aberto para ver a troca */
+    document.querySelectorAll('#drop [data-temadr]').forEach(b => b.onclick = ev => { ev.stopPropagation();
+      try{ localStorage.setItem('erp-tema', b.dataset.temadr); }catch(e){} if(typeof aplicaTema === 'function') aplicaTema();
+      document.querySelectorAll('#drop [data-temadr]').forEach(x => x.classList.toggle('ativo', x === b)); }); };
   document.addEventListener('click', ev => { if(!ev.target.closest('#drop')) fecharDrop(); });
   clearInterval(ST.tSino); ST.tSino = setInterval(atualizaSino, 120000);
 }
