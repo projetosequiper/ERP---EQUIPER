@@ -9383,17 +9383,23 @@ const expAuxRecAquec = L => L.slice().sort((a, b) => a.n - b.n || a.tot - b.tot)
    Na vapor entra o filtro de água (o 1º do grupo de filtro), 1 por máquina. */
 const expAuxN = v => Number(String(v == null ? '' : v).replace(',', '.')) || 0;
 const expAuxFmt = (v, d = 2) => (Math.round(v * 10 ** d) / 10 ** d).toLocaleString('pt-BR');
-/* 04/12 (Júlio): "quando coloco em volume direto está removendo os campos de vidro e banco; em vidro e banco também quero poder dizer
-   como vou inserir os dados". Vidros e bancos contam em qualquer modo. Vidros: medidas (c × a) ou área total. Bancos: medidas (c × prof.)
-   ou área total (as duas × altura dos bancos) ou volume direto. */
+/* 07/12 (Júlio): "quero ter como selecionar se vamos adicionar informação de banco e/ou de vidro… volume direto no caso de banco, área + altura
+   e largura + comprimento + altura; no caso do vidro área direto ou largura + altura; um campo de cada inicialmente e um botão de adicionar".
+   Vidros e bancos só contam se marcados (sa.temV / sa.temB); cada linha é um vidro ou um banco, no modo escolhido. */
+const SAUNA_FLD = { vidros: { medidas: [['c', 'Largura (m)'], ['a', 'Altura (m)']], area: [['ar', 'Área (m²)']] },
+  bancos: { medidas: [['c', 'Largura (m)'], ['l', 'Comprimento (m)'], ['h', 'Altura (m)']], area: [['ar', 'Área (m²)'], ['h', 'Altura (m)']], volume: [['v', 'Volume (m³)']] } };
+const expAuxSaunaFv = () => { const f = auxPar('sauna').vidro; return f === null || f === '' || isNaN(Number(f)) ? 2 : Number(f); };
+const expAuxVidro = (x, m) => m === 'area' ? expAuxN(x.ar) : expAuxN(x.c) * expAuxN(x.a);
+const expAuxBanco = (x, m) => m === 'volume' ? expAuxN(x.v) : (m === 'area' ? expAuxN(x.ar) : expAuxN(x.c) * expAuxN(x.l)) * expAuxN(x.h);
 function expAuxSaunaVol(sa){
   const vol = sa.modo === 'volume', area = vol ? 0 : sa.modo === 'medidas' ? expAuxN(sa.larg) * expAuxN(sa.comp) : expAuxN(sa.area), alt = expAuxN(sa.alt);
   const base = vol ? expAuxN(sa.vol) : area * alt;
-  const vid = sa.vmodo === 'area' ? expAuxN(sa.vArea) : (sa.vidros || []).reduce((t, x) => t + expAuxN(x.c) * expAuxN(x.a), 0);
-  const ban = sa.bmodo === 'volume' ? expAuxN(sa.bVol) : (sa.bmodo === 'area' ? expAuxN(sa.bArea) : (sa.bancos || []).reduce((t, x) => t + expAuxN(x.c) * expAuxN(x.l), 0)) * expAuxN(sa.altB);
-  const fv0 = auxPar('sauna').vidro, fv = fv0 === null || fv0 === '' || isNaN(Number(fv0)) ? 2 : Number(fv0);   // 04/12: vidros contam fv vezes (Configuração do orçamento auxiliado)
+  const LV = sa.temV ? (sa.vidros || []).map(x => expAuxVidro(x, sa.vmodo)).filter(v => v > 0) : [], vid = LV.reduce((t, v) => t + v, 0);
+  const LB = sa.temB ? (sa.bancos || []).map(x => expAuxBanco(x, sa.bmodo)).filter(v => v > 0) : [], ban = LB.reduce((t, v) => t + v, 0);
+  const fv = expAuxSaunaFv();   // 04/12: vidros contam fv vezes (Configuração do orçamento auxiliado)
   const v = base > 0 ? Math.max(0, base + fv * vid - ban) : 0;
-  return { v, area, txt: `${vol ? `${expAuxFmt(base)} m³ informados` : `${expAuxFmt(area)} m² × ${expAuxFmt(alt)} m`}${vid ? ` + ${expAuxFmt(fv)} × ${expAuxFmt(vid)} m² de vidro` : ''}${ban ? ` − ${expAuxFmt(ban)} m³ de bancos` : ''}` };
+  return { v, area, alt, base, vol, vid, fv, ban, nV: LV.length, nB: LB.length,
+    txt: `${vol ? `${expAuxFmt(base)} m³ informados` : `${expAuxFmt(area)} m² × ${expAuxFmt(alt)} m`}${vid ? ` + ${expAuxFmt(fv)} × ${expAuxFmt(vid)} m² de vidro` : ''}${ban ? ` − ${expAuxFmt(ban)} m³ de bancos` : ''}` };
 }
 function expAuxSaunas(tipo, regiao){
   const S = expAuxEquip('sauna', e => /^(2 x )?(vapor|seca)\b/i.test(e.nome || '')); if(!S) return [];
@@ -9483,8 +9489,9 @@ async function expAuxiliado(){
   A.bo = Object.assign({ pos: pB.pos, solar: !!pB.solar, recirc: !!pB.recirc, resist: pB.resist || 'Não', vol: null, q: 1, volAuto: true }, A.bo || {});
   const pG = auxPar('gas'); A.d = Object.assign({}, pG.banho, A.d || {}); const modo = pG.modo;   // tempo de banho e temperaturas (planilha da Equiper)
   const n2t = (v, d) => v == null || v === '' ? d : String(v).replace('.', ',');
-  A.sa = A.sa || { modo: 'medidas', larg: '', comp: '', alt: n2t(pS.alt, '2,3'), area: '', vol: '', vidros: [{ c: '', a: '' }], bancos: [{ c: '', l: '' }], altB: n2t(pS.altB, '0,5'), tipo: pS.tipo || 'Vapor', regiao: pS.regiao || 'Quente' };
-  A.sa.vmodo = A.sa.vmodo || 'medidas'; A.sa.bmodo = A.sa.bmodo || 'medidas';
+  A.sa = A.sa || { modo: 'medidas', larg: '', comp: '', alt: n2t(pS.alt, '2,3'), area: '', vol: '', vidros: [{}], bancos: [{ h: n2t(pS.altB, '0,5') }], temV: false, temB: false, tipo: pS.tipo || 'Vapor', regiao: pS.regiao || 'Quente' };
+  if(!SAUNA_FLD.vidros[A.sa.vmodo]) A.sa.vmodo = 'medidas'; if(!SAUNA_FLD.bancos[A.sa.bmodo]) A.sa.bmodo = 'medidas';
+  const novoBanco = () => ({ h: n2t(pS.altB, '0,5') });
   const ABAS = [temP && ['P', '💧 Pressurização', 'press'], temG && ['G', '🔥 Aquecedor a gás', 'aquec'], temB && ['B', '🛢 Aquecimento com boiler', 'boiler'], temS && ['S', '♨️ Sauna', 'sauna'], ['R', '📋 Resumo', null]].filter(Boolean);
   A.aba = ABAS.some(a => a[0] === A.aba) ? A.aba : ABAS[0][0];
   const sa = A.sa, vazs = PRESS_VAZOES.some(v => v[0] === A.vz) ? PRESS_VAZOES : [...PRESS_VAZOES, [A.vz, 'Outra']].sort((a, b) => a[0] - b[0]);
@@ -9515,8 +9522,7 @@ async function expAuxiliado(){
       b.className = 'chip' + (k === A.aba ? ' on' : ''); b.innerHTML = esc(ab[1]) + (ab[2] ? (on ? ' <b style="color:var(--verde, #15803d)">✓</b>' : ' <span class="muted">·</span>') : ''); });
     ABAS.forEach(a => mostra($('#xaT' + a[0]), a[0] === A.aba));
     document.querySelectorAll('[data-xam]').forEach(el => mostra(el, el.dataset.xam.split(' ').includes(sa.modo)));
-    document.querySelectorAll('[data-xvm]').forEach(el => mostra(el, el.dataset.xvm === sa.vmodo));
-    document.querySelectorAll('[data-xbm]').forEach(el => mostra(el, el.dataset.xbm.split(' ').includes(sa.bmodo)));
+    document.querySelectorAll('[data-xtem]').forEach(el => mostra(el, !!sa[el.dataset.xtem]));
     document.querySelectorAll('[data-xab]').forEach(el => { if(document.activeElement !== el) el.value = A.banhos; });   // banhos iguais nas abas
     document.querySelectorAll('[data-xagas]').forEach(el => { if(document.activeElement !== el) el.value = A.gas; });   // gás igual no aquecedor e no boiler
     document.querySelectorAll('[data-xav]').forEach(el => { if(document.activeElement !== el) el.value = A.vz; });   // vazão igual nas abas
@@ -9537,11 +9543,18 @@ async function expAuxiliado(){
       + (!A.bo.vol ? '<p class="muted">Nenhum boiler na Configuração do Express.</p>' : L.length ? L.map(o => linha(o, rec && o.id === rec.id, o.id === A.selB, 'xaBo', o.kcal >= K.kcalh - 0.5, `${expAuxFmtK(o.kcal)} kcal/h`, `recupera em ${expAuxFmt(o.horas * 60, 0)} min`)).join('')
           : `<p class="muted">Não há boiler de ${A.bo.vol} L ${esc(String(A.bo.pos).toLowerCase())} ou aquecedor de apoio (${A.gas}) que dê ${expAuxFmtK(K.kcalh)} kcal/h com até ${GAS_MAX_UN} aparelhos.</p>`)
       + `<p class="muted" style="font-size:12px;margin:2px 0">Conta da planilha de dimensionamento de boiler da Equiper. Recuperação = volume × (T quente − T fria) ÷ potência real do apoio. O valor é o do sistema inteiro: reservatório com kit boiler, vaso de expansão, quadro e material; aquecedor de apoio com instalação e bombas de apoio${A.bo.solar ? '; conjunto solar do mesmo volume' : ''}${A.bo.recirc ? '; recirculação' : ''}.</p>`; }
-    if(E.S){ const { V, T, L, rec } = E.S; $('#xaVolBox').innerHTML = `Volume: <b id="xaVol">${expAuxFmt(V.v)} m³</b> <span class="muted" style="font-size:12px">(${esc(V.txt)})</span>`;
+    if(E.S){ const { V, T, L, rec } = E.S;
+      // 07/12 (Júlio: "está muito bagunçado"): a conta do volume linha a linha — sala, vidros, bancos e o total
+      const lin = (sinal, rot, conta, val, cor) => `<div style="display:flex;gap:8px;align-items:baseline;padding:2px 0"><span style="width:14px;text-align:center;font-weight:700;color:${cor || 'inherit'}">${sinal}</span><span style="width:70px">${rot}</span><span class="muted" style="flex:1">${conta}</span><b style="min-width:80px;text-align:right">${val}</b></div>`;
+      $('#xaVolBox').innerHTML = `<div style="font-weight:600;margin-bottom:4px">Volume da sauna</div>`
+        + lin('', 'Sala', V.vol ? 'volume informado' : `${expAuxFmt(V.area)} m² × ${expAuxFmt(V.alt)} m`, `${expAuxFmt(V.base)} m³`)
+        + lin('+', 'Vidros', V.vid ? `${expAuxFmt(V.fv)} × ${expAuxFmt(V.vid)} m² (${V.nV} vidro${V.nV > 1 ? 's' : ''})` : 'sem vidros', `${expAuxFmt(V.fv * V.vid)} m³`, 'var(--verde, #15803d)')
+        + lin('−', 'Bancos', V.ban ? `${V.nB} banco${V.nB > 1 ? 's' : ''}` : 'sem bancos', `${expAuxFmt(V.ban)} m³`, 'var(--verm, #b91c1c)')
+        + `<div style="display:flex;gap:8px;align-items:baseline;border-top:1px solid #d1d5db;margin-top:4px;padding-top:5px;font-size:15px"><span style="width:14px;text-align:center;font-weight:700">=</span><span style="flex:1;font-weight:600">Volume total</span><b id="xaVol">${expAuxFmt(V.v)} m³</b></div>`;
       $('#xaResS').innerHTML = (!(V.v > 0) ? '<p class="muted">Preencha as medidas (ou o volume) para indicar a máquina.</p>' : !T.length ? '<p class="muted">Nenhuma máquina na Configuração do Express.</p>'
           : !rec ? `<p style="color:#b45309;font-size:13px">Nenhuma máquina cobre ${expAuxFmt(V.v)} m³ (a maior vai até ${expAuxFmt(Math.max(...T.map(o => o.cap)))} m³).</p>`
           : L.map(o => linha(o, o.id === rec.id, o.id === A.selS, 'xaS', o.cap >= V.v, `até ${expAuxFmt(o.cap, 1)} m³`, `${o.maq > 1 ? o.maq + ' máquinas' : '1 máquina'}`)).join(''))
-        + `<p class="muted" style="font-size:12px;margin:2px 0">Conta da planilha de orçamento: área × altura (ou o volume informado) + 2 × área dos vidros − volume dos bancos. Máquina = a primeira que cobre o volume na região. O valor é o do sistema inteiro: instalação, controlador, material${sa.tipo === 'Vapor' ? ' e o filtro de água (1 por máquina)' : ' e quadro'}.</p>`; }
+        + `<p class="muted" style="font-size:12px;margin:2px 0">Indicada = a primeira máquina que cobre o volume na região ${esc(sa.regiao.toLowerCase())}. O valor é o do sistema inteiro: instalação, controlador, material${sa.tipo === 'Vapor' ? ' e o filtro de água (1 por máquina)' : ' e quadro'}.</p>`; }
     // resumo: cada sistema marcado, com todos os itens, e o total geral
     const R = [[E.P, A.press, '💧 Pressurização', o => `${A.banhos} banho(s) de ${A.vz} L/min a ${String(A.p).replace('.', ',')} bar`],
       [E.G, A.aquec, '🔥 Aquecedor a gás (' + A.gas + ')', o => `${A.banhos} banho(s) · ${expAuxFmtK(E.C.kcalh)} kcal/h${o.n > 1 ? ' · cascata MEC' : ''}`],
@@ -9556,12 +9569,25 @@ async function expAuxiliado(){
            <p class="muted" style="font-size:12px;margin:4px 0">Valores pelo cadastro de materiais, sem desconto. No Express você ainda pode trocar quantidades, valores e itens antes de gerar.</p>`;
     [['xaP', 'selP'], ['xaG', 'selG'], ['xaBo', 'selB'], ['xaS', 'selS']].forEach(([n, k]) => document.querySelectorAll(`#xaAbas input[name="${n}"]`).forEach(r => r.onchange = () => { A[k] = r.value; desenha(); })); };
   const inp = (k, rot, ph) => `<label class="campo">${rot}<input data-xas="${k}" inputmode="decimal" value="${esc(sa[k] || '')}" placeholder="${ph || ''}"></label>`;
-  const LST = { vidros: ['c', 'a', 'comprimento', 'altura', 'Vidro', 'vidro'], bancos: ['c', 'l', 'comprimento', 'profundidade', 'Banco', 'banco'] };
-  const listaHtml = k => { const [a, b, ra, rb, nm, nm2] = LST[k];
-    return `<div data-xal="${k}">${sa[k].map((x, i) => `<div style="display:flex;gap:6px;align-items:center;margin:3px 0"><span class="muted" style="font-size:12px;width:58px">${nm} ${i + 1}</span>
-      <input data-xai="${k}:${i}:${a}" inputmode="decimal" value="${esc(x[a] || '')}" placeholder="${ra}" style="width:140px;font-size:13px"> × <input data-xai="${k}:${i}:${b}" inputmode="decimal" value="${esc(x[b] || '')}" placeholder="${rb}" style="width:140px;font-size:13px"> m
-      ${sa[k].length > 1 ? `<button class="btn peq" type="button" data-xadel="${k}:${i}">✕</button>` : ''}</div>`).join('')}
-      <button class="btn peq" type="button" data-xaadd="${k}">+ ${nm2}</button></div>`; };
+  const listaHtml = k => { const m = k === 'vidros' ? sa.vmodo : sa.bmodo, F = SAUNA_FLD[k][m], nm = k === 'vidros' ? 'Vidro' : 'Banco', w = 'width:110px;flex:none;font-size:13px;padding:5px 7px';
+    const conta = x => k === 'vidros' ? `${expAuxFmt(expAuxVidro(x, m))} m²` : `${expAuxFmt(expAuxBanco(x, m))} m³`;
+    return `<div data-xal="${k}"><div class="muted" style="display:flex;gap:8px;font-size:11.5px;margin:2px 0"><span style="width:62px"></span>${F.map(f => `<span style="width:110px">${f[1]}</span>`).join('')}</div>
+      ${sa[k].map((x, i) => `<div style="display:flex;gap:8px;align-items:center;margin:4px 0"><span style="font-size:12.5px;width:62px">${nm} ${i + 1}</span>
+        ${F.map(f => `<input data-xai="${k}:${i}:${f[0]}" inputmode="decimal" value="${esc(x[f[0]] || '')}" style="${w}">`).join('')}
+        <span class="muted" data-xaln="${k}:${i}" style="font-size:12px;min-width:70px">${conta(x)}</span>
+        ${sa[k].length > 1 ? `<button class="btn peq" type="button" data-xadel="${k}:${i}" title="Tirar este ${nm.toLowerCase()}">✕</button>` : ''}</div>`).join('')}
+      <button class="btn peq" type="button" data-xaadd="${k}" style="margin-top:4px">+ Adicionar ${nm.toLowerCase()}</button></div>`; };
+  /* 07/12: a aba da sauna em blocos numerados, na ordem em que o vendedor preenche */
+  const bloco = (tit, sel, corpo) => `<div style="border:1px solid #e5e7eb;border-left:4px solid #2563eb;border-radius:10px;padding:10px 12px;background:#fff">
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px"><b style="font-size:13.5px">${tit}</b>${sel || ''}</div>${corpo}</div>`;
+  const selP = (k, ops) => `<select data-xas="${k}" style="font-size:13px;padding:3px 6px;width:auto;margin-left:auto">${ops.map(([v, n]) => `<option value="${v}" ${sa[k] === v ? 'selected' : ''}>${n}</option>`).join('')}</select>`;
+  const blocoOp = (tit, tem, rot, obs, mk, ops, k, cor) => `<div style="border:1px solid #e5e7eb;border-left:4px solid ${cor};border-radius:10px;padding:10px 12px;margin-top:10px;background:#fff">
+      <div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap"><b style="font-size:13.5px">${tit}</b>
+        <label style="display:flex;gap:6px;align-items:center;font-size:13.5px"><input type="checkbox" data-xac="${tem}" style="width:auto" ${sa[tem] ? 'checked' : ''}> ${rot}</label>
+        <span class="muted" style="font-size:12px">${obs}</span></div>
+      <div data-xtem="${tem}" style="margin-top:8px"><label class="campo" style="max-width:300px;margin-bottom:6px">Como vamos informar<select data-xas="${mk}">${ops.map(([v, n]) => `<option value="${v}" ${sa[mk] === v ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+        ${listaHtml(k)}</div></div>`;
+  const grade = (n, html) => `<div class="grade" style="grid-template-columns:repeat(${n},minmax(0,1fr));gap:10px">${html}</div>`;
   const inclui = (id, k, rot) => `<label style="display:flex;gap:8px;align-items:center;font-size:14px;margin:2px 0 8px"><input type="checkbox" id="${id}" style="width:auto" ${A[k] ? 'checked' : ''}> <b>Incluir ${rot} no orçamento</b></label>`;
   const vzSel = id => `<label class="campo">Vazão de cada chuveiro<select ${id ? `id="${id}"` : ''} data-xav>${vazs.map(([v, n]) => `<option value="${v}" ${v === A.vz ? 'selected' : ''}>${esc(n)} · ${v} L/min</option>`).join('')}</select></label>`;
   const dadosIn = () => [['tempo', 'Tempo de banho (min)'], ['taf', 'Temperatura da água fria (°C)'], ['taq', 'Temperatura da água quente (°C)'], ['tmix', 'Temperatura do banho (°C)']]
@@ -9591,26 +9617,22 @@ async function expAuxiliado(){
       <p class="muted" style="font-size:12px;margin:0 0 4px">O volume já vem com o menor boiler que guarda a água quente dos banhos; troque para o volume que for usar e o ERP refaz as contas. Banhos, vazão, gás, tempo e temperaturas são os mesmos nas outras abas.</p>
       <div id="xaResB"></div></div>` : ''}
     ${temS ? `<div id="xaTS">${inclui('xaCS', 'sauna', 'a sauna')}
-      <div class="grade">
-        <label class="campo">Tipo de sauna<select data-xas="tipo">${['Vapor', 'Seca'].map(t => `<option ${t === sa.tipo ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
-        <label class="campo">Região<select data-xas="regiao">${['Quente', 'Fria'].map(t => `<option ${t === sa.regiao ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
-        <label class="campo">Como informar<select data-xas="modo"><option value="medidas" ${sa.modo === 'medidas' ? 'selected' : ''}>Medidas (largura, comprimento, altura)</option><option value="area" ${sa.modo === 'area' ? 'selected' : ''}>Área e altura</option><option value="volume" ${sa.modo === 'volume' ? 'selected' : ''}>Volume direto</option></select></label></div>
-      <div class="grade" data-xam="medidas">${inp('larg', 'Largura (m)', 'ex.: 1,5')}${inp('comp', 'Comprimento (m)', 'ex.: 2,5')}${inp('alt', 'Altura (m)', 'ex.: 2,3')}</div>
-      <div class="grade" data-xam="area">${inp('area', 'Área (m²)', 'ex.: 3,75')}<label class="campo">Altura (m)<input data-xas="alt" data-xas2 inputmode="decimal" value="${esc(sa.alt || '')}"></label></div>
-      <div class="grade" data-xam="volume">${inp('vol', 'Volume (m³)', 'ex.: 12,5')}</div>
-      <div style="display:flex;gap:18px;flex-wrap:wrap;margin-top:6px">
-        <div><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><b style="font-size:13px">Vidros</b> <select data-xas="vmodo" style="font-size:13px;padding:3px 6px;width:auto">${[['medidas', 'Medidas de cada vidro'], ['area', 'Área total dos vidros']].map(([v, n]) => `<option value="${v}" ${sa.vmodo === v ? 'selected' : ''}>${n}</option>`).join('')}</select> <span class="muted" style="font-size:12px">(contam 2 vezes)</span></div>
-          <div data-xvm="medidas">${listaHtml('vidros')}</div>
-          <div data-xvm="area"><label class="campo" style="max-width:200px">Área total dos vidros (m²)<input data-xas="vArea" inputmode="decimal" value="${esc(sa.vArea || '')}" placeholder="ex.: 3,04"></label></div></div>
-        <div><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><b style="font-size:13px">Bancos</b> <select data-xas="bmodo" style="font-size:13px;padding:3px 6px;width:auto">${[['medidas', 'Medidas de cada banco'], ['area', 'Área total dos bancos'], ['volume', 'Volume dos bancos']].map(([v, n]) => `<option value="${v}" ${sa.bmodo === v ? 'selected' : ''}>${n}</option>`).join('')}</select> <span class="muted" style="font-size:12px">(descontam do volume)</span></div>
-          <div data-xbm="medidas">${listaHtml('bancos')}</div>
-          <div data-xbm="area"><label class="campo" style="max-width:200px">Área total dos bancos (m²)<input data-xas="bArea" inputmode="decimal" value="${esc(sa.bArea || '')}" placeholder="ex.: 3,45"></label></div>
-          <div data-xbm="medidas area"><label class="campo" style="margin-top:4px;max-width:200px">Altura dos bancos (m)<input data-xas="altB" inputmode="decimal" value="${esc(sa.altB || '')}"></label></div>
-          <div data-xbm="volume"><label class="campo" style="max-width:200px">Volume dos bancos (m³)<input data-xas="bVol" inputmode="decimal" value="${esc(sa.bVol || '')}" placeholder="ex.: 1,7"></label></div></div></div>
-      <p id="xaVolBox" style="margin:8px 0 4px;font-size:14px"></p>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:10px">
+        ${bloco('1. Sauna', '', grade(2, `<label class="campo">Tipo<select data-xas="tipo">${['Vapor', 'Seca'].map(t => `<option ${t === sa.tipo ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+          <label class="campo">Região<select data-xas="regiao">${['Quente', 'Fria'].map(t => `<option ${t === sa.regiao ? 'selected' : ''}>${t}</option>`).join('')}</select></label>`))}
+        ${bloco('2. Tamanho da sala', '',
+          `<label class="campo" style="margin-bottom:8px">Como vamos informar${selP('modo', [['medidas', 'Largura + comprimento + altura'], ['area', 'Área + altura'], ['volume', 'Volume direto']]).replace('width:auto;margin-left:auto', 'width:100%')}</label>
+          <div data-xam="medidas">${grade(3, inp('larg', 'Largura (m)', 'ex.: 1,5') + inp('comp', 'Comprimento (m)', 'ex.: 2,5') + inp('alt', 'Altura (m)', 'ex.: 2,3'))}</div>
+          <div data-xam="area">${grade(2, inp('area', 'Área (m²)', 'ex.: 3,75') + `<label class="campo">Altura (m)<input data-xas="alt" data-xas2 inputmode="decimal" value="${esc(sa.alt || '')}"></label>`)}</div>
+          <div data-xam="volume">${grade(2, inp('vol', 'Volume (m³)', 'ex.: 12,5'))}</div>`)}
+      </div>
+      ${blocoOp('3. Vidros', 'temV', 'Tem vidros na sauna', `somam ${expAuxFmt(expAuxSaunaFv())} vezes no volume`, 'vmodo', [['medidas', 'Largura + altura de cada vidro'], ['area', 'Área de cada vidro']], 'vidros', '#16a34a')}
+      ${blocoOp('4. Bancos', 'temB', 'Tem bancos na sauna', 'descontam do volume', 'bmodo', [['medidas', 'Largura + comprimento + altura'], ['area', 'Área + altura'], ['volume', 'Volume direto']], 'bancos', '#dc2626')}
+      <div id="xaVolBox" style="margin:10px 0;padding:10px 12px;border-radius:10px;background:var(--fundo, #f8fafc);font-size:13.5px;max-width:520px"></div>
+      <b style="font-size:13.5px">5. Máquina</b>
       <div id="xaResS"></div></div>` : ''}
     <div id="xaTR"><div id="xaResR"></div></div></div>`, [['Cancelar', false], ['Acrescentar ao orçamento', true, 'pri']]);
-  const le = ev => { const k0 = [A.banhos, A.vz, A.p, JSON.stringify(A.bo), JSON.stringify(A.d)].join('|'), s0 = JSON.stringify(sa), t = ev && ev.target;
+  const le = ev => { const vm0 = sa.vmodo, bm0 = sa.bmodo, k0 = [A.banhos, A.vz, A.p, JSON.stringify(A.bo), JSON.stringify(A.d)].join('|'), s0 = JSON.stringify(sa), t = ev && ev.target;
     const bEl = t && t.dataset && 'xab' in t.dataset ? t : $('#xaB') || document.querySelector('[data-xab]');
     if(bEl) A.banhos = Math.max(1, Math.min(40, Math.round(num(bEl.value) || 1)));
     const vEl = t && t.dataset && 'xav' in t.dataset ? t : document.querySelector('[data-xav]'); if(vEl) A.vz = Number(vEl.value) || PRESS_VZ;
@@ -9622,17 +9644,25 @@ async function expAuxiliado(){
     A.press = !!($('#xaCP') && $('#xaCP').checked); A.aquec = !!($('#xaCG') && $('#xaCG').checked); A.sauna = !!($('#xaCS') && $('#xaCS').checked); A.boiler = !!($('#xaCB') && $('#xaCB').checked);
     // a altura aparece nos modos "medidas" e "área": vale a do campo que foi mexido
     if(t && t.dataset && t.dataset.xas === 'alt') sa.alt = t.value;
+    document.querySelectorAll('[data-xac]').forEach(el => { sa[el.dataset.xac] = el.checked; });
     document.querySelectorAll('[data-xas]').forEach(el => { if(el.dataset.xas !== 'alt') sa[el.dataset.xas] = el.value; });
     document.querySelectorAll('[data-xas="alt"]').forEach(el => { if(el !== t) el.value = sa.alt; });
     document.querySelectorAll('[data-xai]').forEach(el => { const [k, i, c] = el.dataset.xai.split(':'); if(sa[k][+i]) sa[k][+i][c] = el.value; });
     if([A.banhos, A.vz, A.p, JSON.stringify(A.bo), JSON.stringify(A.d)].join('|') !== k0) A.selP = A.selG = A.selB = null;   // respostas novas → volta a indicação
     if(JSON.stringify(sa) !== s0){ A.selS = null;
       // 04/12: começou a preencher as medidas da sauna → já marca "Incluir a sauna" (dá para desmarcar)
-      if(!A.sauna && $('#xaCS') && t && t.dataset && ('xas' in t.dataset || 'xai' in t.dataset) && expAuxSaunaVol(sa).v > 0){ A.sauna = true; $('#xaCS').checked = true; } }
+      if(!A.sauna && $('#xaCS') && t && t.dataset && ('xas' in t.dataset || 'xai' in t.dataset || 'xac' in t.dataset) && expAuxSaunaVol(sa).v > 0){ A.sauna = true; $('#xaCS').checked = true; } }
+    // trocou o modo: aproveita o que já foi digitado (medidas → área → volume)
+    const f2 = v => v > 0 ? String(Math.round(v * 1000) / 1000).replace('.', ',') : '';
+    if(sa.vmodo !== vm0 && sa.vmodo === 'area') sa.vidros.forEach(x => { if(!expAuxN(x.ar)) x.ar = f2(expAuxVidro(x, vm0)); });
+    if(sa.bmodo !== bm0) sa.bancos.forEach(x => { if(sa.bmodo === 'area' && bm0 === 'medidas' && !expAuxN(x.ar)) x.ar = f2(expAuxN(x.c) * expAuxN(x.l));
+      if(sa.bmodo === 'volume' && !expAuxN(x.v)) x.v = f2(expAuxBanco(x, bm0)); });
+    if(t && t.dataset && (t.dataset.xas === 'vmodo' || t.dataset.xas === 'bmodo')) return refazLista(t.dataset.xas === 'vmodo' ? 'vidros' : 'bancos');   // campos do modo novo
+    document.querySelectorAll('[data-xaln]').forEach(el => { const [k, i] = el.dataset.xaln.split(':'), x = sa[k][+i]; if(x) el.textContent = k === 'vidros' ? `${expAuxFmt(expAuxVidro(x, sa.vmodo))} m²` : `${expAuxFmt(expAuxBanco(x, sa.bmodo))} m³`; });
     desenha(); };
-  const liga = () => { document.querySelectorAll('#xaB,#xaPr,#xaCP,#xaCG,#xaCS,#xaCB,#xaBPos,#xaBRes,#xaBSol,#xaBRec,#xaBVol,#xaBQ,[data-xagas],[data-xav],[data-xat],[data-xab],[data-xas],[data-xai]').forEach(el => { el.oninput = le; el.onchange = le; });
+  const liga = () => { document.querySelectorAll('#xaB,#xaPr,#xaCP,#xaCG,#xaCS,#xaCB,#xaBPos,#xaBRes,#xaBSol,#xaBRec,#xaBVol,#xaBQ,[data-xagas],[data-xav],[data-xat],[data-xab],[data-xas],[data-xai],[data-xac]').forEach(el => { el.oninput = le; el.onchange = le; });
     document.querySelectorAll('[data-xaaba]').forEach(b => b.onclick = () => { A.aba = b.dataset.xaaba; desenha(); const m = $('#mTxt'); if(m) m.scrollTop = 0; });
-    document.querySelectorAll('[data-xaadd]').forEach(b => b.onclick = () => { le(); const k = b.dataset.xaadd; sa[k].push({ [LST[k][0]]: '', [LST[k][1]]: '' }); refazLista(k); });
+    document.querySelectorAll('[data-xaadd]').forEach(b => b.onclick = () => { le(); const k = b.dataset.xaadd; sa[k].push(k === 'bancos' ? novoBanco() : {}); refazLista(k); });
     document.querySelectorAll('[data-xadel]').forEach(b => b.onclick = () => { le(); const [k, i] = b.dataset.xadel.split(':'); sa[k].splice(+i, 1); A.selS = null; refazLista(k); }); };
   const refazLista = k => { const el = document.querySelector(`[data-xal="${k}"]`); if(el) el.outerHTML = listaHtml(k); liga(); desenha(); };
   const box = $('#modal .box'); if(box) box.classList.add('larga');   // janela larga (os campos ficam lado a lado)
