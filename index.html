@@ -9360,6 +9360,14 @@ function expAuxEquip(nomeSis, casa){
   const eqs = []; ((s.config || {}).grupos || []).forEach(g => (g.equipamentos || []).forEach(e => { if(e.codigo && casa(e)) eqs.push({ g, e }); }));
   return { s, eqs };
 }
+/* 07/12 (Júlio): "se um item estiver sem preço o dimensionamento não oferta ele, mas quando cadastrar o preço ele já volta a aparecer".
+   Equipamento sem preço no cadastro não entra nas opções; os preços são relidos do cadastro toda vez que o auxiliado abre. */
+const expAuxTemPreco = e => !!e && Number(((EXP.prod || {})[expCod(e.codigo)] || {}).preco) > 0;
+async function expAuxRelePrecos(){
+  const cods = [...new Set((EXP.sis || []).flatMap(s => ((s.config || {}).grupos || []).flatMap(g => (g.equipamentos || []).map(e => expCod(e.codigo)))).filter(Boolean))];
+  for(let i = 0; i < cods.length; i += 200){ try { const r = await sb.from('produtos').select('codigo,preco').in('codigo', cods.slice(i, i + 200));
+    (r.data || []).forEach(x => { if(EXP.prod[x.codigo]) EXP.prod[x.codigo].preco = x.preco; }); } catch(e){} }
+}
 /* o sistema como vai ficar no Express (respostas padrão + as do assistente): itens com acessórios e o total */
 function expAuxSistema(o){
   const cfg = o.sis.config || {}, resp = {}; (cfg.perguntas || []).forEach(p => resp[p.id] = p.padrao || (p.opcoes || [])[0] || '');
@@ -9373,7 +9381,7 @@ const expAuxComTotal = L => L.map(o => { const S = expAuxSistema(o); return Obje
 function expAuxBombas(bar, vz){
   const P = expAuxEquip('pressur', e => !!PRESS_COD[expCod(e.codigo)]); if(!P) return [];
   const L = [];
-  PRESS_ORDEM.forEach(fam => { const x = P.eqs.find(o => PRESS_COD[expCod(o.e.codigo)] === fam && EXP.prod[expCod(o.e.codigo)]); if(!x) return;
+  PRESS_ORDEM.forEach(fam => { const x = P.eqs.find(o => PRESS_COD[expCod(o.e.codigo)] === fam && expAuxTemPreco(o.e)); if(!x) return;
     const q = pressVazao(fam, bar), C = PRESS_CURVAS[fam], cod = expCod(x.e.codigo);
     L.push({ id: 'p:' + fam, sis: P.s, g: x.g, e: x.e, n: C.un, t: (C.un > 1 ? C.un + ' × ' : '') + C.n, sub: (EXP.prod[cod] || {}).descricao || '', q, banhos: pressBanhos(q, vz) }); });
   return expAuxComTotal(L);
@@ -9439,7 +9447,7 @@ function expAuxSaunaVol(sa){
 function expAuxSaunas(tipo, regiao){
   const S = expAuxEquip('sauna', e => /^(2 x )?(vapor|seca)\b/i.test(e.nome || '')); if(!S) return [];
   const gf = tipo === 'Vapor' ? ((S.s.config || {}).grupos || []).find(g => /filtro/i.test((g.nome || '') + ' ' + (g.rotulo || '')) && (g.equipamentos || []).length) : null;
-  return S.eqs.filter(o => new RegExp('^(2 x )?' + tipo, 'i').test(o.e.nome)).map(o => { const cap = auxSaunaCap(o.e, regiao);   // 04/12: a da Configuração do orçamento auxiliado ou a do nome
+  return S.eqs.filter(o => new RegExp('^(2 x )?' + tipo, 'i').test(o.e.nome) && expAuxTemPreco(o.e)).map(o => { const cap = auxSaunaCap(o.e, regiao);   // 04/12: a da Configuração do orçamento auxiliado ou a do nome
     const cod = expCod(o.e.codigo), f = Number(o.e.fator) || 1;
     return { id: 's:' + o.e.id, sis: S.s, g: o.g, e: o.e, n: 1, maq: f, t: o.e.nome.replace(/\s*\(.*$/, '').replace(/^2 x /i, '2 × '), sub: (EXP.prod[cod] || {}).descricao || '', cap,
       ...(gf && gf !== o.g ? { extra: [{ g: gf, e: gf.equipamentos[0], n: f }] } : {}) }; }).filter(o => o.cap > 0);
@@ -9486,7 +9494,7 @@ function expAuxBoiler(C, B){
   const G = auxBoilerGrupos(); if(!G || !G.gR) return { L: [], K: null };
   const vol = Number(B.vol) || 0, q = Math.max(1, Math.round(Number(B.q) || 1)), pos = B.pos || 'Vertical';
   const e = (G.gR.equipamentos || []).find(x => x.codigo && new RegExp('^\\s*' + vol + '\\s*l', 'i').test(x.nome || '') && new RegExp(pos, 'i').test(x.nome || ''));
-  const K = auxBoilerCalc(C, vol * q); if(!e) return { L: [], K };
+  const K = auxBoilerCalc(C, vol * q); if(!e || !expAuxTemPreco(e)) return { L: [], K };
   const famDe = x => gasFam(((EXP.prod || {})[expCod(x.codigo)] || {}).descricao) || GAS_FAM.find(F => new RegExp('\\b' + F.f + '\\d?\\b', 'i').test(x.nome || ''));
   const base = [], sub0 = [];
   if(B.solar && G.gS){ const so = (G.gS.equipamentos || []).find(x => x.codigo && new RegExp('\\b' + vol + '\\b').test(x.nome || ''));
@@ -9494,7 +9502,7 @@ function expAuxBoiler(C, B){
   if(B.recirc && G.gC && (G.gC.equipamentos || [])[0]){ base.push({ g: G.gC, e: G.gC.equipamentos[0], n: 1 }); sub0.push('recirculação'); }
   const L = [];
   GAS_FAM.filter(F => F.mec).forEach(F => { const real = auxCapReal(F.f, B.gas); if(!(real > 0) || !G.gA) return;
-    const ap = (G.gA.equipamentos || []).find(x => x.codigo && famDe(x) === F && expSe(x.se, { gas: B.gas })); if(!ap) return;
+    const ap = (G.gA.equipamentos || []).find(x => x.codigo && famDe(x) === F && expSe(x.se, { gas: B.gas }) && expAuxTemPreco(x)); if(!ap) return;
     const n = Math.max(1, Math.ceil(K.kcalh / real - 1e-9)); if(n > gasMaxUn(F)) return;
     L.push({ id: 'b:' + F.f, sis: G.s, g: G.gR, e, n: q, l: vol, q, napoio: n, real, kcal: n * real, horas: K.recup(n * real),
       t: `${q > 1 ? q + ' × ' : ''}Boiler ${vol} L ${pos.toLowerCase()} + ${n > 1 ? n + ' × ' : ''}${F.n.replace(/^Rinnai /, '')}`,
@@ -9540,7 +9548,7 @@ function expAuxCurvaSvg(fam, bar, banhos, vz){
 
 /* abre o assistente; devolve [{ sis, g, e, n, resp, nota, extra? }] com o que acrescentar, ou null */
 async function expAuxiliado(){
-  await expCarrega();
+  await expCarrega(); await expAuxRelePrecos();
   const temP = typeof pressVazao === 'function' && !!expAuxEquip('pressur', () => true), temG = typeof gasOpcoes === 'function' && !!expAuxEquip('^\\s*aquecimento\\s*$', () => true), temS = !!expAuxEquip('sauna', () => true), temB = !!expAuxEquip('boiler', () => true), temC = !!expAuxEquip('recalque', () => true);
   if(!temP && !temG && !temS && !temB && !temC){ await aviso('Orçamento auxiliado', 'Os sistemas PRESSURIZAÇÃO, AQUECIMENTO, AQUECIMENTO COM BOILER, RECALQUE e SAUNA não estão na Configuração do Express.'); return null; }
   const pS = auxPar('sauna'), pB = auxPar('boiler');   // 04/12: padrões da Configuração do orçamento auxiliado (mod/44d)
