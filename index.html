@@ -7960,7 +7960,12 @@ async function formOrc(id, pre){
     const doTexto = () => { const [a, b] = prazoDias(ta.value); if(a !== null) c1.value = a; if(b !== null) c2.value = b; przPrev(); };
     przPrev(); c1.addEventListener('input', dosCampos); c2.addEventListener('input', dosCampos); ta.addEventListener('input', doTexto); }
   if($('#ocPdf')) $('#ocPdf').onclick =async () => { if(!travado){ const oid = await salvar(true); if(!oid) return; } pdfOrcamento(id); };
-  if($('#ocPdfPasta')) $('#ocPdfPasta').onclick = async () => { const h = await pdfPasta(false, O.tipo); if(!h) return; if(!travado){ const oid = await salvar(true); if(!oid) return; } if(!await orcConfirmaZerados([id])) return; pdfSalvarNaPasta([() => pdfOrcamento(id, null, { arquivo: true })], O.tipo); };
+  if($('#ocPdfPasta')) $('#ocPdfPasta').onclick = async () => { const h = await pdfPasta(false, O.tipo); if(!h) return; if(!travado){ const oid = await salvar(true); if(!oid) return; } if(!await orcConfirmaZerados([id])) return;
+    /* 07/12 (Júlio): revisão de proposta que já teve PDF → _R01, _R02… no fim do nome (script 125) */
+    const rv = await orcRevisaoPdf(id, numOrc(O.numero), h);
+    const feitos = await pdfSalvarNaPasta([() => pdfOrcamento(id, null, { arquivo: true, sufixo: rv.sufixo })], O.tipo);
+    if(feitos && feitos.length && rv.nova && rv.assin) try{ await sb.from('orcamento_pdfs').insert({ orcamento_id: id, rev: rv.rev, assinatura: rv.assin,
+      arquivo: String(feitos[0]).replace(/ \([\d.,]+ KB, conferido\)$/, ''), pasta: (h && h.name) || null }); }catch(e){} };
   if($('#ocEnv')) $('#ocEnv').onclick = async () => { const oid = await salvar(true); if(!oid) return; try{ await exec(sb.from('orcamentos').update({ etapa:'enviado' }).eq('id', oid), 'Marcado como enviado ao cliente.'); fecharPainel(); telaOrc(); }catch(e){} };
   if($('#ocCrm')) $('#ocCrm').onclick = () => formContatoCRM({ pessoa_id: O.pagador_id, obra_id: O.obra_id, orcamento_id: id, assunto: 'Orçamento' }, () => formOrc(id));
   if($('#ocOnline')) $('#ocOnline').onclick = async () => { if(!travado){ const oid = await salvar(true); if(!oid) return; } abrirPropostaOnline(id); };
@@ -8094,7 +8099,37 @@ async function pdfOrcamento(id, juntos, opt){   // opt.arquivo: devolve o arquiv
       const nomeCli = limpo((pg && pg.nome) || ob.nome || cli), tits = [...new Set(G.map(g => limpo(g.titulo)).filter(t => t && t !== 'ITENS'))];
       /* 04/12 (Júlio): proposta de projeto no mesmo padrão da pasta PROJETOS — PEDIDO_003595_MAIRA TORRES (sem os títulos dos grupos) */
       const tit = variosOrc || O.tipo === 'projeto' ? '' : (tits.join(' + ') || limpo(O.referencia));
-      return ['PEDIDO', variosOrc ? (ns => numOrc(ns[0]) + '_a_' + ns[ns.length - 1])(OS.map(o => Number(o.numero)).sort((x, y) => x - y)) : n, nomeCli, tit].filter(Boolean).join('_').slice(0, 150); })() });
+      return ['PEDIDO', variosOrc ? (ns => numOrc(ns[0]) + '_a_' + ns[ns.length - 1])(OS.map(o => Number(o.numero)).sort((x, y) => x - y)) : n, nomeCli, tit].filter(Boolean).join('_').slice(0, 150) + ((opt && opt.sufixo) || ''); })() });   /* 07/12: sufixo = _R01, _R02… (revisão) */
+}
+/* ============ 07/12 (Júlio): "se for uma revisão de uma proposta que já tem emissão de pdf, adicionar _R01, _R02, _R03… no fim do nome" ============
+   Cada PDF gravado na pasta fica registrado (orcamento_pdfs, script 125) com uma "impressão digital" do conteúdo do orçamento
+   (cliente, obra, itens, valores, textos, parcelas…). Na hora de gravar: se nada mudou desde a última emissão, usa o mesmo nome
+   (o arquivo é substituído); se mudou, é a próxima revisão. Propostas que já tinham PDF na pasta antes disso: conta os arquivos
+   PEDIDO_<número>_… que já estão lá (sem sufixo = emissão 0; _Rnn = revisão nn) e continua dali. */
+const sufRev = r => r > 0 ? '_R' + String(r).padStart(2, '0') : '';
+async function orcAssinatura(id){
+  const [a, b] = await Promise.all([
+    sb.from('orcamentos').select('numero,tipo,obra_id,pagador_id,empresa,aos_cuidados,referencia,data_orcamento,validade,desconto_tipo,desconto_valor,desconto_percentual,total_bruto,total,parcelas,prazo_texto,frete,observacoes,textos,vendedor,area_m2,condicao_pagamento_id').eq('id', id).single(),
+    sb.from('orcamento_grupos').select('ordem,titulo,empresa,orcamento_itens(ordem,codigo,descricao,tipo,escopo,quantidade,preco_unit,unidade)').eq('orcamento_id', id).order('ordem') ]);
+  if(a.error || b.error) return null;
+  const G = (b.data || []).map(g => ({ ...g, orcamento_itens: (g.orcamento_itens || []).slice().sort((x, y) => x.ordem - y.ordem).map(({ ordem, ...r }) => r) }));
+  const txt = JSON.stringify([a.data, G]);
+  try{ const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(txt)); return [...new Uint8Array(d)].map(x => x.toString(16).padStart(2, '0')).join(''); }
+  catch(e){ let h = 0; for(let i = 0; i < txt.length; i++) h = (h * 31 + txt.charCodeAt(i)) | 0; return 's' + h + '_' + txt.length; }
+}
+async function orcRevisaoPdf(id, n, h){
+  const assin = await orcAssinatura(id);
+  const r = await sb.from('orcamento_pdfs').select('rev,assinatura').eq('orcamento_id', id).order('rev', { ascending: false }).limit(1);
+  if(r.error) return { rev: 0, sufixo: '', assin: null };   // sem o script 125: nome de sempre
+  const ult = (r.data || [])[0];
+  if(ult && assin && ult.assinatura === assin) return { rev: ult.rev, sufixo: sufRev(ult.rev), assin, igual: true };
+  let naPasta = -1;
+  if(h && !h.baixar && typeof h.entries === 'function'){
+    const re = new RegExp('^PEDIDO_' + n + '_.*?(?:_R(\\d{2,}))?\\.pdf$', 'i');
+    try{ for await (const [nm] of h.entries()){ const m = re.exec(nm); if(m) naPasta = Math.max(naPasta, m[1] ? Number(m[1]) : 0); } }catch(e){}
+  }
+  const rev = Math.max(ult ? ult.rev + 1 : 0, naPasta + 1);
+  return { rev, sufixo: sufRev(rev), assin, nova: true };
 }
 
 /* =================== 05/12 (script 124): orçamento de projeto → sinal no A receber → app de Projetos =================== */
