@@ -9465,17 +9465,24 @@ function recVazao(pts, h){
   return P[P.length - 1][0];
 }
 const recTempo = (litros, q) => { if(!(q > 0) || !(litros > 0)) return ''; const min = Math.round(litros / 1000 / q * 60); return min < 60 ? `${min} min` : `${Math.floor(min / 60)} h${min % 60 ? ' ' + (min % 60) + ' min' : ''}`; };
-function expAuxRecalque(rc){
-  const R = expAuxEquip('recalque', () => true); if(!R) return [];
-  const C = auxPar('recalque').curvas || {}, q = expAuxN(rc.q), h = expAuxN(rc.h), sub = rc.tipo === 'Submersa', L = [];
+/* 07/12: a conta por curva serve ao recalque e à drenagem (sistema do Express, curvas na Configuração do orçamento auxiliado → parK) */
+function expAuxPorCurva(sisRe, parK, rc, pre, filtro, resp){
+  const R = expAuxEquip(sisRe, () => true); if(!R) return [];
+  const C = auxPar(parK).curvas || {}, q = expAuxN(rc.q), h = expAuxN(rc.h), L = [];
   R.eqs.forEach(o => { const f = recFam(o.e.nome), pts = C[f]; if(!pts || pts.filter(x => x && expAuxN(x[1]) > 0).length < 2) return;
-    const subm = /aqquant|syllent|sba/i.test(f); if(sub ? !subm : /sba/i.test(f)) return;   // submersa: Syllent IP68 e SBA; fora da caixa: todas menos a SBA
+    if(filtro && !filtro(f)) return;
     if(rc.fase !== 'Todas' && /\b(mono|trif)\b/i.test(o.e.nome) && !new RegExp('\\b' + (rc.fase === 'Mono' ? 'mono' : 'trif'), 'i').test(o.e.nome)) return;
     const cod = expCod(o.e.codigo), qa = recVazao(pts, h), semPreco = !(Number((EXP.prod[cod] || {}).preco) > 0);   // sem preço no cadastro: não é indicada
-    L.push({ id: 'r:' + o.e.id, sis: R.s, g: o.g, e: o.e, n: Math.max(1, Math.round(expAuxN(rc.n) || 1)), t: o.e.nome, sub: (EXP.prod[cod] || {}).descricao || '', qa, semPreco, atende: q > 0 && h > 0 && qa >= q - 1e-9, ok: !semPreco && q > 0 && h > 0 && qa >= q - 1e-9,
-      hmax: Math.max(...pts.map(x => expAuxN(x && x[1]))), resp: { tipo: rc.tipo, quadro: rc.quadro } }); });
+    L.push({ id: pre + o.e.id, sis: R.s, g: o.g, e: o.e, n: Math.max(1, Math.round(expAuxN(rc.n) || 1)), t: o.e.nome, sub: (EXP.prod[cod] || {}).descricao || '', qa, semPreco, atende: q > 0 && h > 0 && qa >= q - 1e-9, ok: !semPreco && q > 0 && h > 0 && qa >= q - 1e-9,
+      hmax: Math.max(...pts.map(x => expAuxN(x && x[1]))), resp }); });
   return expAuxComTotal(L);
 }
+function expAuxRecalque(rc){
+  const sub = rc.tipo === 'Submersa';   // submersa: Syllent IP68 e SBA; fora da caixa: todas menos a SBA
+  return expAuxPorCurva('recalque', 'recalque', rc, 'r:', f => { const subm = /aqquant|syllent|sba/i.test(f); return sub ? subm : !/sba/i.test(f); }, { tipo: rc.tipo, quadro: rc.quadro });
+}
+/* 07/12 (Júlio): "dimensionamento auxiliado de drenagem… todos os modelos de Unilift AP, APG… vamos dizer a altura e vazão" — sistema DRENAGEM do Express */
+const expAuxDrenagem = dr => expAuxPorCurva('drenagem', 'drenagem', dr, 'd:', null, {});
 
 /* ---- Aquecimento com boiler (04/12, Júlio: "temos que criar o de Aquecimento com boiler… informar o volume do boiler para calcular o restante") ----
    O vendedor informa o volume (e quantos boilers); a conta da planilha da Equiper dá quantos banhos o boiler atende, o déficit e a potência de
@@ -9549,10 +9556,10 @@ function expAuxCurvaSvg(fam, bar, banhos, vz){
 /* abre o assistente; devolve [{ sis, g, e, n, resp, nota, extra? }] com o que acrescentar, ou null */
 async function expAuxiliado(){
   await expCarrega(); await expAuxRelePrecos();
-  const temP = typeof pressVazao === 'function' && !!expAuxEquip('pressur', () => true), temG = typeof gasOpcoes === 'function' && !!expAuxEquip('^\\s*aquecimento\\s*$', () => true), temS = !!expAuxEquip('sauna', () => true), temB = !!expAuxEquip('boiler', () => true), temC = !!expAuxEquip('recalque', () => true);
-  if(!temP && !temG && !temS && !temB && !temC){ await aviso('Orçamento auxiliado', 'Os sistemas PRESSURIZAÇÃO, AQUECIMENTO, AQUECIMENTO COM BOILER, RECALQUE e SAUNA não estão na Configuração do Express.'); return null; }
+  const temP = typeof pressVazao === 'function' && !!expAuxEquip('pressur', () => true), temG = typeof gasOpcoes === 'function' && !!expAuxEquip('^\\s*aquecimento\\s*$', () => true), temS = !!expAuxEquip('sauna', () => true), temB = !!expAuxEquip('boiler', () => true), temC = !!expAuxEquip('recalque', () => true), temD = !!expAuxEquip('drenagem', () => true);
+  if(!temP && !temG && !temS && !temB && !temC && !temD){ await aviso('Orçamento auxiliado', 'Os sistemas PRESSURIZAÇÃO, AQUECIMENTO, AQUECIMENTO COM BOILER, RECALQUE, DRENAGEM e SAUNA não estão na Configuração do Express.'); return null; }
   const pS = auxPar('sauna'), pB = auxPar('boiler');   // 04/12: padrões da Configuração do orçamento auxiliado (mod/44d)
-  const A = ST._expAux = Object.assign({ banhos: Math.max(1, Math.round(Number(auxPar('press').banhos) || 3)), vz: PRESS_VZ, p: PRESS_P, gas: auxPar('gas').gas || 'GN', press: temP, aquec: temG, sauna: false, boiler: false, recalque: false, selC: null, selP: null, selG: null, selS: null, selB: null }, ST._expAux || {});
+  const A = ST._expAux = Object.assign({ banhos: Math.max(1, Math.round(Number(auxPar('press').banhos) || 3)), vz: PRESS_VZ, p: PRESS_P, gas: auxPar('gas').gas || 'GN', press: temP, aquec: temG, sauna: false, boiler: false, recalque: false, drenagem: false, selC: null, selD: null, selP: null, selG: null, selS: null, selB: null }, ST._expAux || {});
   A.bo = Object.assign({ pos: pB.pos, solar: !!pB.solar, recirc: !!pB.recirc, resist: pB.resist || 'Não', vol: null, q: 1, volAuto: true }, A.bo || {});
   const pG = auxPar('gas'); A.d = Object.assign({}, pG.banho, A.d || {}); const modo = pG.modo;   // tempo de banho e temperaturas (planilha da Equiper)
   const n2t = (v, d) => v == null || v === '' ? d : String(v).replace('.', ',');
@@ -9561,7 +9568,8 @@ async function expAuxiliado(){
   const novoBanco = () => ({ h: n2t(pS.altB, '0,5') });
   const pR = auxPar('recalque'), pgR = (((expAuxEquip('recalque', () => true) || {}).s || {}).config || {}).perguntas || [], padR = id => ((pgR.find(x => x.id === id) || {}).padrao) || '';
   A.rc = Object.assign({ q: '', h: '', tipo: padR('tipo') || 'Fora da caixa', quadro: padR('quadro') || 'Sim', n: String(pR.n || 2), fase: 'Todas', temCx: false, cx: '' }, A.rc || {});
-  const ABAS = [temP && ['P', '💧 Pressurização', 'press'], temG && ['G', '🔥 Aquecedor a gás', 'aquec'], temB && ['B', '🛢 Aquecimento com boiler', 'boiler'], temC && ['C', '⬆️ Recalque', 'recalque'], temS && ['S', '♨️ Sauna', 'sauna'], ['R', '📋 Resumo', null]].filter(Boolean);
+  A.dr = Object.assign({ q: '', h: '', n: String(auxPar('drenagem').n || 2), fase: 'Todas' }, A.dr || {});
+  const ABAS = [temP && ['P', '💧 Pressurização', 'press'], temG && ['G', '🔥 Aquecedor a gás', 'aquec'], temB && ['B', '🛢 Aquecimento com boiler', 'boiler'], temC && ['C', '⬆️ Recalque', 'recalque'], temD && ['D', '🌧 Drenagem', 'drenagem'], temS && ['S', '♨️ Sauna', 'sauna'], ['R', '📋 Resumo', null]].filter(Boolean);
   A.aba = ABAS.some(a => a[0] === A.aba) ? A.aba : ABAS[0][0];
   const sa = A.sa, vazs = PRESS_VAZOES.some(v => v[0] === A.vz) ? PRESS_VAZOES : [...PRESS_VAZOES, [A.vz, 'Outra']].sort((a, b) => a[0] - b[0]);
   const linha = (o, rec, sel, nm, ok, badge, det) => `<label style="display:flex;gap:10px;align-items:center;padding:7px 9px;border:1px solid ${sel ? 'var(--azul, #2563eb)' : '#e5e7eb'};border-radius:9px;margin:4px 0;cursor:pointer;${ok ? '' : 'opacity:.6'}">
@@ -9585,6 +9593,10 @@ async function expAuxiliado(){
       if(!A.selC || !T.some(o => o.id === A.selC)) A.selC = rec ? rec.id : null;
       const L = [...ok.slice(0, 5), ...T.filter(o => o.id === A.selC && !ok.slice(0, 5).includes(o))];
       r.Rc = { T, L, rec, nok: ok.length, sel: T.find(o => o.id === A.selC) || null }; }
+    if(temD){ const T = expAuxDrenagem(A.dr), ok = T.filter(o => o.ok).sort((a, b) => a.tot - b.tot), rec = ok[0] || null;
+      if(!A.selD || !T.some(o => o.id === A.selD)) A.selD = rec ? rec.id : null;
+      const L = [...ok.slice(0, 5), ...T.filter(o => o.id === A.selD && !ok.slice(0, 5).includes(o))];
+      r.Dr = { T, L, rec, nok: ok.length, sel: T.find(o => o.id === A.selD) || null }; }
     if(temS){ const V = expAuxSaunaVol(sa), T = expAuxSaunas(sa.tipo, sa.regiao), rec = V.v > 0 ? T.find(o => o.cap >= V.v) || null : null;
       if(!A.selS || !T.some(o => o.id === A.selS)) A.selS = rec ? rec.id : null;
       const iR = rec ? T.indexOf(rec) : -1, L = expAuxComTotal(T.filter((o, i) => (iR >= 0 && i >= iR && i < iR + 4) || o.id === A.selS));
@@ -9636,11 +9648,19 @@ async function expAuxiliado(){
             + (T.some(o => o.semPreco && o.atende) ? `<p style="color:#b45309;font-size:12.5px;margin:4px 0">Também atenderiam, mas estão <b>sem preço no cadastro</b>: ${esc(T.filter(o => o.semPreco && o.atende).map(o => o.t + ' (' + expCod(o.e.codigo) + ')').join(', '))}.</p>` : '')
             + (nok > 5 ? `<p class="muted" style="font-size:12px;margin:2px 0">E mais ${nok - 5} bomba(s) que também atendem, mais caras.</p>` : ''))
         + `<p class="muted" style="font-size:12px;margin:2px 0">Vazão de UMA bomba nessa altura, pela curva do fabricante (Configuração do orçamento auxiliado). Indicada = a mais barata que atende. O valor é o do sistema inteiro: bombas, instalação, material${rc.quadro === 'Sim' ? ', quadro de comando e instalação do quadro' : ''}.</p>`; }
+    if(E.Dr){ const { T, L, rec, nok } = E.Dr, q = expAuxN(A.dr.q), h = expAuxN(A.dr.h);
+      $('#xaResD').innerHTML = !(q > 0 && h > 0) ? '<p class="muted">Preencha a vazão e a altura manométrica para indicar a bomba.</p>' : !T.length ? '<p class="muted">Nenhuma bomba com curva na Configuração do orçamento auxiliado.</p>'
+          : ((!rec ? `<p style="color:#b45309;font-size:13px">Nenhuma bomba com preço entrega ${expAuxFmt(q)} m³/h a ${expAuxFmt(h, 1)} m (a mais alta vai até ${expAuxFmt(Math.max(...T.map(o => o.hmax)), 1)} m). Diminua a vazão, confira a altura ou divida em mais de um poço.</p>` : '')
+            + L.map(o => linha(o, rec && o.id === rec.id, o.id === A.selD, 'xaDr', o.ok, `${expAuxFmt(o.qa, 1)} m³/h a ${expAuxFmt(h, 1)} m`, `${o.n} bomba${o.n > 1 ? 's' : ''}`)).join('')
+            + (T.some(o => o.semPreco && o.atende) ? `<p style="color:#b45309;font-size:12.5px;margin:4px 0">Também atenderiam, mas estão <b>sem preço no cadastro</b>: ${esc(T.filter(o => o.semPreco && o.atende).map(o => o.t + ' (' + expCod(o.e.codigo) + ')').join(', '))}.</p>` : '')
+            + (nok > 5 ? `<p class="muted" style="font-size:12px;margin:2px 0">E mais ${nok - 5} bomba(s) que também atendem, mais caras.</p>` : ''))
+        + `<p class="muted" style="font-size:12px;margin:2px 0">Vazão de UMA bomba nessa altura, pela curva do fabricante (Configuração do orçamento auxiliado). Indicada = a mais barata que atende. O valor é o do sistema inteiro: bombas, instalação, retenção, material e, nas trifásicas, quadro de comando.</p>`; }
     // resumo: cada sistema marcado, com todos os itens, e o total geral
     const R = [[E.P, A.press, '💧 Pressurização', o => `${A.banhos} banho(s) de ${A.vz} L/min a ${String(A.p).replace('.', ',')} bar`],
       [E.G, A.aquec, '🔥 Aquecedor a gás (' + A.gas + ')', o => `${A.banhos} banho(s) · ${expAuxFmtK(E.C.kcalh)} kcal/h${o.n > 1 ? ' · cascata MEC' : ''}`],
       [E.B, A.boiler, '🛢 Aquecimento com boiler (' + A.gas + ')', o => `${A.banhos} banho(s) · atende ${expAuxFmt(E.B.K.atende, 1)} banhos · ${o.sub}`],
       [E.Rc, A.recalque, '⬆️ Recalque', () => `${expAuxFmt(expAuxN(A.rc.q))} m³/h a ${expAuxFmt(expAuxN(A.rc.h), 1)} m · ${A.rc.tipo.toLowerCase()}${A.rc.temCx && expAuxN(A.rc.cx) > 0 ? ` · caixa de ${expAuxFmt(expAuxN(A.rc.cx), 0)} L` : ''}`],
+      [E.Dr, A.drenagem, '🌧 Drenagem', () => `${expAuxFmt(expAuxN(A.dr.q))} m³/h a ${expAuxFmt(expAuxN(A.dr.h), 1)} m`],
       [E.S, A.sauna, '♨️ Sauna ' + sa.tipo.toLowerCase(), () => `região ${sa.regiao.toLowerCase()} · ${expAuxFmt(E.S.V.v)} m³`]].filter(x => x[0] && x[1]);
     const geral = R.reduce((t, x) => t + (x[0].sel ? x[0].sel.tot : 0), 0);
     $('#xaResR').innerHTML = !R.length ? '<p class="muted">Nenhum sistema marcado. Em cada aba, marque "Incluir no orçamento".</p>'
@@ -9649,7 +9669,7 @@ async function expAuxiliado(){
           <table class="reg" data-sem-ordem style="margin-top:6px;font-size:12.5px"><thead><tr><th>Código</th><th>Item</th><th style="text-align:right">Qtd</th><th style="text-align:right">Valor</th></tr></thead><tbody>${e.sel.its.map(x => `<tr><td>${esc(x.codigo)}</td><td>${esc(x.p.descricao)}</td><td style="text-align:right">${String(x.quantidade).replace('.', ',')}</td><td style="text-align:right">${R$(x.quantidade * x.preco)}</td></tr>`).join('')}</tbody></table></div>`).join('')
         + `<div style="display:flex;justify-content:space-between;align-items:center;margin-top:6px;font-size:16px"><span>${R.length} sistema(s)</span><span>Total <b id="xaTotal" style="font-size:18px">${R$(geral)}</b></span></div>
            <p class="muted" style="font-size:12px;margin:4px 0">Valores pelo cadastro de materiais, sem desconto. No Express você ainda pode trocar quantidades, valores e itens antes de gerar.</p>`;
-    [['xaP', 'selP'], ['xaG', 'selG'], ['xaBo', 'selB'], ['xaS', 'selS'], ['xaRc', 'selC']].forEach(([n, k]) => document.querySelectorAll(`#xaAbas input[name="${n}"]`).forEach(r => r.onchange = () => { A[k] = r.value; desenha(); })); };
+    [['xaP', 'selP'], ['xaG', 'selG'], ['xaBo', 'selB'], ['xaS', 'selS'], ['xaRc', 'selC'], ['xaDr', 'selD']].forEach(([n, k]) => document.querySelectorAll(`#xaAbas input[name="${n}"]`).forEach(r => r.onchange = () => { A[k] = r.value; desenha(); })); };
   const inp = (k, rot, ph) => `<label class="campo">${rot}<input data-xas="${k}" inputmode="decimal" value="${esc(sa[k] || '')}" placeholder="${ph || ''}"></label>`;
   const listaHtml = k => { const m = k === 'vidros' ? sa.vmodo : sa.bmodo, F = SAUNA_FLD[k][m], nm = k === 'vidros' ? 'Vidro' : 'Banco', w = 'width:110px;flex:none;font-size:13px;padding:5px 7px';
     const conta = x => k === 'vidros' ? `${expAuxFmt(expAuxVidro(x, m))} m²` : `${expAuxFmt(expAuxBanco(x, m))} m³`;
@@ -9715,6 +9735,15 @@ async function expAuxiliado(){
           <p id="xaCxBox" style="margin:8px 0 0;font-size:14px"></p></div></div>
       <b style="font-size:13.5px;display:block;margin-top:12px">4. Bomba</b>
       <div id="xaResC"></div></div>` : ''}
+    ${temD ? `<div id="xaTD">${inclui('xaCD', 'drenagem', 'a drenagem')}
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:10px">
+        ${bloco('1. O que a bomba precisa entregar', '', grade(2, `<label class="campo">Vazão (m³/h)<input data-xdr="q" inputmode="decimal" value="${esc(A.dr.q)}" placeholder="ex.: 5"></label>
+          <label class="campo">Altura manométrica (m)<input data-xdr="h" inputmode="decimal" value="${esc(A.dr.h)}" placeholder="ex.: 6"></label>`))}
+        ${bloco('2. Bombas', '', grade(2, `<label class="campo">Quantidade de bombas<input data-xdr="n" type="number" min="1" max="6" step="1" value="${esc(A.dr.n)}"></label>
+          <label class="campo">Motor<select data-xdr="fase">${[['Todas', 'Mono e trif'], ['Mono', 'Só monofásico'], ['Trif', 'Só trifásico']].map(([v, t]) => `<option value="${v}" ${v === A.dr.fase ? 'selected' : ''}>${t}</option>`).join('')}</select></label>`))}
+      </div>
+      <b style="font-size:13.5px;display:block;margin-top:12px">3. Bomba</b>
+      <div id="xaResD"></div></div>` : ''}
     ${temS ? `<div id="xaTS">${inclui('xaCS', 'sauna', 'a sauna')}
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:10px">
         ${bloco('1. Sauna', '', grade(2, `<label class="campo">Tipo<select data-xas="tipo">${['Vapor', 'Seca'].map(t => `<option ${t === sa.tipo ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
@@ -9740,10 +9769,13 @@ async function expAuxiliado(){
     if($('#xaBPos')){ const mx = t && (t.id === 'xaBVol' || t.id === 'xaBQ');   // mexeu no volume → deixa de sugerir
       A.bo = { pos: $('#xaBPos').value, solar: $('#xaBSol').checked, recirc: $('#xaBRec').checked, resist: $('#xaBRes').value,   // mesma ordem do estado inicial (a comparação é por texto)
         vol: Number($('#xaBVol').value) || A.bo.vol, q: Math.max(1, Math.min(10, Math.round(num($('#xaBQ').value) || 1))), volAuto: mx ? false : A.bo.volAuto }; }
-    A.press = !!($('#xaCP') && $('#xaCP').checked); A.aquec = !!($('#xaCG') && $('#xaCG').checked); A.sauna = !!($('#xaCS') && $('#xaCS').checked); A.boiler = !!($('#xaCB') && $('#xaCB').checked); A.recalque = !!($('#xaCC') && $('#xaCC').checked);
+    A.press = !!($('#xaCP') && $('#xaCP').checked); A.aquec = !!($('#xaCG') && $('#xaCG').checked); A.sauna = !!($('#xaCS') && $('#xaCS').checked); A.boiler = !!($('#xaCB') && $('#xaCB').checked); A.recalque = !!($('#xaCC') && $('#xaCC').checked); A.drenagem = !!($('#xaCD') && $('#xaCD').checked);
     const rc0 = JSON.stringify(A.rc); document.querySelectorAll('[data-xrc]').forEach(el => { A.rc[el.dataset.xrc] = el.type === 'checkbox' ? el.checked : el.value; });
     if(JSON.stringify(A.rc) !== rc0){ A.selC = null;
       if(!A.recalque && $('#xaCC') && t && t.dataset && 'xrc' in t.dataset && expAuxN(A.rc.q) > 0 && expAuxN(A.rc.h) > 0){ A.recalque = true; $('#xaCC').checked = true; } }
+    const dr0 = JSON.stringify(A.dr); document.querySelectorAll('[data-xdr]').forEach(el => { A.dr[el.dataset.xdr] = el.value; });
+    if(JSON.stringify(A.dr) !== dr0){ A.selD = null;
+      if(!A.drenagem && $('#xaCD') && t && t.dataset && 'xdr' in t.dataset && expAuxN(A.dr.q) > 0 && expAuxN(A.dr.h) > 0){ A.drenagem = true; $('#xaCD').checked = true; } }
     // a altura aparece nos modos "medidas" e "área": vale a do campo que foi mexido
     if(t && t.dataset && t.dataset.xas === 'alt') sa.alt = t.value;
     document.querySelectorAll('[data-xac]').forEach(el => { sa[el.dataset.xac] = el.checked; });
@@ -9762,7 +9794,7 @@ async function expAuxiliado(){
     if(t && t.dataset && (t.dataset.xas === 'vmodo' || t.dataset.xas === 'bmodo')) return refazLista(t.dataset.xas === 'vmodo' ? 'vidros' : 'bancos');   // campos do modo novo
     document.querySelectorAll('[data-xaln]').forEach(el => { const [k, i] = el.dataset.xaln.split(':'), x = sa[k][+i]; if(x) el.textContent = k === 'vidros' ? `${expAuxFmt(expAuxVidro(x, sa.vmodo))} m²` : `${expAuxFmt(expAuxBanco(x, sa.bmodo))} m³`; });
     desenha(); };
-  const liga = () => { document.querySelectorAll('#xaB,#xaPr,#xaCP,#xaCG,#xaCS,#xaCB,#xaBPos,#xaBRes,#xaBSol,#xaBRec,#xaBVol,#xaBQ,#xaCC,[data-xrc],[data-xagas],[data-xav],[data-xat],[data-xab],[data-xas],[data-xai],[data-xac]').forEach(el => { el.oninput = le; el.onchange = le; });
+  const liga = () => { document.querySelectorAll('#xaB,#xaPr,#xaCP,#xaCG,#xaCS,#xaCB,#xaBPos,#xaBRes,#xaBSol,#xaBRec,#xaBVol,#xaBQ,#xaCC,#xaCD,[data-xrc],[data-xdr],[data-xagas],[data-xav],[data-xat],[data-xab],[data-xas],[data-xai],[data-xac]').forEach(el => { el.oninput = le; el.onchange = le; });
     document.querySelectorAll('[data-xaaba]').forEach(b => b.onclick = () => { A.aba = b.dataset.xaaba; desenha(); const m = $('#mTxt'); if(m) m.scrollTop = 0; });
     document.querySelectorAll('[data-xaadd]').forEach(b => b.onclick = () => { le(); const k = b.dataset.xaadd; sa[k].push(k === 'bancos' ? novoBanco() : {}); refazLista(k); });
     document.querySelectorAll('[data-xadel]').forEach(b => b.onclick = () => { le(); const [k, i] = b.dataset.xadel.split(':'); sa[k].splice(+i, 1); A.selS = null; refazLista(k); }); };
@@ -9776,6 +9808,7 @@ async function expAuxiliado(){
   if(A.aquec && E.G && E.G.sel){ const o = E.G.sel; out.push({ sis: o.sis, g: o.g, e: o.e, n: o.n, resp: o.resp, nota: `${A.banhos} banho(s) de ${A.vz} L/min a ${expAuxFmt(E.C.tmix, 1)} °C (fria ${expAuxFmt(E.C.taf, 1)} °C): ${expAuxFmtK(E.C.kcalh)} kcal/h${o.n > 1 ? ', cascata MEC' : ''}` }); }
   if(A.boiler && E.B && E.B.sel){ const o = E.B.sel; out.push({ sis: o.sis, g: o.g, e: o.e, n: o.q, resp: o.resp, extra: o.extra, nota: `${A.banhos} banho(s) de ${A.vz} L/min, ${expAuxFmt(E.C.tempo, 1)} min a ${expAuxFmt(E.C.tmix, 1)} °C; boiler ${o.q > 1 ? o.q + ' × ' : ''}${o.l} L ${String(A.bo.pos).toLowerCase()} atende ${expAuxFmt(E.B.K.atende, 1)} banhos; apoio ${expAuxFmtK(E.B.K.kcalh)} kcal/h (${o.sub})` }); }
   if(A.recalque && E.Rc && E.Rc.sel){ const o = E.Rc.sel, rc = A.rc; out.push({ sis: o.sis, g: o.g, e: o.e, n: o.n, resp: o.resp, nota: `recalque ${expAuxFmt(expAuxN(rc.q))} m³/h a ${expAuxFmt(expAuxN(rc.h), 1)} m (a bomba dá ${expAuxFmt(o.qa, 1)} m³/h)${rc.temCx && expAuxN(rc.cx) > 0 ? `; caixa de ${expAuxFmt(expAuxN(rc.cx), 0)} L enche em ${recTempo(expAuxN(rc.cx), o.qa)}` : ''}` }); }
+  if(A.drenagem && E.Dr && E.Dr.sel){ const o = E.Dr.sel; out.push({ sis: o.sis, g: o.g, e: o.e, n: o.n, resp: o.resp, nota: `drenagem ${expAuxFmt(expAuxN(A.dr.q))} m³/h a ${expAuxFmt(expAuxN(A.dr.h), 1)} m (a bomba dá ${expAuxFmt(o.qa, 1)} m³/h)` }); }
   if(A.sauna && E.S && E.S.sel){ const o = E.S.sel; out.push({ sis: o.sis, g: o.g, e: o.e, n: 1, extra: o.extra, nota: `sauna ${sa.tipo.toLowerCase()}, região ${sa.regiao.toLowerCase()}, ${expAuxFmt(E.S.V.v)} m³ (${E.S.V.txt})` }); }
   if(!out.length) await aviso('Nada para acrescentar', 'Marque "Incluir no orçamento" em pelo menos uma aba e escolha o modelo.');
   return out.length ? out : null;
@@ -9790,7 +9823,7 @@ async function expAuxiliado(){
 IC.vd_aux_cfg = '<circle cx="12" cy="12" r="9"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/>';
 MENU.find(g => g.area === 'Orçamentos').itens.push(['vd_aux_cfg', '🧭', 'Configuração do orçamento auxiliado', 'DA']);
 
-const AUX_SIS = { press: ['pressur', '💧 Pressurização'], gas: ['^\\s*aquecimento\\s*$', '🔥 Aquecedor a gás'], boiler: ['boiler', '🛢 Aquecimento com boiler'], recalque: ['recalque', '⬆️ Recalque'], sauna: ['sauna', '♨️ Sauna'] };
+const AUX_SIS = { press: ['pressur', '💧 Pressurização'], gas: ['^\\s*aquecimento\\s*$', '🔥 Aquecedor a gás'], boiler: ['boiler', '🛢 Aquecimento com boiler'], recalque: ['recalque', '⬆️ Recalque'], drenagem: ['drenagem', '🌧 Drenagem'], sauna: ['sauna', '♨️ Sauna'] };
 const auxSis = k => (EXP.sis || []).find(x => new RegExp(AUX_SIS[k][0], 'i').test(x.nome)) || null;
 const auxCopia = v => JSON.parse(JSON.stringify(v));
 /* padrões = o que valia no código antes desta tela (fotografado aqui, antes de qualquer troca) */
@@ -9807,7 +9840,9 @@ const AUX_PADRAO = {
   boiler: { pos: 'Vertical', solar: false, recirc: false, resist: 'Não' },
   sauna: { tipo: 'Vapor', regiao: 'Quente', alt: '2,3', altB: '0,5', vidro: 2, cap: {} },
   /* 07/12: curvas oficiais dos fabricantes (Q m³/h, H m; Syllent IP68 = tabela do manual enviada pelo Júlio em 07/12) — ver docs/curvas_bombas.md; n = bombas por sistema (uma trabalha, a outra reserva, como na planilha) */
-  recalque: { n: 2, curvas: {"Syllent IP68 1,5CV": [[0, 26.8], [0.9, 26], [1.9, 24], [2.6, 22], [3.3, 20], [4.1, 18], [4.8, 16], [5.4, 14], [6.1, 12], [6.6, 10], [7.1, 8], [7.6, 6]], "Syllent IP68 1/2CV": [[0, 20], [0.6, 18], [1.6, 16], [2.5, 14], [3.0, 12], [3.6, 10], [4.5, 8], [5.0, 6], [5.6, 4]], "Syllent IP68 1/4CV": [[0, 15.9], [1.1, 14], [1.9, 12], [2.6, 10], [3.4, 8], [4.1, 6], [4.8, 4]], "CM1-2": [[0, 25.3], [0.5, 24.6], [1, 22.9], [1.5, 20.4], [2, 17.2], [2.5, 13.4], [3.0, 9.1]], "CM1-3": [[0, 38.1], [0.5, 37.1], [1, 34.6], [1.5, 30.8], [2, 26.1], [2.5, 20.3], [3.0, 14.0]], "CM1-4": [[0, 51.2], [0.5, 49.7], [1, 46.1], [1.5, 41.3], [2, 34.7], [2.5, 27.1], [3.0, 18.7]], "CM1-5": [[0, 64.1], [0.5, 62.2], [1, 57.8], [1.5, 51.6], [2, 43.7], [2.5, 33.9]], "CM1-6": [[0, 77.9], [0.5, 75.3], [1, 70.2], [1.5, 62.8], [2, 53.2], [2.5, 41.8], [3.0, 28.8]], "CM3-2": [[0, 26.1], [1, 25.2], [2, 23.9], [3, 21.8], [4, 18.6], [4.5, 16.6], [5.0, 14.1]], "CM3-3": [[0, 39.5], [1, 38.2], [2, 36.1], [3, 33.0], [4, 28.3], [4.5, 25.2], [5.0, 21.3]], "CM3-4": [[0, 52.9], [1, 51.2], [2, 48.4], [3, 44.2], [4, 37.9], [4.5, 33.4], [5.0, 28.3], [5.16, 26.5]], "CM3-5": [[0, 66.3], [1, 64.2], [2, 60.7], [3, 55.5], [4, 47.5], [4.5, 42.2], [5.0, 35.3], [5.16, 33.0]], "CM3-9": [[0, 119.8], [1, 116.2], [2, 109.8], [3, 100.3], [4, 85.6], [4.5, 75.4], [5.0, 62.8], [5.16, 58.3]], "CM5-2": [[0, 26.5], [2, 24.9], [4, 23.5], [5, 22.5], [6, 20.8], [7, 18.3], [7.56, 16.4]], "CM5-3": [[0, 39.9], [2, 38.0], [4, 36.1], [5, 34.5], [6, 31.7], [7, 27.6], [7.55, 25.2]], "CM5-4": [[0, 53.4], [2, 51.2], [4, 48.8], [5, 46.5], [6, 42.6], [7, 36.6], [7.55, 32.5]], "CM5-5": [[0, 66.8], [2, 64.3], [4, 61.4], [5, 58.5], [6, 53.6], [7, 46.0], [7.56, 40.9]], "CM10-1": [[0, 23.6], [4, 23.6], [8, 22.6], [10, 21.5], [12, 19.8], [14, 17.7], [16, 15.2], [18, 12.2]], "CM10-4": [[0, 89.6], [4, 89.1], [8, 85.1], [10, 80.5], [12, 74.2], [14, 66.4], [16, 57.0], [18, 46.1]], "CM15-2": [[0, 25.7], [6, 25.6], [12, 24.9], [15, 24.0], [18, 22.7], [21, 20.9], [24, 18.3], [26.4, 15.8]], "CR 3-10": [[0, 95.8], [1, 92.6], [2, 86.7], [3, 77.2], [4, 63.2], [5, 44.0], [5.4, 34.7]], "CR 5-11": [[0, 110.1], [2, 106.1], [4, 99.1], [6, 88.4], [8, 73.3], [10, 53.2], [10.18, 51.1]], "CR 5-12": [[0, 120.0], [2, 115.6], [4, 107.9], [6, 96.2], [8, 79.7], [10, 57.8], [10.19, 55.4]], "CR 5-14": [[0, 139.5], [2, 134.3], [4, 125.3], [6, 111.6], [8, 92.4], [10, 66.9], [10.2, 63.9]], "CR 5-22": [[0, 218.8], [2, 210.9], [4, 196.7], [6, 175.3], [8, 145.3], [10, 105.6], [10.2, 101.0]], "CR 10-2": [[0, 29.6], [3, 29.6], [6, 29.3], [9, 27.1], [12, 22.8], [15, 16.7], [15.69, 15.0]], "CR 15-5": [[0, 101.4], [4, 99.3], [8, 97.1], [12, 93.6], [16, 87.8], [20, 79.4], [24, 68.1], [28.4, 52.9]], "CR 15-7": [[0, 141.7], [4, 139.1], [8, 136.4], [12, 131.7], [16, 123.8], [20, 112.0], [24, 96.4], [28.4, 75.2]], "CR 15-12": [[0, 244.4], [4, 241.6], [8, 238.7], [12, 232.0], [16, 219.3], [20, 199.9], [24, 173.6], [28.4, 137.9]], "SBA 3-35 AW": [[0, 36.0], [0.9, 34.7], [1.8, 32.4], [2.7, 28.4], [3.6, 22.3], [4.5, 14.3], [5.4, 4.5]], "Texius TBHCM 2-20M": [[0, 24.7], [1, 22.9], [2, 20.4], [3, 16.6], [4, 10.7], [4.5, 6.7], [4.96, 2.3]], "Texius TBHCM 4-20M": [[0, 27.8], [2, 27.5], [4, 25.2], [6, 20.2], [7, 16.2], [8, 11.2], [9, 5.0]], "Texius TBHCM 4-30M": [[0, 40.8], [2, 40.0], [4, 36.8], [6, 29.8], [8, 17.4], [9, 9.4], [9.58, 4.9]], "Texius TBHCM 8-15M": [[0, 43.8], [3, 41.1], [6, 36.7], [9, 30.7], [12, 23.5], [15, 14.8], [18, 4.2], [18.98, 0.1]]} } };
+  recalque: { n: 2, curvas: {"Syllent IP68 1,5CV": [[0, 26.8], [0.9, 26], [1.9, 24], [2.6, 22], [3.3, 20], [4.1, 18], [4.8, 16], [5.4, 14], [6.1, 12], [6.6, 10], [7.1, 8], [7.6, 6]], "Syllent IP68 1/2CV": [[0, 20], [0.6, 18], [1.6, 16], [2.5, 14], [3.0, 12], [3.6, 10], [4.5, 8], [5.0, 6], [5.6, 4]], "Syllent IP68 1/4CV": [[0, 15.9], [1.1, 14], [1.9, 12], [2.6, 10], [3.4, 8], [4.1, 6], [4.8, 4]], "CM1-2": [[0, 25.3], [0.5, 24.6], [1, 22.9], [1.5, 20.4], [2, 17.2], [2.5, 13.4], [3.0, 9.1]], "CM1-3": [[0, 38.1], [0.5, 37.1], [1, 34.6], [1.5, 30.8], [2, 26.1], [2.5, 20.3], [3.0, 14.0]], "CM1-4": [[0, 51.2], [0.5, 49.7], [1, 46.1], [1.5, 41.3], [2, 34.7], [2.5, 27.1], [3.0, 18.7]], "CM1-5": [[0, 64.1], [0.5, 62.2], [1, 57.8], [1.5, 51.6], [2, 43.7], [2.5, 33.9]], "CM1-6": [[0, 77.9], [0.5, 75.3], [1, 70.2], [1.5, 62.8], [2, 53.2], [2.5, 41.8], [3.0, 28.8]], "CM3-2": [[0, 26.1], [1, 25.2], [2, 23.9], [3, 21.8], [4, 18.6], [4.5, 16.6], [5.0, 14.1]], "CM3-3": [[0, 39.5], [1, 38.2], [2, 36.1], [3, 33.0], [4, 28.3], [4.5, 25.2], [5.0, 21.3]], "CM3-4": [[0, 52.9], [1, 51.2], [2, 48.4], [3, 44.2], [4, 37.9], [4.5, 33.4], [5.0, 28.3], [5.16, 26.5]], "CM3-5": [[0, 66.3], [1, 64.2], [2, 60.7], [3, 55.5], [4, 47.5], [4.5, 42.2], [5.0, 35.3], [5.16, 33.0]], "CM3-9": [[0, 119.8], [1, 116.2], [2, 109.8], [3, 100.3], [4, 85.6], [4.5, 75.4], [5.0, 62.8], [5.16, 58.3]], "CM5-2": [[0, 26.5], [2, 24.9], [4, 23.5], [5, 22.5], [6, 20.8], [7, 18.3], [7.56, 16.4]], "CM5-3": [[0, 39.9], [2, 38.0], [4, 36.1], [5, 34.5], [6, 31.7], [7, 27.6], [7.55, 25.2]], "CM5-4": [[0, 53.4], [2, 51.2], [4, 48.8], [5, 46.5], [6, 42.6], [7, 36.6], [7.55, 32.5]], "CM5-5": [[0, 66.8], [2, 64.3], [4, 61.4], [5, 58.5], [6, 53.6], [7, 46.0], [7.56, 40.9]], "CM10-1": [[0, 23.6], [4, 23.6], [8, 22.6], [10, 21.5], [12, 19.8], [14, 17.7], [16, 15.2], [18, 12.2]], "CM10-4": [[0, 89.6], [4, 89.1], [8, 85.1], [10, 80.5], [12, 74.2], [14, 66.4], [16, 57.0], [18, 46.1]], "CM15-2": [[0, 25.7], [6, 25.6], [12, 24.9], [15, 24.0], [18, 22.7], [21, 20.9], [24, 18.3], [26.4, 15.8]], "CR 3-10": [[0, 95.8], [1, 92.6], [2, 86.7], [3, 77.2], [4, 63.2], [5, 44.0], [5.4, 34.7]], "CR 5-11": [[0, 110.1], [2, 106.1], [4, 99.1], [6, 88.4], [8, 73.3], [10, 53.2], [10.18, 51.1]], "CR 5-12": [[0, 120.0], [2, 115.6], [4, 107.9], [6, 96.2], [8, 79.7], [10, 57.8], [10.19, 55.4]], "CR 5-14": [[0, 139.5], [2, 134.3], [4, 125.3], [6, 111.6], [8, 92.4], [10, 66.9], [10.2, 63.9]], "CR 5-22": [[0, 218.8], [2, 210.9], [4, 196.7], [6, 175.3], [8, 145.3], [10, 105.6], [10.2, 101.0]], "CR 10-2": [[0, 29.6], [3, 29.6], [6, 29.3], [9, 27.1], [12, 22.8], [15, 16.7], [15.69, 15.0]], "CR 15-5": [[0, 101.4], [4, 99.3], [8, 97.1], [12, 93.6], [16, 87.8], [20, 79.4], [24, 68.1], [28.4, 52.9]], "CR 15-7": [[0, 141.7], [4, 139.1], [8, 136.4], [12, 131.7], [16, 123.8], [20, 112.0], [24, 96.4], [28.4, 75.2]], "CR 15-12": [[0, 244.4], [4, 241.6], [8, 238.7], [12, 232.0], [16, 219.3], [20, 199.9], [24, 173.6], [28.4, 137.9]], "SBA 3-35 AW": [[0, 36.0], [0.9, 34.7], [1.8, 32.4], [2.7, 28.4], [3.6, 22.3], [4.5, 14.3], [5.4, 4.5]], "Texius TBHCM 2-20M": [[0, 24.7], [1, 22.9], [2, 20.4], [3, 16.6], [4, 10.7], [4.5, 6.7], [4.96, 2.3]], "Texius TBHCM 4-20M": [[0, 27.8], [2, 27.5], [4, 25.2], [6, 20.2], [7, 16.2], [8, 11.2], [9, 5.0]], "Texius TBHCM 4-30M": [[0, 40.8], [2, 40.0], [4, 36.8], [6, 29.8], [8, 17.4], [9, 9.4], [9.58, 4.9]], "Texius TBHCM 8-15M": [[0, 43.8], [3, 41.1], [6, 36.7], [9, 30.7], [12, 23.5], [15, 14.8], [18, 4.2], [18.98, 0.1]]} },
+  /* 07/12: Unilift AP/APG e KP (Grundfos, 60 Hz) — ver docs/curvas_bombas.md; chave = família com vírgula no lugar do ponto */
+  drenagem: { n: 2, curvas: {"AP12,40,04,A1": [[0, 10.25], [1.88, 9.82], [3.77, 9.17], [5.65, 8.35], [7.54, 7.41], [9.42, 6.4], [11.31, 5.31], [13.19, 4.12], [15.08, 2.82], [16.96, 1.33]], "AP12,40,04,3": [[0, 10.25], [1.88, 9.82], [3.77, 9.17], [5.65, 8.35], [7.54, 7.41], [9.42, 6.4], [11.31, 5.31], [13.19, 4.12], [15.08, 2.82], [16.96, 1.33]], "AP12,40,06,A1": [[0, 12.78], [2.11, 11.95], [4.22, 11.18], [6.32, 10.41], [8.43, 9.55], [10.54, 8.5], [12.65, 7.17], [14.76, 5.49], [16.86, 3.37], [18.97, 0.73]], "AP12,40,08,A1": [[0, 14.81], [2.55, 14.06], [5.1, 13.31], [7.65, 12.44], [10.2, 11.41], [12.75, 10.1], [15.3, 8.47], [17.85, 6.4], [20.4, 3.84], [22.95, 0.68]], "AP12,40,08,3": [[0, 14.0], [2.44, 13.36], [4.88, 12.67], [7.32, 11.84], [9.76, 10.82], [12.2, 9.54], [14.64, 7.95], [17.07, 5.99], [19.51, 3.59], [21.95, 0.69]], "AP12,50,11,A1": [[0, 15.84], [3.88, 14.92], [7.77, 13.77], [11.65, 12.41], [15.53, 10.86], [19.41, 9.16], [23.3, 7.32], [27.18, 5.38], [31.06, 3.36], [34.95, 1.3]], "AP12,50,11,3": [[0, 15.84], [3.88, 14.76], [7.77, 13.53], [11.65, 12.12], [15.53, 10.57], [19.41, 8.86], [23.3, 7.03], [27.18, 5.08], [31.06, 3.01], [34.95, 0.85]], "AP35,40,06,A1": [[0, 11.87], [2.26, 10.36], [4.51, 8.99], [6.77, 7.74], [9.03, 6.58], [11.28, 5.47], [13.54, 4.4], [15.8, 3.32], [18.05, 2.2], [20.31, 1.03]], "AP35,40,08,A1": [[0, 13.08], [2.47, 11.4], [4.95, 9.89], [7.42, 8.51], [9.89, 7.23], [12.37, 6.02], [14.84, 4.83], [17.31, 3.63], [19.78, 2.37], [22.26, 1.03]], "AP35B,50,06,A1": [[0, 11.88], [1.86, 9.89], [3.72, 8.51], [5.59, 7.45], [7.45, 6.5], [9.31, 5.53], [11.17, 4.5], [13.04, 3.4], [14.9, 2.34], [16.76, 1.49]], "AP35B,50,06,3": [[0, 11.88], [1.86, 9.89], [3.72, 8.51], [5.59, 7.45], [7.45, 6.5], [9.31, 5.53], [11.17, 4.5], [13.04, 3.4], [14.9, 2.34], [16.76, 1.49]], "AP35B,50,08,A1": [[0, 13.38], [2.05, 11.05], [4.1, 9.54], [6.16, 8.45], [8.21, 7.47], [10.26, 6.43], [12.31, 5.25], [14.37, 3.95], [16.42, 2.7], [18.47, 1.75]], "AP35B,50,08,3": [[0, 13.38], [2.05, 11.05], [4.1, 9.54], [6.16, 8.45], [8.21, 7.47], [10.26, 6.43], [12.31, 5.25], [14.37, 3.95], [16.42, 2.7], [18.47, 1.75]], "AP50,50,08,A1": [[0, 10.25], [2.69, 9.04], [5.38, 7.83], [8.07, 6.64], [10.75, 5.51], [13.44, 4.47], [16.13, 3.56], [18.82, 2.75], [21.51, 1.95], [24.2, 0.99]], "AP50,50,11,A1": [[0, 12.39], [3.52, 11.54], [7.05, 10.44], [10.57, 9.07], [14.1, 7.54], [17.62, 6.01], [21.15, 4.63], [24.67, 3.45], [28.19, 2.36], [31.72, 0.99]], "AP50,50,11,3": [[0, 12.5], [3.52, 11.48], [7.04, 10.32], [10.56, 8.95], [14.08, 7.43], [17.61, 5.91], [21.13, 4.47], [24.65, 3.23], [28.17, 2.14], [31.69, 0.99]], "AP50B,50,08,A1": [[0, 10.61], [2.38, 9.47], [4.76, 8.37], [7.14, 7.31], [9.52, 6.27], [11.9, 5.28], [14.27, 4.34], [16.65, 3.49], [19.03, 2.74], [21.41, 2.16]], "AP50B,50,08,3": [[0, 10.61], [2.38, 9.47], [4.76, 8.37], [7.14, 7.31], [9.52, 6.27], [11.9, 5.28], [14.27, 4.34], [16.65, 3.49], [19.03, 2.74], [21.41, 2.16]], "AP50B,50,11,A1": [[0, 13.98], [2.96, 12.83], [5.93, 11.5], [8.89, 10.11], [11.85, 8.71], [14.81, 7.38], [17.78, 6.14], [20.74, 5.02], [23.7, 4.03], [26.66, 3.14]], "AP50B,50,11,3": [[0, 12.78], [2.95, 12.12], [5.9, 11.06], [8.86, 9.77], [11.81, 8.41], [14.76, 7.1], [17.71, 5.91], [20.67, 4.85], [23.62, 3.92], [26.57, 3.08]], "AP50B,50,15,3": [[0, 15.08], [3.09, 13.9], [6.18, 12.62], [9.26, 11.25], [12.35, 9.82], [15.44, 8.39], [18.53, 6.94], [21.61, 5.55], [24.7, 4.22], [27.79, 3.0]], "APG,40,10": [[0, 26.04], [1.43, 23.76], [2.85, 21.59], [4.28, 19.44], [5.71, 17.16], [7.13, 14.71], [8.56, 11.91], [9.99, 8.75], [11.41, 5.06], [12.84, 0.71]], "KP 250,A1": [[0, 8.0], [1.46, 7.67], [2.91, 7.21], [4.37, 6.59], [5.83, 5.82], [7.28, 4.88], [8.74, 3.77], [10.2, 2.46], [11.65, 0.99]]} } };
 const AUX_PRESS_COD0 = auxCopia(PRESS_COD);
 /* os números de um sistema: padrão + o gravado (listas gravadas substituem; objetos juntam chave a chave) */
 function auxPar(k){
@@ -9941,7 +9976,7 @@ async function telaAuxCfg(){
         <li>Potência de apoio = ${C.par.gas && C.par.gas.modo === 'planilha' ? '(mistura − vazão do boiler) × (T banho − T fria) × % × 60 (igual à planilha)' : '(água quente − vazão do boiler) × (T quente − T fria) × 60'} kcal/h · aparelhos = potência ÷ potência real do modelo no gás (mínimo 1)</li>
         <li>Recuperação = volume × ${C.par.gas && C.par.gas.modo === 'planilha' ? '(T banho − T fria)' : '(T quente − T fria)'} ÷ (potência real × aparelhos)</li></ul>
       <p class="muted" style="font-size:12px">Os volumes são os do sistema "AQUECIMENTO COM BOILER" da Configuração do Express; o aquecedor de apoio, os do grupo "Apoio a gás" desse sistema.</p>`;
-  } else if(k === 'recalque'){
+  } else if(k === 'recalque' || k === 'drenagem'){
     const fams = []; eqsDe(() => true).forEach(e => { const f = recFam(e.nome); let x = fams.find(y => y.f === f); if(!x) fams.push(x = { f, cods: [] }); x.cods.push(expCod(e.codigo)); });
     const NP = 12;
     corpo = `<h3 class="axh">Padrões que já vêm preenchidos</h3>
@@ -9949,9 +9984,9 @@ async function telaAuxCfg(){
       <h3 class="axh">Curva de cada bomba <span class="muted" style="font-weight:400;font-size:12px">· vazão (m³/h) × altura manométrica (m), da ficha do fabricante; a vazão numa altura sai da curva; bomba sem curva não aparece no auxiliado</span></h3>
       <table class="reg" data-sem-ordem style="font-size:12.5px"><thead><tr><th>Bomba</th><th></th>${Array.from({ length: NP }, (_, i) => `<th style="text-align:center">${i + 1}</th>`).join('')}</tr></thead><tbody>
       ${fams.map(x => { const c = (P.curvas || {})[x.f] || [];
-        return ['Q', 'H'].map((t, j) => `<tr>${j ? '' : `<td rowspan="2"><b>${esc(x.f)}</b><br><span class="muted" style="font-size:11px">${esc(x.cods.join(' · '))}</span></td>`}<td>${t === 'Q' ? 'Vazão (m³/h)' : 'Altura (m)'}</td>
+        return ['Q', 'H'].map((t, j) => `<tr>${j ? '' : `<td rowspan="2"><b>${esc(k === 'drenagem' ? x.f.replace(/,/g, '.') : x.f)}</b><br><span class="muted" style="font-size:11px">${esc(x.cods.join(' · '))}</span></td>`}<td>${t === 'Q' ? 'Vazão (m³/h)' : 'Altura (m)'}</td>
           ${Array.from({ length: NP }, (_, i) => `<td><input data-ax="curvas.${x.f}.${i}.${j}" data-num value="${esc(n2((c[i] || [])[j]))}" style="width:58px;text-align:right;padding:4px 5px" ${dis}></td>`).join('')}</tr>`).join(''); }).join('')}</tbody></table>
-      <p class="muted" style="font-size:12px">Atende = a vazão que UMA bomba entrega na altura pedida ≥ vazão pedida. Indicada = a mais barata que atende. Submersa: Syllent IP68 e SBA; fora da caixa: as outras (e as Syllent). Os pontos vão do zero de vazão (altura máxima) até o fim da curva.</p>`;
+      <p class="muted" style="font-size:12px">Atende = a vazão que UMA bomba entrega na altura pedida ≥ vazão pedida. Indicada = a mais barata que atende. ${k === 'recalque' ? 'Submersa: Syllent IP68 e SBA; fora da caixa: as outras (e as Syllent). ' : ''}Os pontos vão do zero de vazão (altura máxima) até o fim da curva.</p>`;
   } else if(k === 'sauna'){
     const maqs = eqsDe(e => /^(2 x )?(vapor|seca)\b/i.test(e.nome || ''));
     corpo = `<h3 class="axh">Padrões que já vêm preenchidos</h3>
@@ -10001,7 +10036,7 @@ async function telaAuxCfg(){
 function auxLimpa(k, P){
   const o = auxCopia(P);
   if(k === 'press') o.vazoes = (o.vazoes || []).filter(v => Number(v[0]) > 0).sort((a, b) => a[0] - b[0]);
-  if(k === 'recalque') Object.keys(o.curvas || {}).forEach(f => { o.curvas[f] = (o.curvas[f] || []).filter(x => x && x[0] != null && x[1] != null).sort((a, b) => a[0] - b[0]); if(!o.curvas[f].length) delete o.curvas[f]; });
+  if(k === 'recalque' || k === 'drenagem') Object.keys(o.curvas || {}).forEach(f => { o.curvas[f] = (o.curvas[f] || []).filter(x => x && x[0] != null && x[1] != null).sort((a, b) => a[0] - b[0]); if(!o.curvas[f].length) delete o.curvas[f]; });
   return o;
 }
 function auxConfere(par){
@@ -10014,6 +10049,7 @@ function auxConfere(par){
     for(const F of GAS_FAM.filter(F => F.mec)) for(const g of ['GN', 'GLP']){ const x = auxCapDe(G.cap, F.f, g);
       if((x.k || x.ef) && !(Number(x.k) > 0 && Number(x.ef) > 0 && Number(x.ef) <= 1)) return `Aquecedor a gás: confira a potência e o rendimento do ${F.n} no ${g} (rendimento entre 0 e 1, ex.: 0,86).`; } }
   const R = par.recalque; if(R && !(Number(R.n) >= 1)) return 'Recalque: a quantidade de bombas tem que ser 1 ou mais.';
+  const Dn = par.drenagem; if(Dn && !(Number(Dn.n) >= 1)) return 'Drenagem: a quantidade de bombas tem que ser 1 ou mais.';
   return '';
 }
 Object.assign(TELAS, { vd_aux_cfg: telaAuxCfg });
