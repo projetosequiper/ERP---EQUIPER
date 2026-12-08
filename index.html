@@ -8328,7 +8328,7 @@ async function telaExpress(){
     document.querySelectorAll('[data-xld]').forEach(b => b.onclick = async ev => { ev.stopPropagation(); const r = RASC.find(x => x.id === b.dataset.xld);
       if(!await modal('Excluir?', `Excluir o salvo <b>${esc(r.nome)}</b>? Os orçamentos já gerados a partir dele continuam em Orçamentos.`, [['Cancelar', false], ['Excluir', true, 'pri']])) return;
       const d = await sb.from('express_rascunhos').delete().eq('id', r.id); if(d.error) return aviso('Erro', esc(erroBanco(d.error))); if(X.id === r.id) ST.express = Object.assign(expNovo(), { _lista: true }); toast('Excluído.'); telaExpress(); });
-    document.querySelectorAll('[data-xla]').forEach(b => b.onclick = async ev => { if(ev.target.closest('[data-xld]')) return; ev.stopPropagation(); if(await abreSalvo(b.dataset.xla)) telaExpress(); });
+    document.querySelectorAll('[data-xla]').forEach(b => b.onclick = async ev => { if(ev.target.closest('[data-xld]')) return; ev.stopPropagation(); if(await abreSalvo(b.dataset.xla)){ if(ST.express.aux) ST.express._abreAux = true; telaExpress(); } });   // 08/12: o auxiliado abre direto no dimensionamento
     };
     const desenhaLista = () => { const b = norm(ST.xlBusca || '').trim(), l = b ? RASC.filter(r => txtDe(r).temTudo(b)) : RASC.slice(0, RECENTES);
       $('#xlTit').innerHTML = b ? `Orçamentos express <span class="muted" style="font-weight:400">· ${l.length} encontrado${l.length === 1 ? '' : 's'}</span>` : `Orçamentos express <span class="muted" style="font-weight:400">· mais recentes</span>`;
@@ -8338,11 +8338,25 @@ async function telaExpress(){
     desenhaLista();
     $('#xlBusca').oninput = e => { ST.xlBusca = e.target.value; clearTimeout(e.target._t); e.target._t = setTimeout(desenhaLista, 200); };
     $('#xlNovo').onclick = () => { ST.express = expNovo(); telaExpress(); };
-    if($('#xlAux')) $('#xlAux').onclick = () => { ST.express = Object.assign(expNovo(), { _abreAux: true }); telaExpress(); };
+    if($('#xlAux')) $('#xlAux').onclick = () => { ST.express = Object.assign(expNovo(), { aux: {}, _auxNovo: true }); telaExpress(); };
     if($('#xlVolta')) $('#xlVolta').onclick = () => { X._lista = false; telaExpress(); };
     return;
   }
   X._lista = false;
+  /* 08/12 (Júlio: "a primeira coisa tinha que ser, igual no Express, eu digitar o nome do cliente… e aí verificar se existe um dimensionamento
+     para esse cliente em projetos"): o auxiliado novo começa só com o cliente; escolhido, procura o dimensionamento e abre o auxiliado */
+  if(X._auxNovo && !X.cliente){
+    $('#conteudo').innerHTML = `<div class="card"><h2>🧭 Novo orçamento auxiliado <span class="muted" style="font-weight:400">· primeiro o cliente; o dimensionamento fica salvo no nome dele</span></h2>
+      <div class="barra" style="margin:2px 0 12px"><span style="flex:1"></span>${RASC ? `<button class="btn" id="xAuxLista">← Lista${RASC.length ? ' (' + RASC.length + ')' : ''}</button>` : ''}</div>
+      <div class="campo largo"><span><b>1.</b> Para qual cliente é este orçamento?</span><div id="xCli"></div></div>
+      <p class="muted" style="font-size:12.5px;margin:10px 0 0">Escolhido o cliente, o ERP procura um dimensionamento dele em Projetos e pergunta se você quer puxar.</p></div>`;
+    if($('#xAuxLista')) $('#xAuxLista').onclick = () => { ST.express = Object.assign(expNovo(), { _lista: true }); telaExpress(); };
+    pickEmpresa($('#xCli'), '', async pid => { if(!pid || ST.express !== X) return; X.cliente = pid; delete X._auxNovo;
+      $('#xCli').insertAdjacentHTML('beforeend', '<p class="muted" style="font-size:12.5px">Procurando dimensionamento em Projetos…</p>');
+      const ini = await expAuxDoProjeto(pid); if(ST.express !== X) return;
+      X.aux = Object.assign({}, X.aux || {}, ini || {}); X._abreAux = true; X.sujo = true; telaExpress(); }, { papel: 'cliente', rotulo: 'cliente' });
+    setTimeout(() => { const b = $('#pkBusca'); if(b) b.focus(); }, 50);
+    return; }
   const novaInst = s => { const cfg = s.config || {}, resp = {}; (cfg.perguntas || []).forEach(p => resp[p.id] = p.padrao || (p.opcoes || [])[0] || '');
     return { id: expId('i'), sis: s.id, titulo: s.nome, resp, esc: {} }; };
   const sisDe = i => EXP.sis.find(s => s.id === i.sis);
@@ -8394,10 +8408,10 @@ async function telaExpress(){
   const vazio = !X.cliente && !X.inst.length;
   $('#conteudo').innerHTML = `<div class="card"><h2>Orçamento Express <span class="muted" style="font-weight:400">· escolha o cliente e os sistemas; o ERP monta um orçamento numerado para cada sistema</span></h2>
       <div class="barra" style="margin:2px 0 12px;align-items:center"><span style="flex:1;font-size:13px" id="xEstado">${X.id ? `📄 <b>${esc(X.nome)}</b> <button class="btn peq" id="xRenomear" title="Trocar o título deste orçamento express">✏️ título</button> <span class="muted">· ${X.sujo ? '<b style="color:#b45309">alterado, não salvo</b>' : 'salvo' + (X.salvoEm ? ' em ' + fmtData(X.salvoEm) : '')}</span>` : vazio ? '<span class="muted">Orçamento novo (em branco).</span>' : '<span class="muted">Orçamento novo · <b style="color:#b45309">ainda não salvo</b></span>'}</span>
-        <button class="btn" id="xNovo">+ Novo</button>${RASC ? `<button class="btn" id="xSalvar">💾 Salvar</button><button class="btn" id="xAbrir" title="Voltar à lista dos orçamentos express salvos">← Lista${RASC.length ? ' (' + RASC.length + ')' : ''}</button>` : ''}</div>
+        ${X.aux && typeof expAuxiliado === 'function' ? '<button class="btn pri" id="xAux" title="Abrir o dimensionamento do orçamento auxiliado (banhos, vazão, pressão, aquecimento, piscina, sauna…), alterar e salvar">🧭 Dimensionamento</button>' : ''}<button class="btn" id="xNovo">+ Novo</button>${RASC ? `<button class="btn" id="xSalvar">💾 Salvar</button><button class="btn" id="xAbrir" title="Voltar à lista dos orçamentos express salvos">← Lista${RASC.length ? ' (' + RASC.length + ')' : ''}</button>` : ''}</div>
       <div class="campo largo" data-nao-suja="1"><span><b>1.</b> Cliente</span><div id="xCli"></div></div>
       <div id="xDim" data-nao-suja="1"></div>
-      <div style="margin-top:14px"><span style="font-size:13px"><b>2.</b> O que este orçamento vai ter? Toque para acrescentar um sistema (pode repetir)${typeof expAuxiliado === 'function' ? ' ou use o <button class="btn peq pri" id="xAux" title="Pergunta banhos ao mesmo tempo, vazão do chuveiro e pressão (bomba e aquecedor a gás) e as medidas da sauna (máquina)">🧭 Orçamento auxiliado</button>' : ''}:</span>
+      <div style="margin-top:14px"><span style="font-size:13px"><b>2.</b> O que este orçamento vai ter? Toque para acrescentar um sistema (pode repetir):</span>
         <div class="chips" style="margin-top:6px">${ativos.map(s => `<button class="chip" data-xadd="${s.id}">+ ${esc(s.nome)}</button>`).join('') || '<span class="muted">Nenhum sistema cadastrado. Cadastre em Configuração do Express.</span>'}</div></div></div>
     ${X.inst.map(cartao).join('')}
     <div class="card" style="display:flex;gap:12px;align-items:center;flex-wrap:wrap"><span style="flex:1"><b>3.</b> ${X.inst.length} sistema(s) · total <b style="font-size:17px">${R$(geral)}</b>${X.inst.length ? `<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:6px 0;font-size:13px">Desconto global <select id="xDescT" style="width:auto"><option value="percentual" ${DP || !X.desc ? 'selected' : ''}>%</option><option value="valor" ${X.desc && !DP ? 'selected' : ''}>R$</option></select><input id="xDescV" inputmode="decimal" placeholder="sem desconto" title="Vale para todos os orçamentos deste express. Em R$, o valor é repartido entre eles na proporção do total de cada um." value="${DV ? (DP ? String(DV).replace('.', ',') : numFmt(DV)) : ''}" style="width:110px;text-align:right">${descTot > 0 ? `<span id="xDescR">− ${R$(descTot)} · <b style="font-size:15px">total com desconto ${R$(geral - descTot)}</b></span>` : ''}</div>` : ''}${(X.gerados || []).length ? `<div style="font-size:12.5px;margin-top:2px">Já gerado: ${X.gerados.map(g => `<a href="#" data-xorc2="${g.id}"><b>${numOrc(g.numero)}</b></a> <span class="muted">${esc(g.titulo)}</span>`).join(' · ')}${X.gerados.length > 1 ? ' <button class="btn peq" id="xPdfTodos" title="Um único PDF com todos os orçamentos deste express, um pedido por sistema e o total somado">🖨 PDF único</button>' : ''}${typeof pdfPastaPode === 'function' && pdfPastaPode() ? ' <button class="btn peq" id="xPdfPasta" title="Grava direto na pasta dos pedidos: um PDF de cada pedido' + (X.gerados.length > 1 ? ' e o PDF único com todos' : '') + ', com o nome no padrão">💾 Salvar PDFs na pasta</button>' : ''}</div>` : ''}<div class="muted" style="font-size:12px">Cada sistema vira um orçamento próprio, com o seu número, em Vendas → Orçamentos. Antes de gerar, em cada sistema: troque o valor de qualquer item digitando no campo, e use ⤵ abrir kit para explodir só aquele kit.</div></span>
@@ -8437,10 +8451,8 @@ async function telaExpress(){
   /* 04/12 (Júlio): orçamento auxiliado — banhos, vazão e pressão indicam a bomba e o aquecedor (mod/44c) */
   /* 08/12 (Júlio: "uma forma de salvar um dimensionamento feito no auxiliado"): as respostas ficam em X.aux e são salvas com o orçamento;
      abrir o auxiliado de novo volta com elas, e o sistema que já veio dele é TROCADO (o que não mudou fica como está, com os ajustes feitos à mão) */
-  if($('#xAux')) $('#xAux').onclick = async () => { ST._expAux = X.aux ? JSON.parse(JSON.stringify(X.aux)) : null;
-    const r = await expAuxiliado(); if(!r || ST.express !== X) return;
-    X.aux = JSON.parse(JSON.stringify(ST._expAux || {})); let novos = 0, trocados = 0;
-    r.forEach(a => { const i = novaInst(a.sis); Object.entries(a.resp || {}).forEach(([k, v]) => { if(k in i.resp) i.resp[k] = v; });
+  const aplicaAux = r => { X.aux = JSON.parse(JSON.stringify(ST._expAux || {})); let novos = 0, trocados = 0;
+    (r || []).forEach(a => { const i = novaInst(a.sis); Object.entries(a.resp || {}).forEach(([k, v]) => { if(k in i.resp) i.resp[k] = v; });
       if(a.inst){ i.esc = JSON.parse(JSON.stringify(a.inst.esc || {})); i.mais = JSON.parse(JSON.stringify(a.inst.mais || {})); i.extras = JSON.parse(JSON.stringify(a.inst.extras || [])); }
       else { i.esc[a.g.id] = { eq: a.e.id, n: a.n }; (a.extra || []).forEach(x => i.esc[x.g.id] = { eq: x.e.id, n: x.n }); }
       if(a.dim) i.dim = a.dim; if(a.titulo) i.titulo = a.titulo; i.aux = a.nota; i.doAux = a.k || null;
@@ -8448,8 +8460,19 @@ async function telaExpress(){
       if(ant < 0){ X.inst.push(i); novos++; return; }
       const v = X.inst[ant], igual = v.sis === i.sis && v.aux === i.aux && JSON.stringify(v.esc) === JSON.stringify(i.esc) && JSON.stringify(v.resp) === JSON.stringify(i.resp);
       if(igual) return; i.titulo = v.titulo; if(v.orc) i.orc = { ...v.orc, refaz: true }; X.inst[ant] = i; trocados++; });
-    mexeu(); telaExpress(); toast([novos && novos + ' sistema(s) acrescentado(s)', trocados && trocados + ' trocado(s)'].filter(Boolean).join(' e ') + (novos || trocados ? ' pelo orçamento auxiliado.' : 'Nada mudou no orçamento.')); };
-  if(X._abreAux && $('#xAux')){ delete X._abreAux; setTimeout(() => { if(ST.express === X && $('#xAux')) $('#xAux').click(); }, 0); }
+    mexeu(); return { novos, trocados }; };
+  /* 08/12 (Júlio): o auxiliado é aberto pelo botão da lista (cliente primeiro) e, depois, pelo "🧭 Dimensionamento" daqui.
+     💾 Salvar grava o dimensionamento e os sistemas no salvo do Express SEM gerar propostas (com propostas já geradas, elas recebem a mudança);
+     📄 Gerar propostas monta um orçamento para cada sistema (o mesmo "Gerar orçamentos" do Express). */
+  const abreAux = async () => { ST._expAux = X.aux ? JSON.parse(JSON.stringify(X.aux)) : null;
+    const res = await expAuxiliado({ cliente: (pessoa(X.cliente) || {}).nome || '', gerarTxt: X.inst.some(i => i.orc) ? '📄 Atualizar propostas' : '📄 Gerar propostas',
+      salvar: async out => { if(ST.express !== X) return false; aplicaAux(out); await telaExpress(); if(!X._salvar) return false;
+        const ok = await X._salvar(); if(ok){ if(X._sinc) toast('Dimensionamento salvo · ' + X._sinc + '.'); X._sinc = ''; } await telaExpress(); return ok; } });
+    if(ST.express !== X) return;
+    if(!res){ if(!X.id && !X.inst.length && !X.cliente){ ST.express = Object.assign(expNovo(), { _lista: true }); } telaExpress(); return; }
+    aplicaAux(res.out); X._gerarJa = true; telaExpress(); };
+  if($('#xAux')) $('#xAux').onclick = abreAux;
+  if(X._abreAux){ delete X._abreAux; setTimeout(() => { if(ST.express === X && typeof expAuxiliado === 'function') abreAux(); }, 0); }
   document.querySelectorAll('[data-xadd]').forEach(b => b.onclick = () => { X.inst.push(novaInst(EXP.sis.find(s => s.id === b.dataset.xadd))); mexeu(); telaExpress(); });
   /* 02/12 (Júlio): piscina já dimensionada em Projetos → Dimensionamento entra pronta no Express (aquecedor, filtro, bomba e gerador de cloro) */
   const sPis = EXP.sis.find(s => s.ativo && /piscina/i.test(s.nome));
@@ -8503,6 +8526,7 @@ async function telaExpress(){
       X._sinc = rs.atualizados.length + rs.criados.length ? `${rs.atualizados.length} orçamento(s) atualizado(s)${rs.criados.length ? ' e ' + rs.criados.length + ' criado(s)' : ''}${rs.travados.length ? ' · ' + rs.travados.length + ' já fechado(s) não mudaram' : ''}${rs.mantidos.length ? ' · ' + rs.mantidos.length + ' alterado(s) em Orçamentos ficaram como estão' : ''}` : rs.mantidos.length ? rs.mantidos.length + ' pedido(s) alterado(s) em Orçamentos ficaram como estão' : (rs.travados.length ? 'os orçamentos já estão fechados e não mudaram' : ''); }
     return true; };
   /* antes de trocar o que está na tela: se há algo não salvo, pergunta */
+  X._salvar = () => salvar(false);
   const podeTrocar = async () => { if(vazio || !X.sujo) return true;
     const o = await modal('Orçamento não salvo', 'O que está na tela ainda não foi salvo.', [['Voltar', null], ['Descartar', 'descartar'], ['Salvar antes', 'salvar', 'pri']]);
     if(o === 'salvar') return await salvar(!X.id); return o === 'descartar'; };
@@ -8582,6 +8606,7 @@ async function telaExpress(){
     X.cliente = cli; const res = await sincOrcs(); X.sujo = true; if(RASC) await salvar(false, true);
     await telaExpress(); mostraResultado(res);
   };
+  if(X._gerarJa){ delete X._gerarJa; setTimeout(() => { if(ST.express === X && $('#xGerar')) $('#xGerar').click(); }, 0); }
 }
 /* entrar pelo menu: se não há nada por salvar na tela, abre a LISTA dos expressos (com o + Novo), em vez de voltar ao último */
 async function telaExpressEntrada(){ if(!ST.express.sujo) ST.express._lista = true; return telaExpress(); }
@@ -9720,7 +9745,7 @@ function expAuxPisCorpo(c, cond, r){
 }
 
 /* abre o assistente; devolve [{ sis, g, e, n, resp, nota, extra? }] com o que acrescentar, ou null */
-async function expAuxiliado(){
+async function expAuxiliado(opt){
   await expCarrega(); await expAuxRelePrecos();
   const temP = typeof pressVazao === 'function' && !!expAuxEquip('pressur', () => true), temG = typeof gasOpcoes === 'function' && !!expAuxEquip('^\\s*aquecimento\\s*$', () => true), temS = !!expAuxEquip('sauna', () => true), temB = !!expAuxEquip('boiler', () => true), temC = !!expAuxEquip('recalque', () => true), temD = !!expAuxEquip('drenagem', () => true), temPi = typeof pisEquip === 'function' && !!expAuxEquip('piscina', () => true);
   if(!temP && !temG && !temS && !temB && !temC && !temD && !temPi){ await aviso('Orçamento auxiliado', 'Os sistemas PRESSURIZAÇÃO, AQUECIMENTO, AQUECIMENTO COM BOILER, RECALQUE, DRENAGEM, PISCINA e SAUNA não estão na Configuração do Express.'); return null; }
@@ -10035,7 +10060,10 @@ async function expAuxiliado(){
       <b style="font-size:13.5px">5. Máquina</b>
       <div id="xaResS"></div></div>` : ''}
     ${A.aba === 'R' ? '<div id="xaTR"><div id="xaResR"></div></div>' : ''}`;
-  const pr = modal('🧭 Orçamento auxiliado', `<div id="xaAbas">${telaHtml()}</div>`, [['Cancelar', false], ['Acrescentar ao orçamento', true, 'pri']]);
+  /* 08/12 (Júlio: "primeiro salvar esse dimensionamento, sem gerar propostas ainda… e ter a opção de gerar propostas"): com opt (vindo do
+     Express) os botões são Fechar · 💾 Salvar (salva e continua aberto) · 📄 Gerar propostas (um orçamento por sistema) */
+  const pr = opt ? modal('🧭 Orçamento auxiliado' + (opt.cliente ? ' · ' + opt.cliente : ''), `<div id="xaAbas">${telaHtml()}</div>`, [['Fechar', false], ['💾 Salvar', 'salvar'], [opt.gerarTxt || '📄 Gerar propostas', 'gerar', 'pri']])
+    : modal('🧭 Orçamento auxiliado', `<div id="xaAbas">${telaHtml()}</div>`, [['Cancelar', false], ['Acrescentar ao orçamento', true, 'pri']]);
   const le = ev => { const vm0 = sa.vmodo, bm0 = sa.bmodo, k0 = [A.banhos, A.vz, A.p, JSON.stringify(A.bo), JSON.stringify(A.d)].join('|'), s0 = JSON.stringify(sa), t = ev && ev.target;
     const bEl = t && t.dataset && 'xab' in t.dataset ? t : $('#xaB') || document.querySelector('[data-xab]');
     if(bEl) A.banhos = Math.max(1, Math.min(40, Math.round(num(bEl.value) || 1)));
@@ -10045,7 +10073,8 @@ async function expAuxiliado(){
     if($('#xaBPos')){ const mx = t && (t.id === 'xaBVol' || t.id === 'xaBQ');   // mexeu no volume → deixa de sugerir
       A.bo = { pos: $('#xaBPos').value, solar: $('#xaBSol').checked, recirc: $('#xaBRec').checked, resist: $('#xaBRes').value,   // mesma ordem do estado inicial (a comparação é por texto)
         vol: Number($('#xaBVol').value) || A.bo.vol, q: Math.max(1, Math.min(10, Math.round(num($('#xaBQ').value) || 1))), volAuto: mx ? false : A.bo.volAuto }; }
-    A.press = !!($('#xaCP') && $('#xaCP').checked); A.aquec = !!($('#xaCG') && $('#xaCG').checked); A.sauna = !!($('#xaCS') && $('#xaCS').checked); A.boiler = !!($('#xaCB') && $('#xaCB').checked); A.recalque = !!($('#xaCC') && $('#xaCC').checked); A.drenagem = !!($('#xaCD') && $('#xaCD').checked);
+    /* 08/12: só a aba aberta está na tela — a marca "Incluir" das outras fica como está */
+    [['#xaCP', 'press'], ['#xaCG', 'aquec'], ['#xaCS', 'sauna'], ['#xaCB', 'boiler'], ['#xaCC', 'recalque'], ['#xaCD', 'drenagem']].forEach(([id, k]) => { if($(id)) A[k] = $(id).checked; });
     { const u = uDe(A.aba); if(u && $('#xaObs')) u.obs = $('#xaObs').value.trim(); }
     if($('#xaSegue')){ A.segue = $('#xaSegue').checked; if(A.segue && P0()){ A.banhos = P0().banhos; A.vz = P0().vz; } }
     const rc0 = JSON.stringify(A.rc); document.querySelectorAll('[data-xrc]').forEach(el => { A.rc[el.dataset.xrc] = el.type === 'checkbox' ? el.checked : el.value; });
@@ -10108,9 +10137,23 @@ async function expAuxiliado(){
     s.onchange = () => { const d = T.find(x => x.id === s.value); if(!d) return; const P = d.dados.pis || {}, L = pisCorposDe(P, d.dados.naoAplica); if(!L.length) return;
       A.pi.corpos = L; A.pi.P = pisCondDe(P); A.pi.dim = { id: d.id, obra: d.obra_id };
       A.piscina = true; $('#xaCPi').checked = true; $('#xaPiDimTxt').textContent = 'puxado de Projetos: ' + nomeDe(d); piRefaz(); }; }, () => {}); }
+  if(opt){ const bs = [...$('#mBtns').children], msg = t => { let m = $('#xaMsg'); if(!m){ $('#mBtns').insertAdjacentHTML('afterbegin', '<span id="xaMsg" style="flex:1;font-size:12.5px;align-self:center;margin-right:8px"></span>'); m = $('#xaMsg'); } m.innerHTML = t; };
+    const foto = () => { guarda(); return JSON.stringify(A); };
+    let base = foto(), avisou = false;
+    const fecha0 = bs[0].onclick;
+    bs[0].onclick = () => { try{ le(); }catch(e){} if(foto() !== base && !avisou){ avisou = true; msg('<b style="color:#b45309">Há alterações não salvas.</b> Toque em 💾 Salvar, ou em Fechar de novo para sair sem salvar.'); return; } fecha0(); };
+    bs[1].onclick = async () => { try{ le(); }catch(e){} const out = saida(); bs[1].disabled = true; bs[1].textContent = 'Salvando…';
+      let ok = false; try{ ok = await opt.salvar(out); }catch(e){ console.error(e); }
+      bs[1].disabled = false; bs[1].textContent = '💾 Salvar';
+      if(ok){ base = foto(); avisou = false; msg('✓ Dimensionamento salvo às ' + new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) + (out.length ? ` · ${out.length} sistema(s), propostas ainda não geradas` : '')); }
+      else if(ok === false) msg('<b style="color:var(--verm)">Não foi possível salvar.</b>'); }; }
   const okR = await pr; if(box) box.classList.remove('larga');
   if(!okR) return null;
-  const out = [];
+  if(opt) return { acao: okR, out: saida() };
+  const out = saida();
+  if(!out.length) await aviso('Nada para acrescentar', 'Marque "Incluir no orçamento" em pelo menos uma aba e escolha o modelo.');
+  return out.length ? out : null;
+  function saida(){ const out = [];
   todas((T, u, i, e, E) => { const n0 = out.length;
   if(A.press && E.P && E.P.sel){ const o = E.P.sel; out.push({ k: 'press', sis: o.sis, g: o.g, e: o.e, n: o.n, nota: `${A.banhos} banho(s) de ${A.vz} L/min a ${String(A.p).replace('.', ',')} bar` }); }
   if(A.aquec && E.G && E.G.sel){ const o = E.G.sel; out.push({ k: 'aquec', sis: o.sis, g: o.g, e: o.e, n: o.n, resp: o.resp, nota: `${A.banhos} banho(s) de ${A.vz} L/min a ${expAuxFmt(E.C.tmix, 1)} °C (fria ${expAuxFmt(E.C.taf, 1)} °C): ${expAuxFmtK(E.C.kcalh)} kcal/h${o.n > 1 ? ', cascata MEC' : ''}` }); }
@@ -10122,8 +10165,31 @@ async function expAuxiliado(){
   const EP = escolhas('Pi');
   if(A.piscina && EP.Pi) EP.Pi.forEach(({ c, R: X }, i) => { if(!X || X.vazio) return;
     out.push({ k: 'piscina:' + c.id, sis: X.fin.sis, inst: X.fin.inst, resp: X.fin.resp, titulo: pisNome(c), dim: i === 0 ? A.pi.dim || null : null, nota: piNota(c, X) }); });
-  if(!out.length) await aviso('Nada para acrescentar', 'Marque "Incluir no orçamento" em pelo menos uma aba e escolha o modelo.');
-  return out.length ? out : null;
+  return out; }
+}
+
+/* 08/12 (Júlio: "selecionado o cliente, o sistema verifica se existe um dimensionamento para esse cliente em projetos… avisar e perguntar
+   se eu quero puxar"): devolve o começo do auxiliado — {} (do zero) ou o que deu para puxar (piscina por corpos e tipo de gás) */
+async function expAuxDoProjeto(pid){
+  if(typeof pisDimsDoCliente !== 'function') return {};
+  let L = []; try{ L = await pisDimsDoCliente(pid, true); }catch(e){}
+  if(!L.length) return {};
+  const nomeDe = d => [(typeof obra === 'function' && obra(d.obra_id) || {}).nome, d.titulo].filter(Boolean).join(' · ') || 'Dimensionamento';
+  const oQue = d => { const D = d.dados || {}, na = D.naoAplica || {}, t = [];
+    if(typeof pisTemPiscina === 'function' && pisTemPiscina(D)){ const C = pisCorposDe(D.pis || {}, na); if(C.length) t.push(C.map(c => String((PIS_TIPOS.find(x => x[0] === c.tipo) || [, "corpo d'água"])[1]).toLowerCase() + (pisN(c.vol) > 0 ? ' ' + expAuxFmt(pisN(c.vol)) + ' m³' : '')).join(' + ')); }
+    if(D.gas && /^(GN|GLP)$/.test(D.gas.gas) && !na.gas) t.push('gás ' + D.gas.gas);
+    return t; };
+  let esc1 = null;
+  const pr = modal('📐 Dimensionamento em Projetos', `<p style="margin-top:0">Este cliente tem ${L.length === 1 ? 'um dimensionamento' : L.length + ' dimensionamentos'} em <b>Projetos → Dimensionamento</b>. Quer puxar para preencher o orçamento auxiliado?</p>
+    ${L.map(d => { const t = oQue(d); return `<div style="display:flex;gap:10px;align-items:center;border:1px solid var(--borda);border-radius:10px;padding:8px 10px;margin:6px 0"><span style="flex:1"><b>${esc(nomeDe(d))}</b><br><span class="muted" style="font-size:12.5px">${t.length ? 'Dá para puxar: ' + esc(t.join(' · ')) : 'Nada que o auxiliado use (por enquanto ele puxa a piscina e o tipo de gás)'}${d.atualizado_em ? ' · atualizado em ' + esc(fmtData(d.atualizado_em)) : ''}</span></span>
+      <button class="btn peq pri" data-xapj="${esc(d.id)}" ${t.length ? '' : 'disabled'}>Puxar este</button></div>`; }).join('')}`, [['Não, começar do zero', 'zero']]);
+  document.querySelectorAll('[data-xapj]').forEach(b => b.onclick = () => { esc1 = L.find(x => x.id === b.dataset.xapj); $('#mBtns button').click(); });
+  await pr; if(!esc1) return {};
+  const D = esc1.dados || {}, na = D.naoAplica || {}, A = { doDim: { id: esc1.id, nome: nomeDe(esc1) } };
+  if(typeof pisTemPiscina === 'function' && pisTemPiscina(D)){ const P = D.pis || {}, C = pisCorposDe(P, na);
+    if(C.length){ A.piscina = true; A.pi = { corpos: C, P: pisCondDe(P), r: {}, dim: { id: esc1.id, obra: esc1.obra_id } }; A.aba = 'Pi'; } }
+  if(D.gas && /^(GN|GLP)$/.test(D.gas.gas) && !na.gas) A.gas = D.gas.gas;
+  return A;
 }
 
 /* ============ Configuração do orçamento auxiliado (04/12 — pedido do Júlio) ============
