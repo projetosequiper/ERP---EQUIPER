@@ -1266,13 +1266,14 @@ table.r-t{width:100%;border-collapse:collapse;font-size:8.8pt;break-inside:auto}
         <h2>Dados do gerador</h2>
         <div class="grade">
           <label class="campo c3">Corpo d'água<select id="pcl-corpo"><option value="pool">Piscina</option><option value="spa">Spa</option></select></label>
+          <label class="campo c3">Linha Tholz<select id="pcl-linha"><option value="pro">THC PRO</option><option value="adv">THC PRO advanced · 2 sensores a mais e bomba dosadora</option></select></label>
           <label class="campo c3">Margem da capacidade<span class="unid"><input id="pcl-margem" type="number" min="0" step="1" inputmode="decimal"><b>%</b></span></label>
         </div>
       </section>
       <section class="etapas"><article class="etapa"><div class="num">1</div><div><div class="etapa-cab"><h3>Gerador de cloro</h3><span class="nbr">tabela de geradores</span></div><div id="pcl-res"></div></div></article></section>
       <details class="catalogo" id="cg-cat">
         <summary>Geradores de cloro · adicionar, remover e editar</summary>
-        <p class="fonte">O gerador escolhido é o primeiro, em ordem de volume, cujo volume nominal com a margem cobre o dobro do volume da piscina ou do spa.</p>
+        <p class="fonte">O gerador escolhido é o primeiro, em ordem de volume, cujo volume nominal com a margem cobre o dobro do volume da piscina ou do spa. Com a linha "THC PRO advanced" o nome ganha "advanced" (mesmos volumes).</p>
         <div class="rolar"><table class="cat-tab"><thead><tr><th>Modelo</th><th>Volume nominal (m³)</th><th>Potência (W)</th><th>Vazão (m³/h)</th><th>Pressão máx. (mca)</th><th></th></tr></thead><tbody id="cg-corpo"></tbody></table></div>
         <button class="add" type="button" id="cg-add">Adicionar</button>
         <p class="dica"><button class="lnk" type="button" id="cg-reset">Restaurar tabela original</button></p>
@@ -2213,7 +2214,7 @@ function estadoNovo(){
     cgl:{itens:[], base:"media", vap:"pratica", cil:"", qtdUso:"", reserva:true, respId:"", resp:"", crea:"", doc:"", rev:"00", obs:""},
     res:{linhas:[{tipo:"res50m", qtd:""}], cisterna:true, superior:true, adotado:3, respId:"", resp:"", crea:"", doc:"", rev:"00", obs:""},
     pis:{pool:{vol:"", temp:30}, spa:{vol:"", temp:35}, construcao:1, capa:2, vento:3, tar:15, uso:2, periodo:1, freq:2, desclas:2, escala:2, dT:0, hMaxPool:24, hMaxSpa:4, poolspa:false, bcPS:"", alvo:3, fator24:0.2,
-      custos:{ele:1.2, glp:8.46, gn:9.5, diesel:6.71}, filtro:{corpo:"pool", tempo:6, aquecida:true, bc:"", nbc:1, inst:"paralelo"}, cloro:{corpo:"pool", margem:10},
+      custos:{ele:1.2, glp:8.46, gn:9.5, diesel:6.71}, filtro:{corpo:"pool", tempo:6, aquecida:true, bc:"", nbc:1, inst:"paralelo"}, cloro:{corpo:"pool", margem:10, linha:"pro"},
       hidro:{vazBico:5, ralo:"lat50", conjuntos:[{nome:"Conjunto 1", bicos:""}]}, respId:"", resp:"", crea:"", doc:"", rev:"00", obs:""},
     ele:{cabo:"Gsette", taxa:"planilha", dutoPad:"rigido", dmin:1, els:[], alims:[], respId:"", resp:"", crea:"", doc:"", rev:"00", obs:""},
     est:{decl:1, dmin:100, caixas:[], saidas:[], ligacoes:[], respId:"", resp:"", crea:"", doc:"", rev:"00", obs:""},
@@ -6553,7 +6554,9 @@ const CAT_FILTRO = catalogoLocal("equiper-pis-filtros", [["Filtro Cantabric D400
   ["2x Filtro Cantabric D600",31,"Alaska 2 cv"],["2x Filtro Cantabric D750",45,"Alaska 3 cv"],["3x Filtro Cantabric D750",67,"Maxim 3,5 cv"]].map(([n,vaz,bomba])=>({n, vaz, bomba})));
 const filtros = () => CAT_FILTRO.get().filter(f=>f.n && num(f.vaz)>0).sort((a,b)=>num(a.vaz)-num(b.vaz)).map(f=>[f.n, num(f.vaz), f.bomba||"—"]);
 // Geradores de cloro Tholz: volume nominal (m³), modelo, potência (W), vazão (m³/h), pressão máxima (mca)
-const CAT_GERADOR = catalogoLocal("equiper-pis-geradores", [[30,"THC30",270,3.2],[45,"THC45",270,3.2],[60,"THC60",600,3.2],[80,"THC80",600,3.2],[90,"2xTHC45",540,6.4],[120,"2xTHC60",1200,6.4],[160,"2xTHC80",1200,6.4],[180,"3xTHC60",1800,9.6],[240,"3xTHC80",1800,9.6],[320,"4xTHC80",2400,12.8]]
+/* 08/12 (Júlio): "a Tholz mudou para a linha THC PRO e lançou o THC100" — tabela nova (chave nova: quem tinha a tabela antiga guardada
+   neste computador passa a ver a nova). THC100 PRO: potência e vazão copiadas do THC80 até conferir na ficha da Tholz. */
+const CAT_GERADOR = catalogoLocal("equiper-pis-geradores-v2", [[30,"THC30 PRO",270,3.2],[45,"THC45 PRO",270,3.2],[60,"THC60 PRO",600,3.2],[80,"THC80 PRO",600,3.2],[90,"2xTHC45 PRO",540,6.4],[100,"THC100 PRO",600,3.2],[120,"2xTHC60 PRO",1200,6.4],[160,"2xTHC80 PRO",1200,6.4],[180,"3xTHC60 PRO",1800,9.6],[200,"2xTHC100 PRO",1200,6.4],[240,"3xTHC80 PRO",1800,9.6],[300,"3xTHC100 PRO",1800,9.6],[320,"4xTHC80 PRO",2400,12.8],[400,"4xTHC100 PRO",2400,12.8]]
   .map(([v,m,w,q])=>({m, v, w, q, p:20})));
 const geradores = () => CAT_GERADOR.get().filter(g=>g.m && num(g.v)>0).sort((a,b)=>num(a.v)-num(b.v)).map(g=>[num(g.v), g.m, num(g.w), num(g.q), num(g.p)]);
 // Hidromassagem (aba Bombas)
@@ -6617,7 +6620,8 @@ function calcFiltro(){
 }
 function calcCloro(){
   const P = S.pis, C = P.cloro, corpo = C.corpo==="spa" ? "spa" : "pool", V = num(P[corpo].vol), marg = num(C.margem)/100;
-  const nec = 2*V, lista = geradores().map(([v,m,w,q,pm])=>({v, m, w, q, pm, cap: v*(1+marg)}));
+  const adv = C.linha==="adv", nomeL = m => !adv ? m : /PRO\s*$/i.test(m) ? m + " advanced" : m + " PRO advanced";   // 08/12: THC PRO advanced (2 sensores a mais e bomba dosadora)
+  const nec = 2*V, lista = geradores().map(([v,m,w,q,pm])=>({v, m: nomeL(m), w, q, pm, cap: v*(1+marg)}));
   const g = lista.find(x=>x.cap >= nec) || null;
   return {corpo, V, nec, marg, lista, g, erro: !(V>0) ? "Informe o volume" : !g ? "Volume muito grande — consultar" : null};
 }
@@ -6789,7 +6793,7 @@ function preencherPis(){
   ENERGIAS.forEach(([k])=>{ $("pis-c-"+k).value = P.custos[k]; });
   $("pfi-corpo").value = P.filtro.corpo; $("pfi-tempo").value = P.filtro.tempo; $("pfi-aq").checked = !!P.filtro.aquecida;
   renderBCcat(); $("pfi-bc").value = P.filtro.bc; $("pfi-nbc").value = P.filtro.nbc; $("pfi-inst").value = P.filtro.inst;
-  $("pcl-corpo").value = P.cloro.corpo; $("pcl-margem").value = P.cloro.margem;
+  $("pcl-corpo").value = P.cloro.corpo; $("pcl-margem").value = P.cloro.margem; $("pcl-linha").value = P.cloro.linha==="adv" ? "adv" : "pro";
   $("phi-vaz").value = P.hidro.vazBico; $("phi-ralo").value = P.hidro.ralo;
   $("q-doc").value = P.doc; $("q-rev").value = P.rev; $("q-obs").value = P.obs;
   renderPhiLista();
@@ -6808,7 +6812,7 @@ function ligarPis(){
     else if(id==="pfi-corpo") P().filtro.corpo = t.value; else if(id==="pfi-tempo") P().filtro.tempo = t.value;
     else if(id==="pfi-aq") P().filtro.aquecida = t.checked; else if(id==="pfi-bc") P().filtro.bc = t.value;
     else if(id==="pfi-nbc") P().filtro.nbc = t.value; else if(id==="pfi-inst") P().filtro.inst = t.value;
-    else if(id==="pcl-corpo") P().cloro.corpo = t.value; else if(id==="pcl-margem") P().cloro.margem = t.value;
+    else if(id==="pcl-corpo") P().cloro.corpo = t.value; else if(id==="pcl-margem") P().cloro.margem = t.value; else if(id==="pcl-linha") P().cloro.linha = t.value;
     else if(id==="phi-vaz") P().hidro.vazBico = t.value; else if(id==="phi-ralo") P().hidro.ralo = t.value;
     else if(/^q-(doc|rev|obs)$/.test(id)){ P()[id.slice(2)] = t.value; salvar(); return; }
     else if(t.dataset.hc){ const i = +t.closest(".pis-cj").dataset.i; P().hidro.conjuntos[i][t.dataset.hc] = t.value; }

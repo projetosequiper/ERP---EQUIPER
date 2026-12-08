@@ -9151,9 +9151,16 @@ const PIS_FILTROS = [
   { n: '2x Cantabric D600', vaz: 31, cod: '007007', q: 2, bomba: '006492', bn: 'Alaska 2 cv' },
   { n: '2x Cantabric D750', vaz: 45, cod: '006617', q: 2, bomba: '007035', bn: 'Alaska 3 cv' },
   { n: '3x Cantabric D750', vaz: 67, cod: '006617', q: 3, bomba: '006333', bn: 'Maxim 3,5 cv' } ];
-/* geradores de cloro Tholz: volume nominal (m³), código, quantidade */
-const PIS_CLORO = [[30, '008114', 1, 'THC30'], [45, '008115', 1, 'THC45'], [60, '008116', 1, 'THC60'], [80, '008117', 1, 'THC80'], [90, '008115', 2, '2xTHC45'],
-  [120, '008116', 2, '2xTHC60'], [160, '008117', 2, '2xTHC80'], [180, '008116', 3, '3xTHC60'], [240, '008117', 3, '3xTHC80'], [320, '008117', 4, '4xTHC80']];
+/* geradores de cloro Tholz: volume nominal (m³), código THC PRO, quantidade, modelo, código THC PRO advanced.
+   08/12 (Júlio): "a Tholz mudou para a linha THC PRO e lançou o THC100; ainda tem o THC PRO advanced, que tem 2 sensores a mais e bomba dosadora" */
+const PIS_CLORO = [[30, '008114', 1, 'THC30', '008109'], [45, '008115', 1, 'THC45', '008111'], [60, '008116', 1, 'THC60', '008119'], [80, '008117', 1, 'THC80', '008120'],
+  [90, '008115', 2, '2xTHC45', '008111'], [100, '008118', 1, 'THC100', '008121'], [120, '008116', 2, '2xTHC60', '008119'], [160, '008117', 2, '2xTHC80', '008120'],
+  [180, '008116', 3, '3xTHC60', '008119'], [200, '008118', 2, '2xTHC100', '008121'], [240, '008117', 3, '3xTHC80', '008120'], [300, '008118', 3, '3xTHC100', '008121'],
+  [320, '008117', 4, '4xTHC80', '008120'], [400, '008118', 4, '4xTHC100', '008121']];
+const PIS_CLORO_LINHAS = [['pro', 'THC PRO'], ['adv', 'THC PRO advanced (2 sensores a mais e bomba dosadora)']];
+/* gerador para o volume V (m³) com a margem (0,10 = 10%): capacidade ≥ 2 × V. linha 'adv' = THC PRO advanced */
+function pisCloroDe(V, marg, linha){ const g = V > 0 ? PIS_CLORO.find(x => x[0] * (1 + marg) >= 2 * V) : null; if(!g) return null; const adv = linha === 'adv';
+  return { cod: adv ? g[4] : g[1], q: g[2], nome: g[3] + (adv ? ' PRO advanced' : ' PRO'), vol: g[0] }; }
 const PIS_F_AGUA = { 20: 0.1, 21: 0.15, 22: 0.2, 23: 0.25, 24: 0.2, 25: 0.3, 26: 0.4, 27: 0.5, 28: 0.6, 29: 0.7, 30: 0.8, 31: 0.9, 32: 1, 33: 1.1, 34: 1.2, 35: 1.3, 36: 1.4, 37: 1.5, 38: 1.6, 39: 1.7, 40: 1.8 };
 const PIS_F_VOL = [[30, 1], [60, 1.003], [90, 1.005], [120, 1.007], [150, 1.01], [180, 1.013], [210, 1.017], [240, 1.02], [270, 1.024], [300, 1.028], [330, 1.033], [360, 1.039], [390, 1.045], [420, 1.052],
   [450, 1.06], [480, 1.07], [510, 1.08], [540, 1.095], [570, 1.112], [600, 1.135], [Infinity, 1.17]];
@@ -9163,7 +9170,7 @@ const pisN = v => typeof v === 'number' ? (isFinite(v) ? v : 0) : (parseFloat(St
 const pisOpc = (k, v) => PIS_OPC[k][String(v)] || PIS_OPC[k][1];
 /* piscina sem dimensionamento: só volume e temperatura, com as condições padrão do Dimensionamento */
 const pisPadrao = (vol, temp) => ({ pool: { vol: vol, temp: temp || 30 }, spa: { vol: '', temp: 35 }, construcao: 1, capa: 2, vento: 3, tar: 15, uso: 2, periodo: 1, desclas: 2, hMaxPool: 24, hMaxSpa: 4,
-  fator24: 0.2, filtro: { corpo: 'pool', tempo: 6, aquecida: true, bc: '', nbc: 1, inst: 'paralelo' }, cloro: { corpo: 'pool', margem: 10 } });
+  fator24: 0.2, filtro: { corpo: 'pool', tempo: 6, aquecida: true, bc: '', nbc: 1, inst: 'paralelo' }, cloro: { corpo: 'pool', margem: 10, linha: 'pro' } });
 /* carga térmica (kcal/h) */
 function pisQ(P, corpo){
   const c = (P || {})[corpo] || {}, V = pisN(c.vol); if(!(V > 0)) return 0;
@@ -9208,7 +9215,7 @@ function pisEquip(dados){
     const f = pisFiltroLinha(P, m ? m.vmin : (c && c.bc ? c.bc.vmin : 0), n);
     if(f){ out.push({ papel: 'filtro', cod: f.cod, q: f.q, nome: f.n }); out.push({ papel: 'bomba do filtro', cod: f.bomba, q: 1, nome: f.bn }); } }
   if(!na.pcl){ const C = P.cloro || {}, V = pisN((P[C.corpo === 'spa' ? 'spa' : 'pool'] || {}).vol), marg = pisN(C.margem == null ? 10 : C.margem) / 100;
-    const g = V > 0 ? PIS_CLORO.find(x => x[0] * (1 + marg) >= 2 * V) : null; if(g) out.push({ papel: 'gerador de cloro', cod: g[1], q: g[2], nome: g[3] }); }
+    const g = pisCloroDe(V, marg, C.linha); if(g) out.push({ papel: 'gerador de cloro', cod: g.cod, q: g.q, nome: g.nome }); }
   return { itens: out, carga: c };
 }
 const pisTemPiscina = dados => !!(dados && dados.pis && (pisN((dados.pis.pool || {}).vol) > 0 || pisN((dados.pis.spa || {}).vol) > 0));
@@ -9675,11 +9682,11 @@ const PIS_ADIC = [['desinf', '🧪 Desinfecção'], ['ilum', '💡 Iluminação'
 const PIS_HIDRO_BICOS = { 'maxim 5,5 cv': 16, 'maxim 4,5 cv': 13, 'maxim 3,5 cv': 12, 'alaska 3 cv': 8, 'alaska 2 cv': 6 };   // bicos por bomba (Dimensionamento → Hidromassagem)
 const PIS_GR = { filtro: /^Filtração$/i, bomba: /^Filtração · bomba/i, desinf: /^Desinfecção/i, ilum: /^Iluminação/i, cascata: /^Cascata/i, borda: /^Borda/i,
   hidro: /^Hidromassagem · bomba/i, acion: /^Hidromassagem · acionamento/i, bicos: /^Dispositivos de inox · hidro/i, aquec: /^Aquecimento · elétrico/i };
-const pisNovoCorpo = () => ({ id: expId('c'), tipo: '', vol: '', volS: '', temp: '', tempS: '', op: {}, filtroT: '6', margem: '10', il: { eq: '', n: '2' }, ca: { eq: '' }, bo: { eq: '' }, hi: { bicos: '6', ac: '' }, sel: null });
+const pisNovoCorpo = () => ({ id: expId('c'), tipo: '', vol: '', volS: '', temp: '', tempS: '', op: {}, filtroT: '6', margem: '10', cloroL: 'pro', il: { eq: '', n: '2' }, ca: { eq: '' }, bo: { eq: '' }, hi: { bicos: '6', ac: '' }, sel: null });
 /* corpos d'água a partir de um dimensionamento de Projetos (ou do formato antigo do auxiliado) */
 function pisCorposDe(P, na){
   P = P || {}; na = na || {}; const vp = pisN((P.pool || {}).vol), vs = pisN((P.spa || {}).vol), L = [], t = (v, d) => v == null || v === '' ? d : String(v);
-  const base = tipo => Object.assign(pisNovoCorpo(), { tipo, filtroT: t((P.filtro || {}).tempo, '6'), margem: t((P.cloro || {}).margem, '10'), op: { aquec: !na.paq, desinf: !na.pcl } });
+  const base = tipo => Object.assign(pisNovoCorpo(), { tipo, filtroT: t((P.filtro || {}).tempo, '6'), margem: t((P.cloro || {}).margem, '10'), cloroL: (P.cloro || {}).linha === 'adv' ? 'adv' : 'pro', op: { aquec: !na.paq, desinf: !na.pcl } });
   if(vp > 0 && vs > 0 && P.poolspa) L.push(Object.assign(base('poolspa'), { vol: t(vp), volS: t(vs), temp: t(P.pool.temp, '30'), tempS: t(P.spa.temp, '35'), sel: P.bcPS || null }));
   else { if(vp > 0) L.push(Object.assign(base('piscina'), { vol: t(vp), temp: t(P.pool.temp, '30'), sel: P.pool.bcSel || null }));
     if(vs > 0) L.push(Object.assign(base('spa'), { vol: t(vs), temp: t(P.spa.temp, '35'), sel: P.spa.bcSel || null })); }
@@ -9739,8 +9746,8 @@ function expAuxPisCorpo(c, cond, r){
   // filtração (obrigatória): volume ÷ tempo ou a vazão da bomba de calor, + 2 m³/h
   const taxa = V / Math.max(0.5, pisN(c.filtroT) || 6), vAq = bc ? bc.b.vmin * bc.b.q : 0, adot = Math.max(taxa, vAq) + 2, f = PIS_FILTROS.find(x => adot < x.vaz) || null;
   if(f){ add('filtro', f.cod, f.q, f.n, PIS_GR.filtro); add('filtro', f.bomba, 1, f.bn, PIS_GR.bomba); } else avisos.filtro = `Vazão de ${expAuxFmt(adot, 1)} m³/h passa do maior filtro da tabela.`;
-  if(op.desinf){ const mg = pisN(c.margem) / 100, g = PIS_CLORO.find(x => x[0] * (1 + mg) >= 2 * V);
-    if(g) add('desinf', g[1], g[2], g[3], PIS_GR.desinf); else avisos.desinf = 'Volume maior que o maior gerador de cloro da tabela.'; }
+  if(op.desinf){ const g = pisCloroDe(V, pisN(c.margem) / 100, c.cloroL);
+    if(g) add('desinf', g.cod, g.q, g.nome, PIS_GR.desinf); else avisos.desinf = 'Volume maior que o maior gerador de cloro da tabela.'; }
   const umDe = (m, gre, sel, q) => { const L = pisEqsDe(cfg, gre), e = L.find(x => x.id === sel) || L[0]; if(e) add(m, expCod(e.codigo), q, e.nome, gre); else avisos[m] = 'Nenhum equipamento com preço na Configuração do Express.'; return e; };
   if(op.ilum){ const n = Math.max(1, Math.round(pisN(c.il.n)) || 1); umDe('ilum', PIS_GR.ilum, c.il.eq, n); }
   if(op.cascata) umDe('cascata', PIS_GR.cascata, c.ca.eq, 1);
@@ -9975,7 +9982,7 @@ async function expAuxiliado(opt){
   const modBox = (c, m, tit, campos, cor) => `<div style="border:1px solid #e5e7eb;border-left:4px solid ${cor};border-radius:10px;padding:8px 11px;margin-top:8px;background:#fff">
       <b style="font-size:13px">${tit}</b>${campos ? `<div class="grade" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin-top:4px">${campos}</div>` : ''}<div id="xaPm-${c.id}-${m}" style="margin-top:4px"></div></div>`;
   const corpoHtml = (c, i) => { const ps = c.tipo === 'poolspa', op = c.op || {}, rotV = { piscina: 'Volume da piscina (m³)', spa: 'Volume do spa (m³)', espelho: "Volume do espelho d'água (m³)", poolspa: 'Volume da piscina (m³)' }[c.tipo];
-    const mod = { desinf: () => modBox(c, 'desinf', '🧪 Desinfecção · gerador de cloro', pcIn(c, 'margem', 'Margem da capacidade (%)'), '#0891b2'),
+    const mod = { desinf: () => modBox(c, 'desinf', '🧪 Desinfecção · gerador de cloro', pcSel(c, 'cloroL', 'Linha Tholz', PIS_CLORO_LINHAS) + pcIn(c, 'margem', 'Margem da capacidade (%)'), '#0891b2'),
       ilum: () => modBox(c, 'ilum', '💡 Iluminação', pcSel(c, 'il.eq', 'Modelo', eqOps(PIS_GR.ilum)) + pcIn(c, 'il.n', 'Quantidade de LEDs'), '#ca8a04'),
       cascata: () => modBox(c, 'cascata', '⛲ Cascata · bomba separada', pcSel(c, 'ca.eq', 'Bomba', eqOps(PIS_GR.cascata)), '#7c3aed'),
       borda: () => modBox(c, 'borda', '♾️ Borda infinita · caixa de compensação', pcSel(c, 'bo.eq', 'Bomba', eqOps(PIS_GR.borda)), '#4f46e5'),
