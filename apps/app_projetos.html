@@ -1147,6 +1147,22 @@
   .banner-versao{position:fixed; left:50%; bottom:calc(16px + env(safe-area-inset-bottom, 0px)); transform:translateX(-50%); z-index:9200; background:#047857; color:#fff; padding:10px 14px; border-radius:var(--r-md); box-shadow:var(--shadow-lg); font-size:13.5px; display:flex; gap:10px; align-items:center;}
   .banner-versao button{border:1px solid #fff; background:transparent; color:#fff; border-radius:6px; padding:4px 10px; cursor:pointer;}
   .hist-mini{font-size:11.5px; color:var(--ink-soft); margin:8px 0 4px; line-height:1.4;}
+  /* etapas (08/12): o mesmo cliente + disciplina vira um cartão só; as tarefas anteriores ficam aqui */
+  .etapa-tag{font-size:10px; font-weight:700; color:var(--blue-deep, #1d4ed8); background:var(--paper); border:1px solid var(--border); border-radius:10px; padding:1px 6px; white-space:nowrap;}
+  .etapas-ant{margin:8px 0 4px; border-top:1px dashed var(--border); padding-top:6px; cursor:default;}
+  .etapas-ant .etapas-tit{font-size:11.5px; font-weight:700; color:var(--ink-soft); margin-bottom:4px;}
+  .etapa-ant{font-size:11.5px; border:1px solid var(--border); border-radius:6px; padding:4px 7px; margin:4px 0; background:var(--paper);}
+  .etapa-ant summary{cursor:pointer; color:var(--ink);}
+  .etapa-ant .etapa-obs1{color:var(--ink-soft); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; margin-left:14px;}
+  .etapa-ant .etapa-obs{white-space:pre-wrap; color:var(--ink); margin:6px 0 2px; overflow-wrap:anywhere;}
+  .etapa-ant .etapa-mini{color:var(--ink-soft); margin-top:3px;}
+  .etapa-cont{border:1px solid var(--border); border-radius:6px; padding:8px 10px; margin:4px 0; font-size:12.5px; background:var(--paper);}
+  .etapa-cont select{margin-top:6px; width:100%;}
+  .etapa-cont .etapa-aviso{margin-top:6px; color:var(--amber); line-height:1.45;}
+  .unif-grupo{border:1px solid var(--border); border-radius:8px; padding:9px 11px; margin:8px 0; font-size:12.5px;}
+  .unif-grupo table{width:100%; border-collapse:collapse; margin:6px 0;}
+  .unif-grupo td{padding:3px 4px; border-top:1px solid var(--border); vertical-align:top;}
+  .unif-grupo .unif-depois{color:var(--ink-soft); margin:4px 0 8px; line-height:1.4;}
 </style>
 
 <button id="botaoInstalar" type="button" style="display:none;">⬇ Baixar app</button>
@@ -1545,6 +1561,7 @@ window.__ponteCfg={tabela:'app_projetos_nos',prefixo:'ERPTESTE::',nome:'app de P
     <div class="toolbar" id="toolbarQuadro">
       <input type="text" id="fSearch" placeholder="Buscar cliente, disciplina ou texto das observações" style="min-width:220px" />
       <button class="btn secondary small" id="btnFiltrosToggle" type="button">⚙ Filtros</button>
+      <button class="btn secondary small" id="btnUnificar" type="button" style="display:none" title="Juntar as tarefas repetidas do mesmo cliente e disciplina num cartão só (só a diretoria vê)">🔗 Unificar repetidas</button>
       <div id="fSelWrap">
         <select id="fResp"><option value="">Todos os responsáveis</option></select>
         <select id="fTipo"><option value="">Todas as disciplinas</option></select>
@@ -3219,6 +3236,7 @@ function semAcento(t){ return String(t==null?'':t).normalize('NFD').replace(/[\u
       var pj = state.projetos.find(function(p){ return p.id === t.projetoId; }) || { nome:'(projeto removido)', cliente:'' };
       return Object.assign({}, t, { projetoNome: pj.nome, cliente: pj.cliente });
     }).filter(function(t){
+      if(t.unificada && !t.dataConclusao) return false;   // etapa juntada que estava aberta: só aparece no histórico do cartão
       if(nomeProjetistaAtual){
         var podeVerFechar = !!((state.permissoesProjetista||{})[nomeProjetistaAtual]||{}).fecharQuadro;
         var ehDoProjetista = t.responsavel === nomeProjetistaAtual;
@@ -3253,6 +3271,154 @@ function semAcento(t){ return String(t==null?'':t).normalize('NFD').replace(/[\u
     sel.value = filters.envio || '';
   }
   function tarefaEmAberto(t){ return t.status === 'A fazer' || t.status === 'Em espera' || t.status === 'Em andamento'; }
+
+  // ---- Etapas (08/12, Júlio): tarefas do mesmo cliente e disciplina viram UM cartão. O pedido novo entra como a etapa seguinte
+  //      e as anteriores ficam no histórico do cartão. Nada é apagado: as anteriores continuam guardadas (anteriorId / continuadaPor).
+  //      Etapa anterior que ainda estava aberta é "juntada": vai para Concluído sem data (não conta como entregue) e sai do quadro.
+  //      De "Fechar quadro" fica só a mais nova da sequência (a pendência de fechar o quadro continua). ----
+  function tarefaPorId(id){ return id ? ((state.tarefas||[]).find(function(x){ return x.id === id; }) || null) : null; }
+  function etapasAnteriores(t){
+    var out = [], vistos = {}; vistos[t.id] = 1;
+    var a = tarefaPorId(t.anteriorId);
+    while(a && !vistos[a.id]){ vistos[a.id] = 1; out.push(a); a = tarefaPorId(a.anteriorId); }
+    return out;   // da mais recente para a mais antiga
+  }
+  function temEtapaSeguinte(t){ return !!(t.continuadaPor && tarefaPorId(t.continuadaPor)); }
+  function ordemCriacao(a, b){ return (a.criadoEm||'').localeCompare(b.criadoEm||'') || ((state.tarefas||[]).indexOf(a) - (state.tarefas||[]).indexOf(b)); }
+  // pontas = a tarefa mais nova de cada sequência daquele cliente + disciplina (a que ainda não tem etapa seguinte); mais nova primeiro
+  function pontasDaDisciplina(projetoId, tipo){
+    return (state.tarefas||[]).filter(function(x){ return x.projetoId === projetoId && x.tipo === tipo && !temEtapaSeguinte(x) && !(x.unificada && !x.dataConclusao); })
+      .sort(ordemCriacao).reverse();
+  }
+  // mexe só no objeto recebido (serve para a lista da tela e para a do servidor)
+  function fecharComoEtapa(x){
+    if(!x || x.status === 'Concluído') return;
+    var antes = x.status;
+    x.statusAntes = antes; x.unificada = true; x.unificadaEm = todayISO();
+    x.status = 'Concluído';
+    registrarMudanca(x, 'status', antes, 'Concluído (juntada na etapa seguinte)');
+  }
+  function etapaRotulo(t){
+    var n = etapasAnteriores(t).length + 1, seg = temEtapaSeguinte(t);
+    if(n === 1 && !seg) return '';
+    return 'etapa ' + n + (seg ? ' · continua' : '');
+  }
+  function sitEtapa(a){
+    if(a.unificada) return 'juntada' + (a.statusAntes ? ' (estava em ' + a.statusAntes + ')' : '');
+    if(a.status === 'Concluído') return 'concluída' + (a.dataConclusao ? ' em ' + fmtDate(a.dataConclusao) : '');
+    return a.status;
+  }
+  function etapasAnterioresHtml(t){
+    var ant = etapasAnteriores(t); if(!ant.length) return '';
+    var total = ant.length + 1;
+    return '<div class="etapas-ant"><div class="etapas-tit">📜 Etapas anteriores ('+ant.length+')</div>'+
+      ant.map(function(a, i){
+        var n = total - 1 - i, l1 = primeiraLinhaObs(a.obs);
+        return '<details class="etapa-ant"><summary><b>Etapa '+n+'</b> · '+escapeHtml((a.responsavel||'—').split(' ')[0])+' · '+escapeHtml(sitEtapa(a))+(a.criadoEm ? ' · criada em '+escapeHtml(fmtDate(a.criadoEm)) : '')+
+          (l1 ? '<div class="etapa-obs1">'+escapeHtml(l1)+'</div>' : '')+'</summary>'+
+          (a.obs ? '<div class="etapa-obs">'+escapeHtml(a.obs)+'</div>' : '<div class="etapa-mini">(sem observações)</div>')+
+          ((a.anexos||[]).length ? '<div class="etapa-mini">📎 '+(a.anexos||[]).length+' anexo(s) nesta etapa</div>' : '')+
+          histMiniHtml(a)+'</details>';
+      }).join('')+'</div>';
+  }
+  // grupos para a diretoria unificar: mesmo cliente + disciplina com mais de uma ponta (as marcadas "separada" ficam de fora)
+  function gruposRepetidos(){
+    var por = {}, ordem = [];
+    (state.tarefas||[]).forEach(function(x){
+      if(!x.projetoId || !x.tipo || x.separada || temEtapaSeguinte(x) || (x.unificada && !x.dataConclusao)) return;
+      var k = x.projetoId + '|' + x.tipo;
+      if(!por[k]){ por[k] = []; ordem.push(k); }
+      por[k].push(x);
+    });
+    return ordem.filter(function(k){ return por[k].length > 1; }).map(function(k){
+      var pj = (state.projetos||[]).find(function(p){ return p.id === por[k][0].projetoId; }) || { nome: '(projeto removido)' };
+      return { chave: k, nome: pj.nome, tipo: por[k][0].tipo, pontas: por[k].sort(ordemCriacao) };
+    }).sort(function(a, b){ return String(a.nome).localeCompare(String(b.nome), 'pt-BR', { sensitivity: 'base' }) || a.tipo.localeCompare(b.tipo); });
+  }
+  // o que a unificação faz com um grupo (ids em ordem de criação, mais antiga primeiro) — só mexe na lista recebida
+  function unificarGrupoNaLista(lista, ids){
+    var achar = function(id){ return lista.find(function(q){ return q.id === id; }) || null; };
+    var ps = ids.map(achar).filter(Boolean);
+    if(ps.length < 2) return;
+    for(var i = 1; i < ps.length; i++){
+      var ant = ps[i-1], raiz = ps[i], vistos = {};
+      while(raiz.anteriorId && achar(raiz.anteriorId) && !vistos[raiz.id]){ vistos[raiz.id] = 1; raiz = achar(raiz.anteriorId); }
+      if(raiz === ant) continue;
+      raiz.anteriorId = ant.id; ant.continuadaPor = raiz.id;
+    }
+    var fqNova = null;
+    for(var j = ps.length - 1; j >= 0; j--){ if(ps[j].status === 'Fechar quadro'){ fqNova = ps[j]; break; } }
+    ps.slice(0, -1).forEach(function(x){
+      if(tarefaEmAberto(x) || (x.status === 'Fechar quadro' && x !== fqNova)) fecharComoEtapa(x);
+    });
+  }
+  function previaUnificacao(g){
+    var ps = g.pontas, ult = ps[ps.length-1], fqNova = null, sai = [], fica = [ult];
+    for(var j = ps.length - 1; j >= 0; j--){ if(ps[j].status === 'Fechar quadro'){ fqNova = ps[j]; break; } }
+    ps.slice(0, -1).forEach(function(x){
+      if(tarefaEmAberto(x) || (x.status === 'Fechar quadro' && x !== fqNova)) sai.push(x);
+      else if(x.status === 'Fechar quadro') fica.push(x);
+    });
+    return { fica: fica, sai: sai };
+  }
+  function atualizarBotaoUnificar(){
+    var b = document.getElementById('btnUnificar'); if(!b) return;
+    var n = 0; try{ n = ehGerenteLogado() ? gruposRepetidos().length : 0; }catch(e){ n = 0; }
+    b.style.display = n ? '' : 'none';
+    b.textContent = '🔗 Unificar repetidas (' + n + ')';
+    b.onclick = abrirUnificarRepetidas;
+  }
+  function abrirUnificarRepetidas(){
+    var antiga = document.getElementById('cxUnificar'); if(antiga) antiga.remove();
+    var f = document.createElement('div'); f.className = 'cx-fundo'; f.id = 'cxUnificar';
+    var linhaTarefa = function(x){
+      return '<tr><td style="white-space:nowrap">'+escapeHtml(x.criadoEm ? fmtDate(x.criadoEm) : '—')+'</td><td>'+escapeHtml((x.responsavel||'—').split(' ')[0])+'</td><td style="white-space:nowrap">'+escapeHtml(sitEtapa(x))+'</td><td>'+escapeHtml((primeiraLinhaObs(x.obs) || '(sem observação)').slice(0, 70))+'</td></tr>';
+    };
+    var desenhar = function(){
+      var gs = gruposRepetidos();
+      f.innerHTML = '<div class="cx" style="max-width:780px">'+
+        '<h3>🔗 Unificar tarefas repetidas</h3>'+
+        '<p style="margin-bottom:8px">Cada grupo é o mesmo cliente com mais de uma tarefa na mesma disciplina. <b>Unificar</b> junta tudo num cartão só: a tarefa mais nova fica no quadro e as outras viram etapas anteriores dela (nada é apagado; a comissão continua onde está). Se forem frentes diferentes de verdade (ex.: uma casa de cada vez), use <b>Deixar separadas</b>.</p>'+
+        (gs.length ? '<div style="margin:6px 0 4px"><button class="btn small" type="button" id="unifTodos">Unificar todos os '+gs.length+' grupos</button></div>' : '')+
+        (gs.length ? gs.map(function(g, gi){
+          var pv = previaUnificacao(g);
+          return '<div class="unif-grupo"><b>'+escapeHtml(g.nome)+'</b> · '+escapeHtml(g.tipo)+' <span style="color:var(--ink-soft)">('+g.pontas.length+' tarefas)</span>'+
+            '<table>'+g.pontas.map(linhaTarefa).join('')+'</table>'+
+            '<div class="unif-depois">Depois de unificar: fica no quadro '+pv.fica.map(function(x){ return '<b>'+escapeHtml((primeiraLinhaObs(x.obs) || x.tipo).slice(0, 40))+'</b> ('+escapeHtml(x.status)+')'; }).join(' e ')+
+              (pv.sai.length ? '; sai'+(pv.sai.length > 1 ? 'em' : '')+' do quadro (vira'+(pv.sai.length > 1 ? 'm' : '')+' etapa anterior): '+pv.sai.map(function(x){ return escapeHtml((primeiraLinhaObs(x.obs) || x.tipo).slice(0, 40))+' ('+escapeHtml(x.status)+')'; }).join(', ') : '; as concluídas viram etapas anteriores')+'.</div>'+
+            '<button class="btn small" type="button" data-unif="'+gi+'">Unificar</button> <button class="btn secondary small" type="button" data-separar="'+gi+'">Deixar separadas</button></div>';
+        }).join('') : '<p>Nenhuma tarefa repetida. 👍</p>')+
+        '<div class="cx-rod"><button class="btn secondary" type="button" id="unifFechar">Fechar</button></div></div>';
+      f.querySelector('#unifFechar').onclick = function(){ f.remove(); };
+      var aplicar = function(lista){   // grava e redesenha a janela
+        var snap = JSON.parse(JSON.stringify(state.tarefas));
+        lista.forEach(function(op){ op(state.tarefas); });
+        render(); desenhar();
+        alterarListaTarefas(function(l){ lista.forEach(function(op){ op(l); }); return l; }, snap).then(function(){ if(document.body.contains(f)) desenhar(); });
+      };
+      var opUnificar = function(g){ var ids = g.pontas.map(function(x){ return x.id; }); return function(l){ unificarGrupoNaLista(l, ids); }; };
+      var opSeparar = function(g){ var ids = g.pontas.map(function(x){ return x.id; }); return function(l){ l.forEach(function(x){ if(ids.indexOf(x.id) !== -1) x.separada = true; }); }; };
+      f.querySelectorAll('[data-unif]').forEach(function(b){ b.onclick = function(){ aplicar([opUnificar(gs[+b.getAttribute('data-unif')])]); }; });
+      f.querySelectorAll('[data-separar]').forEach(function(b){ b.onclick = function(){ aplicar([opSeparar(gs[+b.getAttribute('data-separar')])]); }; });
+      var bt = f.querySelector('#unifTodos');
+      if(bt) armConfirm(bt, 'Confirmar: unificar os '+gs.length+' grupos', function(){ aplicar(gs.map(opUnificar)); });
+    };
+    desenhar();
+    f.addEventListener('click', function(e){ if(e.target === f) f.remove(); });
+    document.body.appendChild(f);
+  }
+  // comissão: UMA por cliente e disciplina, não importa quantos cartões (mesmo cliente cadastrado duas vezes também conta)
+  function nomeProjetoNorm(t){ var pj = (state.projetos||[]).find(function(p){ return p.id === t.projetoId; }); return normalizarTexto((pj && pj.nome) || ''); }
+  function comissaoJaLiberadaEm(real){
+    var nm = nomeProjetoNorm(real);
+    return (state.tarefas||[]).find(function(x){
+      return x.id !== real.id && x.tipo === real.tipo && x.comissaoLiberada === true && (x.projetoId === real.projetoId || (!!nm && nomeProjetoNorm(x) === nm));
+    }) || null;
+  }
+  // acesso para os testes automáticos do ERP (teste/t168_projetos_etapas.py) — só leitura do estado e as mesmas funções da tela
+  window.__projEtapas = { estado: function(){ return state; }, abrirForm: function(p, t){ openTarefaForm(p, t); }, unificar: function(){ abrirUnificarRepetidas(); },
+    grupos: function(){ return gruposRepetidos(); }, comissaoJa: function(t){ return comissaoJaLiberadaEm(t); }, comissoes: function(a, m){ return calcularComissoes(a, m); },
+    gravar: function(f){ return alterarListaTarefas(f, null); }, ver: function(){ render(); } };
   function atalhoCasa(t, a){
     if(!tarefaEmAberto(t) || t.status === 'Em espera' || !t.prazo) return false;
     var hoje = todayISO();
@@ -3479,7 +3645,7 @@ function semAcento(t){ return String(t==null?'':t).normalize('NFD').replace(/[\u
     var list = tarefasComProjeto().filter(casaFiltroEnvio);
     var movel = ehMovel();
     atualizarContagemEnvio();
-    renderPrazosBar(); renderAbasQuadro(list);
+    renderPrazosBar(); renderAbasQuadro(list); atualizarBotaoUnificar();
     STATUSES.forEach(function(status){
       var col = document.createElement('div');
       col.className = 'column';
@@ -3774,6 +3940,7 @@ function semAcento(t){ return String(t==null?'':t).normalize('NFD').replace(/[\u
         if(e.target.closest && e.target.closest('.actions')) return;
         if(e.target.closest && e.target.closest('.ver-hist')) return;
         if(e.target.closest && e.target.closest('.ci-aviso-ver, .ci-aviso-ciente')) return;
+        if(e.target.closest && e.target.closest('.etapas-ant')) return;
         iniciarArrasto(card, t, e);
       });
     }
@@ -3794,6 +3961,7 @@ function semAcento(t){ return String(t==null?'':t).normalize('NFD').replace(/[\u
             '<span class="dt prazo '+(t.status==='Em espera'?'':prazoClass(t.prazo, t.status))+'"'+(t.status==='Em espera'?' style="color:var(--amber);"':'')+'>'+escapeHtml(dataTxt)+(atrasada?' ⚠':'')+'</span>'+
           '</div>'+
           '<div class="linha-meio"><span class="disc-inline">'+escapeHtml(t.tipo)+'</span>'+
+          (etapaRotulo(t) ? '<span class="etapa-tag" title="Mesmo cliente e disciplina: abra o cartão para ver as etapas anteriores">'+escapeHtml(etapaRotulo(t))+'</span>' : '')+
           (t.status==='Concluído' ? '<label class="mini-enviado" style="margin-left:6px;display:inline-flex;align-items:center;gap:3px;'+(t.enviado?'color:var(--green);':'color:var(--red);font-weight:600;')+'"><input type="checkbox" class="check-enviado-mini" '+(t.enviado?'checked':'')+'> '+(t.enviado?'Enviado':'Pendente')+'</label>' : '')+
           (t.status==='Concluído' ? '<label class="mini-comissao" style="margin-left:6px;display:inline-flex;align-items:center;gap:3px;font-size:10.5px;'+(t.comissaoLiberada?'color:var(--green);':'color:var(--ink-soft);')+'"><input type="checkbox" class="check-comissao-mini" '+(t.comissaoLiberada?'checked':'')+'> '+(t.comissaoLiberada?'💰 comissão liberada':'💰 comissão pendente')+'</label>' : '')+
           (t.status==='Fechar quadro' || (t.quadroFechado && t.status!=='Concluído') ? '<span style="margin-left:6px;font-weight:700;'+(t.quadroFechado?'color:var(--amber);':'color:var(--red);')+'">'+(t.quadroFechado?'⚠ QUADRO FECHADO':'Aguardando fechar quadro')+'</span>' : '')+
@@ -3826,9 +3994,7 @@ function semAcento(t){ return String(t==null?'':t).normalize('NFD').replace(/[\u
           var real = state.tarefas.find(function(x){ return x.id === t.id; });
           if(!real) return;
           if(el.checked){
-            var duplicada = state.tarefas.find(function(x){
-              return x.id !== real.id && x.projetoId === real.projetoId && x.tipo === real.tipo && x.comissaoLiberada === true;
-            });
+            var duplicada = comissaoJaLiberadaEm(real);
             if(duplicada){
               el.checked = false;
               var lbl = el.closest('.mini-comissao');
@@ -3880,6 +4046,7 @@ function semAcento(t){ return String(t==null?'':t).normalize('NFD').replace(/[\u
         '</div></div>'+
       '</div>'+
       histMiniHtml(t)+
+      etapasAnterioresHtml(t)+
       (t.status==='Concluído' ? (
         (t.tipo==='Elétrica' ? '<label class="envio-row" style="cursor:pointer;"><input type="checkbox" class="check-fechar-quadro"> Precisa fechar quadro</label>' : '') +
         '<label class="envio-row '+(t.enviado?'enviado':'pendente')+'"><input type="checkbox" class="check-enviado" '+(t.enviado?'checked':'')+'> '+(t.enviado?'✓ Enviado ao cliente':'Ainda não enviado ao cliente')+'</label>'+
@@ -3890,6 +4057,8 @@ function semAcento(t){ return String(t==null?'':t).normalize('NFD').replace(/[\u
         '<div class="envio-row btn-quadro-fechado" style="cursor:pointer;color:var(--blue-deep);font-weight:600;">✓ Voltar para Concluído</div>'
       ) : ''));
 
+    var etapasAnt = card.querySelector('.etapas-ant');
+    if(etapasAnt) etapasAnt.addEventListener('click', function(e){ e.stopPropagation(); });
     var checkEnviado = card.querySelector('.check-enviado');
     if(checkEnviado){
       checkEnviado.addEventListener('click', function(e){ e.stopPropagation(); });
@@ -3910,9 +4079,7 @@ function semAcento(t){ return String(t==null?'':t).normalize('NFD').replace(/[\u
         var real = state.tarefas.find(function(x){ return x.id === t.id; });
         if(!real) return;
         if(checkComissao.checked){
-          var duplicada = state.tarefas.find(function(x){
-            return x.id !== real.id && x.projetoId === real.projetoId && x.tipo === real.tipo && x.comissaoLiberada === true;
-          });
+          var duplicada = comissaoJaLiberadaEm(real);
           if(duplicada){
             checkComissao.checked = false;
             var labelEl = checkComissao.closest('label');
@@ -3940,8 +4107,12 @@ function semAcento(t){ return String(t==null?'':t).normalize('NFD').replace(/[\u
         var snapshotAntes = JSON.parse(JSON.stringify(state.tarefas));
         real.status = 'Fechar quadro';
         real.quadroFechado = false;
+        var fqVelhas = etapasAnteriores(real).filter(function(x){ return x.status === 'Fechar quadro'; }).map(function(x){ return x.id; });
+        fqVelhas.forEach(function(id){ fecharComoEtapa(tarefaPorId(id)); });
         renderBoard();
-        aplicarNaTarefaTransacional(t.id, function(tarefa){ tarefa.status = 'Fechar quadro'; tarefa.quadroFechado = false; }, snapshotAntes);
+        aplicarNaTarefaTransacional(t.id, function(tarefa){ tarefa.status = 'Fechar quadro'; tarefa.quadroFechado = false; }, snapshotAntes).then(function(){
+          if(fqVelhas.length) alterarListaTarefas(function(lista){ lista.forEach(function(x){ if(fqVelhas.indexOf(x.id) !== -1 && x.status === 'Fechar quadro') fecharComoEtapa(x); }); return lista; }, null);
+        });
         abrirWhatsAppFecharQuadro(t);
       });
     }
@@ -4097,9 +4268,27 @@ function semAcento(t){ return String(t==null?'':t).normalize('NFD').replace(/[\u
     var del = document.createElement('button'); del.textContent = 'Excluir'; del.style.color = 'var(--red)';
     armConfirm(del, 'Confirmar exclusão', function(){
       var snapExcl = JSON.parse(JSON.stringify(state.tarefas)), idExcl = t.id;
+      var religar = function(lista){
+        var exc = lista.find(function(x){ return x.id === idExcl; }); if(!exc) return;
+        var antId = exc.anteriorId || null, prox = lista.find(function(x){ return x.anteriorId === idExcl; });
+        var ant = antId ? lista.find(function(x){ return x.id === antId; }) : null;
+        if(prox){ if(ant) prox.anteriorId = ant.id; else delete prox.anteriorId; }
+        if(ant){
+          if(prox) ant.continuadaPor = prox.id;
+          else {
+            delete ant.continuadaPor;
+            if(ant.unificada && !ant.dataConclusao){   // a anterior estava aberta e foi juntada nesta: volta para o quadro
+              var volta = ant.statusAntes || 'A fazer';
+              registrarMudanca(ant, 'status', ant.status, volta);
+              ant.status = volta; delete ant.unificada; delete ant.unificadaEm; delete ant.statusAntes;
+            }
+          }
+        }
+      };
+      religar(state.tarefas);
       state.tarefas = state.tarefas.filter(function(x){ return x.id !== idExcl; });
       render();
-      alterarListaTarefas(function(lista){ return lista.filter(function(x){ return x.id !== idExcl; }); }, snapExcl);
+      alterarListaTarefas(function(lista){ religar(lista); return lista.filter(function(x){ return x.id !== idExcl; }); }, snapExcl);
     });
     actions.appendChild(del);
     actions.addEventListener('click', function(e){ e.stopPropagation(); });
@@ -4165,7 +4354,8 @@ function semAcento(t){ return String(t==null?'':t).normalize('NFD').replace(/[\u
       disciplinaField = '<div><label>Disciplina</label><select id="inTipo">'+tipoOptions+'</select></div>';
     } else {
       var checks = state.tipos.map(function(x){ return '<label><input type="checkbox" value="'+escapeHtml(x)+'"> '+escapeHtml(x)+'</label>'; }).join('');
-      disciplinaField = '<div class="full"><label>Disciplinas (pode marcar mais de uma)</label><div class="tipos" id="inTipos" style="display:flex;flex-wrap:wrap;gap:6px;">'+checks+'</div></div>';
+      disciplinaField = '<div class="full"><label>Disciplinas (pode marcar mais de uma)</label><div class="tipos" id="inTipos" style="display:flex;flex-wrap:wrap;gap:6px;">'+checks+'</div></div>'+
+        '<div class="full" id="etapasCont"></div>';
     }
 
     wrap.innerHTML =
@@ -4209,6 +4399,32 @@ function semAcento(t){ return String(t==null?'':t).normalize('NFD').replace(/[\u
     }
     atualizarAgendaResp(document.getElementById('inResp').value);
     document.getElementById('inResp').addEventListener('change', function(e){ atualizarAgendaResp(e.target.value); });
+    // 08/12 (Júlio): cliente que já tem tarefa da disciplina → a nova entra como a etapa seguinte dela (ou separada, se marcar)
+    var escolhaEtapa = {};
+    function atualizarEtapasCont(){
+      var box = document.getElementById('etapasCont'); if(!box) return;
+      var tiposMarc = Array.prototype.slice.call(document.querySelectorAll('#inTipos input:checked')).map(function(i){ return i.value; });
+      box.innerHTML = tiposMarc.map(function(tipo){
+        var pts = pontasDaDisciplina(form.projetoId, tipo); if(!pts.length) return '';
+        if(!(tipo in escolhaEtapa)) escolhaEtapa[tipo] = pts[0].id;
+        var escolhido = escolhaEtapa[tipo], alvo = pts.find(function(x){ return x.id === escolhido; }) || null;
+        var n = alvo ? etapasAnteriores(alvo).length + 2 : 0;
+        return '<div class="etapa-cont"><div><b>'+escapeHtml(tipo)+'</b>: este cliente já tem tarefa desta disciplina. '+
+            (alvo ? 'A nova entra como <b>etapa '+n+'</b> dela, puxando o histórico (fica um cartão só).' : 'A nova fica <b>separada</b>, em outro cartão.')+'</div>'+
+          '<select data-etapa-tipo="'+escapeHtml(tipo)+'">'+pts.map(function(x){
+              return '<option value="'+escapeHtml(x.id)+'"'+(x.id === escolhido ? ' selected' : '')+'>Continuar: '+escapeHtml((primeiraLinhaObs(x.obs) || '(sem observação)').slice(0, 60))+' · '+escapeHtml((x.responsavel||'—').split(' ')[0])+' · '+escapeHtml(sitEtapa(x))+'</option>';
+            }).join('')+'<option value=""'+(escolhido === '' ? ' selected' : '')+'>Não juntar: é uma tarefa separada (outra frente)</option></select>'+
+          (alvo && tarefaEmAberto(alvo) ? '<div class="etapa-aviso">⚠ Essa tarefa ainda está <b>'+escapeHtml(alvo.status)+'</b>: o melhor é atualizar ela em vez de criar outra. <button type="button" class="btn small secondary" data-abrir-ponta="'+escapeHtml(alvo.id)+'">Abrir essa tarefa</button><br>Se salvar assim mesmo, ela sai do quadro e fica como etapa anterior desta.</div>' : '')+
+          (alvo && alvo.status === 'Fechar quadro' ? '<div class="hint" style="margin-top:4px">O "Fechar quadro" dela continua pendente.</div>' : '')+
+        '</div>';
+      }).join('');
+      box.querySelectorAll('select[data-etapa-tipo]').forEach(function(sel){ sel.onchange = function(){ escolhaEtapa[sel.getAttribute('data-etapa-tipo')] = sel.value; atualizarEtapasCont(); }; });
+      box.querySelectorAll('[data-abrir-ponta]').forEach(function(b){ b.onclick = function(){ openTarefaForm(form.projetoId, b.getAttribute('data-abrir-ponta')); }; });
+    }
+    if(!editingT){
+      document.querySelectorAll('#inTipos input').forEach(function(i){ i.addEventListener('change', atualizarEtapasCont); });
+      atualizarEtapasCont();
+    }
     document.getElementById('inStatus').addEventListener('change', function(e){
       document.getElementById('campoDataConclusao').style.display = (e.target.value === 'Concluído') ? 'block' : 'none';
       document.getElementById('campoPrazoTarefa').style.display = (e.target.value === 'Em espera') ? 'none' : 'block';
@@ -4253,14 +4469,22 @@ function semAcento(t){ return String(t==null?'':t).normalize('NFD').replace(/[\u
         var tipos = Array.prototype.slice.call(document.querySelectorAll('#inTipos input:checked')).map(function(i){ return i.value; });
         if(tipos.length === 0){ errEl.textContent = 'Marque ao menos uma disciplina.'; errEl.style.display='block'; return; }
         errEl.style.display = 'none';
-        var novos = [];
+        var novos = [], ligacoes = [];
         tipos.forEach(function(tipo){
           var novo = { id: uid('t'), projetoId: form.projetoId, tipo:tipo, responsavel:responsavel, prazo:prazo, obs:obs, dataConclusao:'', criadoEm: todayISO(), criadoPor: nomeAtor(), anexos:[], enviado:false };
+          var cont = (tipo in escolhaEtapa) ? escolhaEtapa[tipo] : null;   // só existe quando o cliente já tinha tarefa desta disciplina
+          if(cont){ novo.anteriorId = cont; ligacoes.push([cont, novo.id]); }
+          else if(cont === ''){ novo.separada = true; }
           aplicarStatus(novo, status, dataConclusaoManual);
           state.tarefas.push(novo); novos.push(novo);
         });
+        var ligarEtapas = function(lista){
+          ligacoes.forEach(function(l){ var x = lista.find(function(q){ return q.id === l[0]; }); if(!x) return; x.continuadaPor = l[1]; if(tarefaEmAberto(x)) fecharComoEtapa(x); });
+        };
+        ligarEtapas(state.tarefas);
         mudarForm = function(lista){
           novos.forEach(function(n){ if(!lista.some(function(q){ return q.id === n.id; })) lista.push(JSON.parse(JSON.stringify(n))); });
+          ligarEtapas(lista);
           reindexAtivosNaLista(lista);
           return lista;
         };
@@ -10688,8 +10912,13 @@ var caixaPerguntar = (msg, o) => caixaDialogo(Object.assign({titulo: "Informe", 
   var comAno, comMes;
   function calcularComissoes(ano, mes){
     var chave = ano + '-' + pad2(mes+1);
+    // 08/12 (Júlio): comissão é UMA por cliente e disciplina, não importa quantos cartões — se mais de uma tarefa estiver marcada, vale só a primeira
+    var valeComissao = {}, jaTemComissao = {};
+    (state.tarefas||[]).filter(function(t){ return t.comissaoLiberada === true && t.dataConclusao; })
+      .sort(function(a, b){ return a.dataConclusao.localeCompare(b.dataConclusao) || String(a.id).localeCompare(String(b.id)); })
+      .forEach(function(t){ var k = (nomeProjetoNorm(t) || t.projetoId) + '|' + t.tipo; if(jaTemComissao[k]) return; jaTemComissao[k] = 1; valeComissao[t.id] = 1; });
     var tarefasConcluidas = (state.tarefas||[]).filter(function(t){
-      return t.status === 'Concluído' && t.comissaoLiberada === true && t.dataConclusao && t.dataConclusao.slice(0,7) === chave;
+      return t.status === 'Concluído' && t.comissaoLiberada === true && t.dataConclusao && t.dataConclusao.slice(0,7) === chave && valeComissao[t.id];
     });
     var porDesenhista = {};
     tarefasConcluidas.forEach(function(t){
