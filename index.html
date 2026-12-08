@@ -8665,7 +8665,7 @@ async function telaExpress(){
     await telaExpress(); mostraResultado(res);
   };
   /* ---- 08/12 (Júlio): "no final apareça enviar proposta online" — um link para todos os sistemas do auxiliado (script 128) ---- */
-  const propAuxDados = async () => { ST._expAux = JSON.parse(JSON.stringify(X.aux)); let V = null;
+  const propAuxDados = async () => { ST._expAux = JSON.parse(JSON.stringify(X.aux)); let V = null;   // salvo antigo sem os dispositivos no orçamento: pisDispOrcado (mod/44c)
     try{ V = await expAuxiliado({ variantes: true }); }finally{ ST._expAux = null; }
     const ids = X.inst.filter(i => i.orc).map(i => i.orc.id), os = ids.length ? ((await sb.from('orcamentos').select('id,parcelas,validade,total_bruto,frete').in('id', ids)).data || []) : [];
     const f = 1 + RT / 100, sis = [];   // o valor orçado de cada sistema é o do próprio orçamento (antes do desconto global, que a página aplica no total)
@@ -9834,6 +9834,13 @@ const PIS_DISP = [['ret', 'Bicos de retorno', /^Dispositivos de inox · retorno/
 const PIS_RALOS = [['lat50', 'Ralo lateral ø50', 9, 'lat'], ['fun50', 'Ralo de fundo ø50', 9, 'fun'], ['fun60', 'Ralo de fundo ø60', 12, 'fun'], ['fun75', 'Ralo de fundo ø75', 15, 'fun']];
 const PIS_DISP_PAD = { ret: '3', fun: '2', lat: '0', niv: '0', asp: '1' };   // 08/12 (Júlio): "dispositivos de inox: 3 retornos, 2 ralos de fundo e 1 aspiração; o resto zerado… não são obrigatórios, só quero que venham no auxiliado; o cliente pode querer retirar"
 const pisNovoCorpo = () => ({ id: expId('c'), tipo: '', vol: '', volS: '', temp: '', tempS: '', op: { disp: true }, filtroT: '6', margem: '10', cloroL: 'pro', fi: { marca: 'fluidra', bomba: 'auto', porF: '1' }, ds: Object.assign({}, PIS_DISP_PAD), il: { eq: '', n: '2' }, ca: { eq: '' }, bo: { eq: '' }, hi: { bicos: '6', ac: '', vaz: '5', ralo: 'lat50' }, sel: null });
+/* 08/12: salvo de antes dos dispositivos de inox virem marcados (op.disp não existe): se o orçamento já gerado desta piscina não tem nenhum
+   dispositivo (retorno, fundo, nível, aspiração), eles ficam desmarcados — senão Atualizar, Publicar de novo ou Aplicar a escolha do cliente
+   incluiriam sem ninguém ver (proposta da DM4). Sem orçamento gerado, marcados como num auxiliado novo. */
+const pisDispOrcado = c => { const X = ST.express || {}, i = (X.inst || []).find(x => x.doAux === 'piscina:' + c.id && x.orc), S = i && ((typeof EXP !== 'undefined' && EXP.sis) || []).find(s => s.id === i.sis);
+  if(!S) return true; const cfg = S.config || {}, cods = new Set(expItens(cfg, i).map(x => expCod(x.codigo)));
+  const dsp = (cfg.grupos || []).filter(g => PIS_DISP.some(([k, , re]) => k !== 'lat' && re.test(g.nome || ''))).flatMap(g => (g.equipamentos || []).map(e => expCod(e.codigo)));
+  return !dsp.length || dsp.some(cd => cods.has(cd)); };
 /* corpos d'água a partir de um dimensionamento de Projetos (ou do formato antigo do auxiliado) */
 function pisCorposDe(P, na){
   P = P || {}; na = na || {}; const vp = pisN((P.pool || {}).vol), vs = pisN((P.spa || {}).vol), L = [], t = (v, d) => v == null || v === '' ? d : String(v);
@@ -9953,7 +9960,7 @@ async function expAuxiliado(opt){
   const pgPi = temPi ? ((expAuxEquip('piscina', () => true).s.config || {}).perguntas || []).filter(p => p.id !== 'tipo') : [];
   A.pi = Object.assign({ P: pisPadrao('', 30), r: {}, dim: null }, A.pi || {});
   if(!Array.isArray(A.pi.corpos)){ const L = pisCorposDe(A.pi.P, { paq: A.pi.aquece === 'Não' }); A.pi.corpos = L.length ? L : [pisNovoCorpo()]; }   // formato antigo (uma piscina) → corpos
-  A.pi.corpos.forEach(c => { c.fi = Object.assign({ marca: 'fluidra', bomba: 'auto', porF: '1' }, c.fi || {}); c.ds = Object.assign({}, PIS_DISP_PAD, c.ds || {}); c.op = c.op || {}; if(c.op.disp === undefined) c.op.disp = true; });   // 08/12: salvos antes das perguntas novas
+  A.pi.corpos.forEach(c => { c.fi = Object.assign({ marca: 'fluidra', bomba: 'auto', porF: '1' }, c.fi || {}); c.ds = Object.assign({}, PIS_DISP_PAD, c.ds || {}); c.op = c.op || {}; if(c.op.disp === undefined) c.op.disp = pisDispOrcado(c); });   // 08/12: salvos antes das perguntas novas
   pgPi.forEach(p => { if(!(p.id in A.pi.r)) A.pi.r[p.id] = p.padrao || (p.opcoes || [])[0] || ''; });
   const piGet = k => k.split('.').reduce((o, x) => o == null ? undefined : o[x], A.pi), piSet = (k, v) => { const ks = k.split('.'), l = ks.pop(); ks.reduce((o, x) => o[x] = o[x] || {}, A.pi)[l] = v; };
   const piV = k => { const v = piGet(k); return v == null ? '' : String(v); };
