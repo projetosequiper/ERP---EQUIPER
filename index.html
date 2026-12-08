@@ -7795,6 +7795,10 @@ async function formOrc(id, pre){
   const totG = g => g.itens.reduce((s, it) => s + Math.round(Number(it.quantidade) * Number(it.preco_unit) * 100) / 100, 0);
   function lerItens(){ G.forEach((g, gi) => { const t = document.querySelector(`[data-gt="${gi}"]`); if(t) g.titulo = t.value.trim() || g.titulo; const e = document.querySelector(`[data-ge="${gi}"]`); if(e) g.empresa = e.value || null;
     g.itens.forEach((it, ii) => { const q = s => document.querySelector(`[data-${s}="${gi}-${ii}"]`); if(q('id')) it.descricao = q('id').value; if(!q('iq')) return; it.quantidade = num(q('iq').value) || 1; it.preco_unit = num(q('iu').value); if(q('ie')) it.escopo = q('ie').value; }); }); }
+  /* 08/12 (Júlio): o total do pedido (em cima) e o resumo (embaixo) ficavam diferentes ao digitar preço/quantidade —
+     a linha do total agora é refeita junto com o resumo, a cada número digitado */
+  const somaCat = (g, c) => g.itens.filter(i => tipoCat(i) === c).reduce((s, i) => s + Math.round(Number(i.quantidade) * Number(i.preco_unit) * 100) / 100, 0);
+  const linhaTotG = g => `${multi ? `Equip. ${R$(somaCat(g, 'eq'))} · Mão de obra ${R$(somaCat(g, 'mo'))} · Material ${R$(somaCat(g, 'mat'))} · ` : ''}<b>Total ${multi ? 'do pedido ' : ''}${R$(totG(g))}</b>`;
   function desenhaGrupos(){
     $('#ocGrupos').innerHTML = G.map((g, gi) => `<div class="card" style="margin-bottom:10px;padding:14px">
       ${multi ? `<div class="barra" style="align-items:center;margin-bottom:8px"><span class="tag" style="background:var(--verm);color:#fff;margin:0">PEDIDO ${gi+1}</span>
@@ -7810,9 +7814,10 @@ async function formOrc(id, pre){
         <td style="white-space:nowrap">${!travado && it.produto_id && ST.kitsIds && ST.kitsIds.has(it.produto_id) ? `<button class="btn peq" data-ik="${gi}-${ii}" type="button" title="Explodir o kit: troca esta linha pelos itens de dentro dele">⤵ kit</button> ` : ''}${travado?'':`<span style="white-space:nowrap"><button class="btn peq" data-iup="${gi}-${ii}" type="button" title="Subir este item" ${ii === 0 ? "disabled" : ""}>↑</button> <button class="btn peq" data-idn="${gi}-${ii}" type="button" title="Descer este item" ${ii === g.itens.length - 1 ? "disabled" : ""}>↓</button> <button class="btn peq" data-ix="${gi}-${ii}" type="button" title="Tirar este item">✕</button></span>`}</td></tr>`).join('') || `<tr><td colspan="7" class="muted">Nenhum item. Busque abaixo no catálogo${T==='projeto'?' (dica: “KIT ORC PROJETOS BIM” traz todos os projetos de uma vez)':''}.</td></tr>`}
       </tbody></table></div>
       ${travado ? '' : `<div style="position:relative;margin-top:8px"><input data-busca="${gi}" placeholder="🔎 Adicionar item: código ou palavras da descrição, em qualquer ordem, sem precisar de acento…" autocomplete="off"><div data-sug="${gi}" class="sugestoes"></div></div>`}
-      <div style="text-align:right;margin-top:6px;font-size:13px">${multi ? `Equip. ${R$(g.itens.filter(i=>tipoCat(i)==='eq').reduce((s,i)=>s+i.quantidade*i.preco_unit,0))} · Mão de obra ${R$(g.itens.filter(i=>tipoCat(i)==='mo').reduce((s,i)=>s+i.quantidade*i.preco_unit,0))} · Material ${R$(g.itens.filter(i=>tipoCat(i)==='mat').reduce((s,i)=>s+i.quantidade*i.preco_unit,0))} · ` : ''}<b>Total ${multi?'do pedido ':''}${R$(totG(g))}</b></div></div>`).join('');
+      <div style="text-align:right;margin-top:6px;font-size:13px" data-gtot="${gi}">${linhaTotG(g)}</div></div>`).join('');
     $('#ocGrupos').querySelectorAll('[data-iq],[data-iu]').forEach(e => e.oninput = () => { lerItens(); const [gi, ii] = (e.dataset.iq || e.dataset.iu).split('-'); const it = G[gi].itens[ii];
-      document.querySelector(`[data-it="${gi}-${ii}"]`).textContent = R$(it.quantidade * it.preco_unit); resumo(); });
+      document.querySelector(`[data-it="${gi}-${ii}"]`).textContent = R$(it.quantidade * it.preco_unit);
+      const lt = document.querySelector(`[data-gtot="${gi}"]`); if(lt) lt.innerHTML = linhaTotG(G[gi]); resumo(); });
     $('#ocGrupos').querySelectorAll('[data-ix]').forEach(b => b.onclick = () => { lerItens(); const [gi, ii] = b.dataset.ix.split('-'); G[gi].itens.splice(ii, 1); desenhaGrupos(); });
     /* 26/11 (Júlio): mudar a ordem dos itens dentro do pedido — a ordem da tela é a que vai para o PDF e para a proposta */
     const moveItem = d => b => b.onclick = () => { lerItens(); const [gi, ii] = (b.dataset.iup || b.dataset.idn).split('-').map(Number), l = G[gi].itens, j = ii + d; if(j < 0 || j >= l.length) return;
