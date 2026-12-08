@@ -1148,6 +1148,7 @@
   .banner-versao button{border:1px solid #fff; background:transparent; color:#fff; border-radius:6px; padding:4px 10px; cursor:pointer;}
   .hist-mini{font-size:11.5px; color:var(--ink-soft); margin:8px 0 4px; line-height:1.4;}
   /* etapas (08/12): o mesmo cliente + disciplina vira um cartão só; as tarefas anteriores ficam aqui */
+  .pago-cigam{color:var(--green) !important; font-weight:600;}
   .etapa-tag{font-size:10px; font-weight:700; color:var(--blue-deep, #1d4ed8); background:var(--paper); border:1px solid var(--border); border-radius:10px; padding:1px 6px; white-space:nowrap;}
   .etapas-ant{margin:8px 0 4px; border-top:1px dashed var(--border); padding-top:6px; cursor:default;}
   .etapas-ant .etapas-tit{font-size:11.5px; font-weight:700; color:var(--ink-soft); margin-bottom:4px;}
@@ -1825,6 +1826,7 @@ window.__ponteCfg={tabela:'app_projetos_nos',prefixo:'ERPTESTE::',nome:'app de P
             </div>
           </div>
           <div id="finComissaoLista"></div>
+          <div id="finComPagasCigam" style="margin-top:22px;"></div>
         </div>
       </div>
 
@@ -2536,6 +2538,7 @@ function semAcento(t){ return String(t==null?'':t).normalize('NFD').replace(/[\u
     if(sTip === 'ausente' || !state.tipos || state.tipos.length === 0){ state.tipos = TIPOS_PADRAO.slice(); }
 
     projetosFoiCarregadoAlgumaVez = true;
+    carregarComissoesPagas().then(function(mudou){ if(mudou){ try{ render(); }catch(e){} } });
     reindexAtivos();
     if(financeiroCarregado){ sincronizarProjetosComFinanceiro(); }
     render();
@@ -3409,15 +3412,69 @@ function semAcento(t){ return String(t==null?'':t).normalize('NFD').replace(/[\u
   }
   // comissão: UMA por cliente e disciplina, não importa quantos cartões (mesmo cliente cadastrado duas vezes também conta)
   function nomeProjetoNorm(t){ var pj = (state.projetos||[]).find(function(p){ return p.id === t.projetoId; }); return normalizarTexto((pj && pj.nome) || ''); }
+  // comissões já pagas antes do ERP (pasta Comissões, relatórios do CIGAM) — chave clm-comissoes-pagas, o app só lê
+  var _pagasIdx = null, comissoesPagasCarregadas = false, pagasBusca = '';
+  async function carregarComissoesPagas(){
+    if(comissoesPagasCarregadas) return false;
+    var r = await lerChaveSegura('clm-comissoes-pagas', 20000);
+    if(!r.ok || comissoesPagasCarregadas) return false;
+    comissoesPagasCarregadas = true;
+    if(!r.valor) return false;
+    try{ state.comissoesPagas = JSON.parse(r.valor); _pagasIdx = null; return true; }catch(e){ return false; }
+  }
+  function comissaoPagaCigam(t){
+    var cp = state.comissoesPagas;
+    if(!t || !cp || !cp.itens) return null;
+    if(!_pagasIdx){
+      _pagasIdx = {};
+      cp.itens.forEach(function(c){
+        if(!c.projetoId) return;
+        var nm = normalizarTexto(c.projeto || '');
+        [c.projetoId, nm ? 'n:' + nm : ''].forEach(function(k){
+          if(!k) return; var kk = k + '|' + c.tipo;
+          if(!_pagasIdx[kk] || String(_pagasIdx[kk].ate || '') < String(c.ate || '')) _pagasIdx[kk] = c;
+        });
+      });
+    }
+    var nm = nomeProjetoNorm(t);
+    return _pagasIdx[t.projetoId + '|' + t.tipo] || (nm ? _pagasIdx['n:' + nm + '|' + t.tipo] : null) || null;
+  }
+  function mesesPagosTxt(c){
+    return ((c && c.meses) || []).map(function(m){ var i = parseInt(String(m).slice(5, 7), 10) - 1; return (MESES_PT[i] ? MESES_PT[i].slice(0, 3).toLowerCase() : '?') + '/' + String(m).slice(0, 4); }).join(', ');
+  }
+  function avisoComissaoDup(d){ return d && d.meses ? 'comissão já paga pelo CIGAM (' + mesesPagosTxt(d) + ')' : 'já liberada em outra tarefa deste projeto'; }
+  function renderComissoesPagasCigam(){
+    var el = document.getElementById('finComPagasCigam'); if(!el) return;
+    var cp = state.comissoesPagas;
+    if(!cp || !cp.itens || !cp.itens.length){ el.innerHTML = ''; return; }
+    var q = normalizarTexto(pagasBusca || '');
+    var lista = cp.itens.filter(function(c){ return !q || normalizarTexto((c.cliente || '') + ' ' + (c.nomeCigam || '') + ' ' + (c.projeto || '')).indexOf(q) >= 0; });
+    var total = lista.reduce(function(a, c){ return a + (Number(c.valor) || 0); }, 0);
+    var mostrar = q ? lista : lista.slice(0, 40);
+    var html = '<span class="label" style="font-family:\'IBM Plex Mono\',monospace; font-size:12px; text-transform:uppercase; letter-spacing:0.5px; color:var(--blue-deep); font-weight:600;">Já pagas pelo CIGAM' + (cp.resp ? ' · ' + escapeHtml(cp.resp) : '') + '</span>' +
+      '<div class="empty-hint" style="margin:6px 0 8px;">Tirado da pasta Comissões (relatórios do CIGAM). Quando a disciplina está ligada a um projeto daqui, o cartão mostra "comissão já paga" e ela não entra de novo na conta do mês.</div>' +
+      '<input type="text" id="pagasCigamBusca" placeholder="Buscar cliente" value="' + escapeHtml(pagasBusca) + '" style="font-size:13px; padding:7px 9px; border:1px solid var(--border); border-radius:var(--r-sm); background:var(--sheet); margin-bottom:8px; width:100%; max-width:320px;">' +
+      '<div class="resumo-total" style="font-size:12px;">' + lista.length + ' disciplina(s) · ' + formatarMoeda(total) + '</div>';
+    mostrar.forEach(function(c){
+      html += '<div class="resumo-item"><div class="proj">' + escapeHtml(c.cliente || c.nomeCigam || '') + ' <span style="color:var(--ink-soft);font-weight:400;">(' + escapeHtml(c.tipo || '') + ')</span>' +
+        (c.repetido ? ' <span style="color:var(--red);font-size:10px;" title="As mesmas atividades aparecem em mais de um relatório">⚠ aparece em mais de um relatório (' + formatarMoeda(c.repetido) + ')</span>' : '') + '</div>' +
+        '<div class="desc">Pago em ' + mesesPagosTxt(c) + ' · ' + formatarMoeda(Number(c.valor) || 0) + (c.base ? ' · valor da disciplina ' + formatarMoeda(c.base) : '') + ' · ' + (c.projeto ? '→ ' + escapeHtml(c.projeto) : 'sem projeto ligado aqui') + '</div></div>';
+    });
+    if(!q && lista.length > mostrar.length) html += '<div class="empty-hint">Mostrando as 40 mais recentes. Use a busca para ver as outras.</div>';
+    el.innerHTML = html;
+    var inp = document.getElementById('pagasCigamBusca');
+    if(inp) inp.oninput = function(){ pagasBusca = inp.value; var pos = inp.selectionStart; renderComissoesPagasCigam(); var n2 = document.getElementById('pagasCigamBusca'); if(n2){ n2.focus(); try{ n2.setSelectionRange(pos, pos); }catch(e){} } };
+  }
   function comissaoJaLiberadaEm(real){
     var nm = nomeProjetoNorm(real);
+    var paga = comissaoPagaCigam(real); if(paga) return paga;
     return (state.tarefas||[]).find(function(x){
       return x.id !== real.id && x.tipo === real.tipo && x.comissaoLiberada === true && (x.projetoId === real.projetoId || (!!nm && nomeProjetoNorm(x) === nm));
     }) || null;
   }
   // acesso para os testes automáticos do ERP (teste/t168_projetos_etapas.py) — só leitura do estado e as mesmas funções da tela
   window.__projEtapas = { estado: function(){ return state; }, abrirForm: function(p, t){ openTarefaForm(p, t); }, unificar: function(){ abrirUnificarRepetidas(); },
-    grupos: function(){ return gruposRepetidos(); }, comissaoJa: function(t){ return comissaoJaLiberadaEm(t); }, comissoes: function(a, m){ return calcularComissoes(a, m); },
+    grupos: function(){ return gruposRepetidos(); }, comissaoJa: function(t){ return comissaoJaLiberadaEm(t); }, comissoes: function(a, m){ return calcularComissoes(a, m); }, pagaCigam: function(t){ return comissaoPagaCigam(t); }, carregarPagas: function(){ comissoesPagasCarregadas = false; return carregarComissoesPagas(); },
     gravar: function(f){ return alterarListaTarefas(f, null); }, ver: function(){ render(); } };
   function atalhoCasa(t, a){
     if(!tarefaEmAberto(t) || t.status === 'Em espera' || !t.prazo) return false;
@@ -3963,7 +4020,7 @@ function semAcento(t){ return String(t==null?'':t).normalize('NFD').replace(/[\u
           '<div class="linha-meio"><span class="disc-inline">'+escapeHtml(t.tipo)+'</span>'+
           (etapaRotulo(t) ? '<span class="etapa-tag" title="Mesmo cliente e disciplina: abra o cartão para ver as etapas anteriores">'+escapeHtml(etapaRotulo(t))+'</span>' : '')+
           (t.status==='Concluído' ? '<label class="mini-enviado" style="margin-left:6px;display:inline-flex;align-items:center;gap:3px;'+(t.enviado?'color:var(--green);':'color:var(--red);font-weight:600;')+'"><input type="checkbox" class="check-enviado-mini" '+(t.enviado?'checked':'')+'> '+(t.enviado?'Enviado':'Pendente')+'</label>' : '')+
-          (t.status==='Concluído' ? '<label class="mini-comissao" style="margin-left:6px;display:inline-flex;align-items:center;gap:3px;font-size:10.5px;'+(t.comissaoLiberada?'color:var(--green);':'color:var(--ink-soft);')+'"><input type="checkbox" class="check-comissao-mini" '+(t.comissaoLiberada?'checked':'')+'> '+(t.comissaoLiberada?'💰 comissão liberada':'💰 comissão pendente')+'</label>' : '')+
+          (t.status==='Concluído' ? comissaoPagaCigam(t) ? '<span class="mini-comissao pago-cigam" style="margin-left:6px;display:inline-flex;align-items:center;gap:3px;font-size:10.5px;" title="Comissão paga pelo CIGAM em '+escapeHtml(mesesPagosTxt(comissaoPagaCigam(t)))+'">💰 comissão já paga (CIGAM)</span>' : '<label class="mini-comissao" style="margin-left:6px;display:inline-flex;align-items:center;gap:3px;font-size:10.5px;'+(t.comissaoLiberada?'color:var(--green);':'color:var(--ink-soft);')+'"><input type="checkbox" class="check-comissao-mini" '+(t.comissaoLiberada?'checked':'')+'> '+(t.comissaoLiberada?'💰 comissão liberada':'💰 comissão pendente')+'</label>' : '')+
           (t.status==='Fechar quadro' || (t.quadroFechado && t.status!=='Concluído') ? '<span style="margin-left:6px;font-weight:700;'+(t.quadroFechado?'color:var(--amber);':'color:var(--red);')+'">'+(t.quadroFechado?'⚠ QUADRO FECHADO':'Aguardando fechar quadro')+'</span>' : '')+
           '</div>'+
           ciAvisoCardHtml(t, true)+
@@ -3999,7 +4056,7 @@ function semAcento(t){ return String(t==null?'':t).normalize('NFD').replace(/[\u
               el.checked = false;
               var lbl = el.closest('.mini-comissao');
               lbl.style.color = 'var(--red)';
-              lbl.lastChild.textContent = ' ⚠ já liberada em outra tarefa deste projeto';
+              lbl.lastChild.textContent = ' ⚠ ' + avisoComissaoDup(duplicada);
               setTimeout(function(){ renderBoard(); }, 3000);
               return;
             }
@@ -4050,7 +4107,8 @@ function semAcento(t){ return String(t==null?'':t).normalize('NFD').replace(/[\u
       (t.status==='Concluído' ? (
         (t.tipo==='Elétrica' ? '<label class="envio-row" style="cursor:pointer;"><input type="checkbox" class="check-fechar-quadro"> Precisa fechar quadro</label>' : '') +
         '<label class="envio-row '+(t.enviado?'enviado':'pendente')+'"><input type="checkbox" class="check-enviado" '+(t.enviado?'checked':'')+'> '+(t.enviado?'✓ Enviado ao cliente':'Ainda não enviado ao cliente')+'</label>'+
-        '<label class="envio-row '+(t.comissaoLiberada?'enviado':'pendente')+'" style="cursor:pointer;"><input type="checkbox" class="check-comissao" '+(t.comissaoLiberada?'checked':'')+'> '+(t.comissaoLiberada?'✓ Comissão liberada':'Comissão ainda não liberada')+'</label>'
+        (comissaoPagaCigam(t) ? '<div class="envio-row enviado pago-cigam">💰 Comissão já paga pelo CIGAM · '+escapeHtml(mesesPagosTxt(comissaoPagaCigam(t)))+'</div>' :
+        '<label class="envio-row '+(t.comissaoLiberada?'enviado':'pendente')+'" style="cursor:pointer;"><input type="checkbox" class="check-comissao" '+(t.comissaoLiberada?'checked':'')+'> '+(t.comissaoLiberada?'✓ Comissão liberada':'Comissão ainda não liberada')+'</label>')
       ) : (t.status==='Fechar quadro' ? (
         '<label class="envio-row" style="cursor:pointer;"><input type="checkbox" class="check-quadro-fechado" '+(t.quadroFechado?'checked':'')+'> Quadro fechado</label>' +
         '<div class="envio-row btn-whatsapp-quadro" style="cursor:pointer;color:#1DA851;font-weight:600;">📲 Avisar por WhatsApp</div>' +
@@ -4084,7 +4142,7 @@ function semAcento(t){ return String(t==null?'':t).normalize('NFD').replace(/[\u
             checkComissao.checked = false;
             var labelEl = checkComissao.closest('label');
             var textoOriginal = labelEl.lastChild.textContent;
-            labelEl.lastChild.textContent = ' ⚠ Comissão dessa disciplina já foi liberada em outra tarefa deste projeto';
+            labelEl.lastChild.textContent = ' ⚠ Comissão dessa disciplina: ' + avisoComissaoDup(duplicada);
             labelEl.style.color = 'var(--red)';
             setTimeout(function(){ labelEl.lastChild.textContent = textoOriginal; renderBoard(); }, 3500);
             return;
@@ -10918,7 +10976,7 @@ var caixaPerguntar = (msg, o) => caixaDialogo(Object.assign({titulo: "Informe", 
       .sort(function(a, b){ return a.dataConclusao.localeCompare(b.dataConclusao) || String(a.id).localeCompare(String(b.id)); })
       .forEach(function(t){ var k = (nomeProjetoNorm(t) || t.projetoId) + '|' + t.tipo; if(jaTemComissao[k]) return; jaTemComissao[k] = 1; valeComissao[t.id] = 1; });
     var tarefasConcluidas = (state.tarefas||[]).filter(function(t){
-      return t.status === 'Concluído' && t.comissaoLiberada === true && t.dataConclusao && t.dataConclusao.slice(0,7) === chave && valeComissao[t.id];
+      return t.status === 'Concluído' && t.comissaoLiberada === true && t.dataConclusao && t.dataConclusao.slice(0,7) === chave && valeComissao[t.id] && !comissaoPagaCigam(t);
     });
     var porDesenhista = {};
     tarefasConcluidas.forEach(function(t){
@@ -10948,6 +11006,7 @@ var caixaPerguntar = (msg, o) => caixaDialogo(Object.assign({titulo: "Informe", 
         var rt = await window.storage.get('clm-tarefas', true); state.tarefas = rt ? JSON.parse(rt.value) : [];
       }catch(e){}
     }
+    await carregarComissoesPagas();
     var porDesenhista = calcularComissoes(comAno, comMes);
     var nomes = Object.keys(porDesenhista).sort(function(a,b){ return a.localeCompare(b,'pt-BR',{sensitivity:'base'}); });
     var totalGeralComissao = nomes.reduce(function(s,n){ return s + porDesenhista[n].total; }, 0);
@@ -10989,6 +11048,7 @@ var caixaPerguntar = (msg, o) => caixaDialogo(Object.assign({titulo: "Informe", 
         mostrarPdfComissao([btn.getAttribute('data-nome')], porDesenhista);
       });
     });
+    renderComissoesPagasCigam();
   }
   function corDesenhistaSeguro(nome){
     try{ return corDesenhista(nome); }catch(e){ return 'var(--blue)'; }
