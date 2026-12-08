@@ -2120,7 +2120,7 @@ async function pdfPasta(trocar, qual){ const [ch, rot, pid] = PASTAS_PDF[qual ==
   return pdfPasta._hs[ch] = h;
 }
 /* geradores: funções que devolvem (uma promessa de) arquivo PDF — ver pdfJanela({ emArquivo: true }) */
-async function pdfSalvarNaPasta(geradores, qual){ const rot = PASTAS_PDF[qual === 'projeto' ? 'projeto' : 'equip'][1];
+async function pdfSalvarNaPasta(geradores, qual, opt){ opt = opt || {}; const rot = PASTAS_PDF[qual === 'projeto' ? 'projeto' : 'equip'][1];
   const h = pdfPasta._baixar ? { baixar: true } : await pdfPasta(false, qual); if(!h) return null;
   if(h.baixar){ pdfPasta._baixar = false;   // sem pasta: baixa os PDFs normalmente (vão para Downloads)
     const ok = [];
@@ -2133,8 +2133,21 @@ async function pdfSalvarNaPasta(geradores, qual){ const rot = PASTAS_PDF[qual ==
   const feitos = [], falhas = [];
   for(let i = 0; i < geradores.length; i++){
     toast(`Gerando PDF ${i + 1} de ${geradores.length}…`);
-    try{ const f = await geradores[i](); if(!f || !f.name) throw new Error('sem arquivo');
-      const fh = await h.getFileHandle(f.name, { create: true }), wr = await fh.createWritable(); await wr.write(f); await wr.close();
+    try{ let f = await geradores[i](); if(!f || !f.name) throw new Error('sem arquivo');
+      /* 08/12 (Júlio: "quando eu crio um novo funciona; quando volto em um antigo não"): o PDF já estava na pasta com o mesmo nome e
+         gravar por cima falhava (pasta da rede / arquivo aberto no leitor de PDF). Agora pergunta antes; se não der para substituir, diz por quê. */
+      const temNaPasta = async nm => { try{ return await (await h.getFileHandle(nm)).getFile(); }catch(e){ return null; } };
+      let existe = await temNaPasta(f.name);
+      /* 08/12 (Júlio: "se fiz uma alteração, adicionei um desconto, não pode ser o mesmo pdf, adicione Rev no final"): orçamento que mudou
+         nunca grava por cima — o nome já ocupado ganha a próxima revisão livre (_R01, _R02…) */
+      if(existe && opt.revisa && !opt.igual){ const m = f.name.match(/^(.*?)(?:_R(\d{2,}))?\.pdf$/i), base = m ? m[1] : f.name.replace(/\.pdf$/i, '');
+        let r = m && m[2] ? Number(m[2]) + 1 : 1, nm; do { nm = base + '_R' + String(r).padStart(2, '0') + '.pdf'; r++; } while(await temNaPasta(nm) && r < 100);
+        f = new File([f], nm, { type: 'application/pdf' }); existe = null; }
+      if(existe){ const r = await modal('Este PDF já está na pasta', `Já existe na pasta <b>${esc(h.name)}</b> o arquivo:<br>• ${esc(f.name)}<br><span class="muted" style="font-size:12.5px">(${Math.round(existe.size / 1024).toLocaleString('pt-BR')} KB, gravado em ${existe.lastModified ? new Date(existe.lastModified).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : '?'})</span><br><br>${opt.igual ? 'O orçamento não mudou desde esse PDF. ' : ''}Quer gravar o PDF novo por cima dele?`,
+          [['Manter o que está lá', 'manter', 'pri'], ['Gravar por cima', 'cima']]);
+        if(r !== 'cima'){ feitos.push(f.name + ' (já estava na pasta, mantido)'); continue; } }
+      try{ const fh = await h.getFileHandle(f.name, { create: true }), wr = await fh.createWritable(); await wr.write(f); await wr.close(); }
+      catch(e){ throw new Error(existe ? `não deu para gravar por cima de "${f.name}" — o PDF pode estar aberto em outro programa (feche e tente de novo)${e && e.name ? ' [' + e.name + ']' : ''}` : (e && e.message || e)); }
       /* 04/12 (Júlio: "ainda não salva… no meu funcionou, no do Júlio não"): confere lendo de volta da pasta — só diz "salvo" se o arquivo
          está lá com o tamanho certo */
       const g = await (await h.getFileHandle(f.name)).getFile();
@@ -7990,9 +8003,9 @@ async function formOrc(id, pre){
       /* 07/12 (Júlio): revisão de proposta que já teve PDF → _R01, _R02… no fim do nome (script 125) */
       etapa = 'conferir as revisões na pasta'; passo('Conferindo a pasta…'); const rv = await orcRevisaoPdf(id, numOrc(O.numero), h);
       etapa = 'gerar e gravar o PDF'; passo('Gerando o PDF…');
-      const feitos = await pdfSalvarNaPasta([() => pdfOrcamento(id, null, { arquivo: true, sufixo: rv.sufixo })], O.tipo);
-      if(feitos && feitos.length && rv.nova && rv.assin) try{ await sb.from('orcamento_pdfs').insert({ orcamento_id: id, rev: rv.rev, assinatura: rv.assin,
-        arquivo: String(feitos[0]).replace(/ \([\d.,]+ KB, conferido\)$/, ''), pasta: (h && h.name) || null }); }catch(e){}
+      const feitos = await pdfSalvarNaPasta([() => pdfOrcamento(id, null, { arquivo: true, sufixo: rv.sufixo })], O.tipo, { revisa: true, igual: !!rv.igual });
+      if(feitos && feitos.length && !/mantido\)$/.test(feitos[0]) && rv.nova && rv.assin){ const arq = String(feitos[0]).replace(/ \([\d.,]+ KB, conferido\)$/, ''), mr = arq.match(/_R(\d{2,})\.pdf$/i);
+        try{ await sb.from('orcamento_pdfs').insert({ orcamento_id: id, rev: mr ? Number(mr[1]) : rv.rev, assinatura: rv.assin, arquivo: arq, pasta: (h && h.name) || null }); }catch(e){} }
     }catch(e){ console.error(e); aviso('Não deu para gravar o PDF na pasta', `Parou ao <b>${esc(etapa)}</b> do orçamento ${esc(numOrc(O.numero))}.<div class="muted" style="font-size:12px;margin-top:8px">Detalhe: ${esc(String(e && (e.message || e.name) || e))}</div><br>Tente de novo; se repetir, mande um print desta mensagem.`); }
     finally{ delete bt.dataset.ocupado; if(document.body.contains(bt)){ bt.disabled = false; bt.textContent = rot0; } } };
   if($('#ocEnv')) $('#ocEnv').onclick = async () => { const oid = await salvar(true); if(!oid) return; try{ await exec(sb.from('orcamentos').update({ etapa:'enviado' }).eq('id', oid), 'Marcado como enviado ao cliente.'); fecharPainel(); telaOrc(); }catch(e){} };
