@@ -10231,12 +10231,13 @@ async function expAuxDoProjeto(pid){
     if(D.gas && /^(GN|GLP)$/.test(D.gas.gas) && !na.gas) I.push({ k: 'gas', ic: '⛽', t: 'Tipo de gás: ' + (D.gas.gas === 'GN' ? 'GN (gás natural)' : 'GLP'), vai: 'aquecedores a gás e boiler já com esse gás' });
     const R = expAuxProjDe(D);
     R.G.forEach((g, i) => I.push({ k: 'G' + i, ic: '🔥', t: 'Aquecedor a gás: ' + g.txt, vai: `nova aba Aquecedor a gás${g.obs ? ' "' + g.obs + '"' : ''}, com esse modelo já escolhido (a quantidade sai da conta dos banhos)` }));
-    R.D.forEach((x, i) => I.push({ k: 'D' + i, ic: '💧', t: (x.obs && x.obs !== 'elevatória de esgoto' ? x.obs.replace(/ · elevatória de esgoto$/, '') + ': ' : '') + x.txt,
+    R.D.forEach((x, i) => I.push({ k: 'D' + i, ic: '💧', t: (x.obs && x.obs !== 'elevatória de esgoto' ? x.obs.replace(/ · elevatória de esgoto$/, '') + ': ' + x.txt : x.txt.charAt(0).toUpperCase() + x.txt.slice(1)),
       vai: `nova aba Drenagem, com vazão ${x.q} m³/h e altura ${x.h} m` }));
     return { I, fora: R.fora }; };
   let esc1 = null, marc = null;
-  const lin = (d, it) => `<label style="display:flex;gap:8px;align-items:flex-start;padding:5px 0;border-top:1px dashed var(--borda);cursor:pointer">
-      <input type="checkbox" data-xapi="${esc(d.id)}" value="${esc(it.k)}" checked style="margin-top:3px"><span style="flex:1">${it.ic} <b>${esc(it.t)}</b><br><span class="muted" style="font-size:12.5px">→ vai para: ${esc(it.vai)}</span></span></label>`;
+  /* 08/12 (Júlio: "ficou horrível essa tela"): a caixinha pegava a largura toda (input do ERP é 100%) e espremia o texto — agora caixinha pequena à esquerda e o texto ocupa o resto */
+  const lin = (d, it) => `<label style="display:grid;grid-template-columns:22px 1fr;gap:4px 10px;align-items:start;padding:8px 2px;border-top:1px dashed var(--borda);cursor:pointer;margin:0">
+      <input type="checkbox" data-xapi="${esc(d.id)}" value="${esc(it.k)}" checked style="width:18px;height:18px;min-height:0;margin:2px 0 0;padding:0;flex:none"><span style="min-width:0;text-align:left;font-size:14px;line-height:1.35">${it.ic} <b>${esc(it.t)}</b><span class="muted" style="display:block;font-size:12.5px;margin-top:2px">→ vai para: ${esc(it.vai)}</span></span></label>`;
   const card = d => { const { I, fora } = itensDe(d);
     return `<div style="border:1px solid var(--borda);border-radius:10px;padding:9px 11px;margin:8px 0">
       <div style="display:flex;gap:10px;align-items:center"><span style="flex:1"><b>${esc(nomeDe(d))}</b>${d.atualizado_em ? `<span class="muted" style="font-size:12px"> · atualizado em ${esc(fmtData(d.atualizado_em))}</span>` : ''}</span>
@@ -10248,12 +10249,13 @@ async function expAuxDoProjeto(pid){
     Abaixo está o que cada um tem e para onde vai no orçamento auxiliado. Desmarque o que não quiser e toque em <b>Puxar os marcados</b>.</p>
     ${L.map(card).join('')}
     <p class="muted" style="font-size:12px;margin-bottom:0">Projetos não tem os dados de pressurização (banhos, vazão e pressão), recalque, boiler e sauna: esses você preenche no auxiliado.</p>`, [['Não, começar do zero', 'zero']]);
+  const boxPj = $('#modal .box'); if(boxPj) boxPj.classList.add('larga');
   document.querySelectorAll('[data-xapj]').forEach(b => b.onclick = () => { esc1 = L.find(x => x.id === b.dataset.xapj);
     marc = new Set([...document.querySelectorAll('[data-xapi]')].filter(c => c.dataset.xapi === b.dataset.xapj && c.checked).map(c => c.value));
     if(!marc.size){ b.textContent = 'Marque pelo menos um'; setTimeout(() => { b.textContent = 'Puxar os marcados'; }, 1800); esc1 = null; return; }
     $('#mBtns button').click(); });
   document.querySelectorAll('[data-xapi]').forEach(c => c.onchange = () => { const b = document.querySelector(`[data-xapj="${c.dataset.xapi}"]`); if(b) b.disabled = ![...document.querySelectorAll('[data-xapi]')].some(x => x.dataset.xapi === c.dataset.xapi && x.checked); });
-  await pr; if(!esc1) return {};
+  await pr; if(boxPj) boxPj.classList.remove('larga'); if(!esc1) return {};
   const D = esc1.dados || {}, na = D.naoAplica || {}, A = { doDim: { id: esc1.id, nome: nomeDe(esc1) } };
   if(marc.has('pis') && typeof pisTemPiscina === 'function' && pisTemPiscina(D)){ const P = D.pis || {}, C = pisCorposDe(P, na);
     if(C.length){ A.piscina = true; A.pi = { corpos: C, P: pisCondDe(P), r: {}, dim: { id: esc1.id, obra: esc1.obra_id } }; A.aba = 'Pi'; } }
