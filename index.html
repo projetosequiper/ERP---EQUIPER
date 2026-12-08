@@ -8564,7 +8564,7 @@ async function telaExpress(){
   if($('#xLimpa')) $('#xLimpa').onclick = () => { X.inst = []; mexeu(); telaExpress(); };
   /* ---- rascunhos: salvar, abrir, novo ---- */
   const nomePadrao = () => [(pessoa(X.cliente) || {}).apelido || (pessoa(X.cliente) || {}).nome || 'Sem cliente', X.inst.map(i => i.titulo).join(' + ')].filter(Boolean).join(' · ').slice(0, 120);
-  const salvar = async (perguntaNome, semSinc) => { if(!RASC) return false;
+  const salvar0 = async (perguntaNome, semSinc) => { if(!RASC) return false;
     if(vazio){ aviso('Nada para salvar', 'Escolha o cliente ou acrescente um sistema primeiro.'); return false; }
     let nome = X.nome || nomePadrao();
     if(perguntaNome){ const n = await pedirTexto('Salvar orçamento express', 'Nome para achar depois:', nome); if(n === null) return false; nome = n.trim() || nome; }
@@ -8580,6 +8580,12 @@ async function telaExpress(){
       await sb.from('express_rascunhos').update({ dados: { cliente: X.cliente, inst: X.inst, gerados: X.gerados || [], desc: X.desc || null, aux: X.aux || null } }).eq('id', X.id);
       X._sinc = rs.atualizados.length + rs.criados.length ? `${rs.atualizados.length} orçamento(s) atualizado(s)${rs.criados.length ? ' e ' + rs.criados.length + ' criado(s)' : ''}${rs.travados.length ? ' · ' + rs.travados.length + ' já fechado(s) não mudaram' : ''}${rs.mantidos.length ? ' · ' + rs.mantidos.length + ' alterado(s) em Orçamentos ficaram como estão' : ''}` : rs.mantidos.length ? rs.mantidos.length + ' pedido(s) alterado(s) em Orçamentos ficaram como estão' : (rs.travados.length ? 'os orçamentos já estão fechados e não mudaram' : ''); }
     return true; };
+  /* 08/12 (Júlio, DM4: "um dobrado e o outro zerado, isso não pode acontecer"): dois salvamentos ao mesmo tempo (💾 Salvar do Dimensionamento + Publicar de novo,
+     ou dois toques) apagavam e regravavam os itens juntos → orçamento com os itens em dobro e pressurização criada várias vezes. Agora um espera o outro. */
+  const SV = window._expSalvando = window._expSalvando || new WeakMap();   // fora do X: o X vira JSON em alguns lugares
+  const salvar = async (perguntaNome, semSinc) => { while(SV.get(X)){ try{ await SV.get(X); }catch(e){} }
+    let fim; SV.set(X, new Promise(r => fim = r));
+    try{ return await salvar0(perguntaNome, semSinc); }finally{ SV.delete(X); fim(); } };
   /* antes de trocar o que está na tela: se há algo não salvo, pergunta */
   X._salvar = () => salvar(false);
   const podeTrocar = async () => { if(vazio || !X.sujo) return true;
