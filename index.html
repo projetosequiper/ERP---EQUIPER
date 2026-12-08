@@ -7331,6 +7331,16 @@ function prazoTroca(t, d1, d2){ const dia = n => +n === 1 ? ' dia' : ' dias'; le
   if(/^\d+$/.test(String(d1 ?? ''))) s = s.replace(PRZ_RE1, (m, a) => a + (+d1) + dia(d1));
   if(/^\d+$/.test(String(d2 ?? ''))) s = s.replace(PRZ_RE2, (m, a) => a + (+d2) + dia(d2));
   return s; }
+/* 08/12 (Júlio): disciplina orçada não aparece em "Não está incluso no escopo" — orçou SPDA, some a linha "Projeto de SPDA".
+   Vale para as linhas "Projeto(s) [de/do/da] X": sai quando algum item do orçamento tem X na descrição (sem acento, palavra inteira). */
+function foraDoOrcado(lista, descricoes){
+  const ds = (descricoes || []).map(norm);
+  return (lista || []).filter(l => { const m = norm(l).replace(/\s*\([^)]*\)/g, '').replace(/[\s;.,:]+$/, '').match(/^projetos?\s+(?:(?:de|do|da|dos|das)\s+)?(.+)$/);
+    if(!m) return true;
+    const re = new RegExp('(^|[^a-z0-9])' + m[1].trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '($|[^a-z0-9])');
+    return !ds.some(d => re.test(d)); });
+}
+const descItensOrc = itens => (itens || []).filter(i => i.tipo !== 'titulo').map(i => i.descricao || '');
 const ROT_TEXTOS = { apresentacao:'Apresentação', observacao:'Observações (a frase da visita técnica sai sozinha, pelos campos de visitas)',nao_incluso:'Não está incluso no escopo (um por linha)', prazo:'Prazo de entrega', vencimento:'Vencimento das parcelas', obrigacoes:'Obrigações do cliente (um por linha)', generalidades:'Generalidades (um por linha)' };
 
 /* classificação automática (o código do CIGAM não diz a função do item: vale a descrição e o tipo do CIGAM) */
@@ -7716,7 +7726,7 @@ async function formOrc(id, pre){
         <label class="campo largo">Observações (saem no PDF)<textarea id="ocObs" rows="2">${esc(O.observacoes)}</textarea></label>
         <label class="campo largo" style="background:#fff8e1;border-radius:6px;padding:6px">🔒 Observações internas (só a equipe vê — não saem no PDF nem na proposta online)<textarea id="ocObsInt" rows="2">${esc(O.obs_internas)}</textarea></label></div></div>
       ${T === 'projeto' ? `<details class="secao-sens"><summary style="cursor:pointer;font-weight:600">Textos da proposta (padrão Equiper — pode ajustar só para este cliente)</summary>
-        <div class="grade" style="margin-top:8px">${Object.entries(ROT_TEXTOS).map(([k, r]) => `<label class="campo largo">${r}<textarea data-tx="${k}" rows="${k==='apresentacao'||k==='vencimento'?2:4}">${esc(O.textos[k])}</textarea></label>`).join('')}</div></details>` : ''}
+        <div class="grade" style="margin-top:8px">${Object.entries(ROT_TEXTOS).map(([k, r]) => `<label class="campo largo">${r}<textarea data-tx="${k}" rows="${k==='apresentacao'||k==='vencimento'?2:4}">${esc(O.textos[k])}</textarea>${k === 'nao_incluso' ? '<span id="ocNaoTxt" class="muted" style="font-size:12.5px"></span>' : ''}</label>`).join('')}</div></details>` : ''}
       ${O.etapa === 'perdido' && O.motivo_perda ? `<p style="color:var(--verm)">Motivo da perda: ${esc(O.motivo_perda)}</p>` : ''}
       <div id="ocDestinos"></div></div>
     <div class="rodape">${id ? '<button class="btn" id="ocPdf">📄 PDF</button>' + (typeof pdfPastaPode === 'function' && pdfPastaPode() ? '<button class="btn" id="ocPdfPasta" title="Grava o PDF direto na pasta (uma para projetos, outra para equipamentos), já com o nome no padrão">💾 PDF na pasta</button>' : '') + '<button class="btn" id="ocOnline">🌐 Proposta online</button>' + (typeof formContatoCRM === 'function' && nivelTela('crm') >= 2 ? '<button class="btn" id="ocCrm" title="Registrar uma ligação ou conversa sobre este orçamento">📞 Contato</button>' : '') + '<button class="btn" id="ocDup">Duplicar</button>' : ''}
@@ -7878,7 +7888,11 @@ async function formOrc(id, pre){
       .map(([r, v]) => `<div class="kpi" style="cursor:default;flex:1;min-width:130px;padding:10px"><span class="muted" style="font-size:12px">${r}</span><b style="font-size:17px">${R$(v)}</b></div>`).join('')}
       ${t.desconto ? `<div class="kpi" style="cursor:default;flex:1;min-width:130px;padding:10px"><span class="muted" style="font-size:12px">Desconto</span><b style="font-size:17px">− ${R$(t.desconto)}</b></div>` : ''}
       <div class="kpi" style="cursor:default;flex:1;min-width:150px;padding:10px;border-color:var(--verm)"><span class="muted" style="font-size:12px">Total ${t.desconto?'com desconto':''}</span><b style="font-size:20px;color:var(--verm)">${R$(t.total)}</b></div></div>`;
-    parcConf(); }
+    parcConf(); naoPrev(); }
+  function naoPrev(){ const e = $('#ocNaoTxt'), ta = document.querySelector('[data-tx=nao_incluso]'); if(!e || !ta) return;
+    const ls = ta.value.split('\n').map(x => x.trim().replace(/^[-•]\s*/, '')).filter(Boolean), fica = foraDoOrcado(ls, descItensOrc(G.flatMap(g => g.itens)));
+    const sai = ls.filter(x => !fica.includes(x));
+    e.textContent = sai.length ? `Não sai na proposta, porque está orçado: ${sai.join(' ')}` : ''; }
   /* parcelas */
   const P = (O.parcelas || []).map(p => ({ ...p }));
   function lerParc(){ P.forEach((p, i) => { p.nome = document.querySelector(`[data-pn2="${i}"]`).value.trim(); p.percentual = num(document.querySelector(`[data-pp2="${i}"]`).value); p.quando = document.querySelector(`[data-pq2="${i}"]`).value.trim(); }); }
@@ -7956,6 +7970,7 @@ async function formOrc(id, pre){
       if(v){ if(cx.value !== '0') nAntes = cx.value; cx.value = '0'; } else if(cx.disabled) cx.value = nAntes;
       cx.disabled = v || $('#ocVisViag').disabled; visPrev(); };
     visViag(); $('#ocVisN').addEventListener('input', visPrev); $('#ocVisV').addEventListener('input', visPrev); $('#ocVisViag').addEventListener('change', visViag); }
+  { const ta = document.querySelector('[data-tx=nao_incluso]'); if(ta){ ta.addEventListener('input', naoPrev); naoPrev(); } }
   /* prazos: os campos de dias trocam os números no texto "Prazo de entrega" (em Textos da proposta); mudando o texto à mão, os campos acompanham */
   if($('#ocPrz1') && document.querySelector('[data-tx=prazo]')){ const ta = document.querySelector('[data-tx=prazo]'), c1 = $('#ocPrz1'), c2 = $('#ocPrz2');
     const przPrev = () => { const [a, b] = prazoDias(ta.value);
@@ -8064,7 +8079,7 @@ async function pdfOrcamento(id, juntos, opt){   // opt.arquivo: devolve o arquiv
   let corpo;
 
   if(O.tipo === 'projeto'){
-    const itens = G.flatMap(g => g.itens), tx = { ...TEXTOS_PROJETO, ...(O.textos || {}) };
+    const itens = G.flatMap(g => g.itens), tx = { ...TEXTOS_PROJETO, ...(O.textos || {}) }, naoInc = foraDoOrcado(linhas(tx.nao_incluso), descItensOrc(itens));
     let k = 0;
     corpo = (O.referencia ? `<div style="margin:2px 0 12px;padding:2px 0 2px 10px;border-left:4px solid #d0151b;font-size:17px;font-weight:800;letter-spacing:.3px;text-transform:uppercase;line-height:1.25">${esc(O.referencia)}</div>` : '') + `<p>Prezados senhores,</p><p>${esc(tx.apresentacao)}</p>
       <h2>Preço e escopo dos serviços</h2>
@@ -8073,7 +8088,7 @@ async function pdfOrcamento(id, juntos, opt){   // opt.arquivo: devolve o arquiv
           `<b>${esc(it.descricao)}</b>${linhas(it.escopo).length ? `<ul style="color:#555;font-size:9.5px">${linhas(it.escopo).map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}`, R$(it.total)]),
         ['Total dos projetos', null, R$(bruto)])}
       ${resumoTot([])}
-      <h2>Observações</h2>${pdfNota(linhas(obsProjeto(tx)).map(x => `<p>${esc(x)}</p>`).join('') + (linhas(tx.nao_incluso).length ? `<p style="margin-top:6px"><b>Não está incluso no escopo do projeto:</b></p><ul>${linhas(tx.nao_incluso).map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''))}
+      <h2>Observações</h2>${pdfNota(linhas(obsProjeto(tx)).map(x => `<p>${esc(x)}</p>`).join('') + (naoInc.length ? `<p style="margin-top:6px"><b>Não está incluso no escopo do projeto:</b></p><ul>${naoInc.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''))}
       <h2>Forma de pagamento</h2>${parcTab}${tx.vencimento ? `<p style="margin-top:6px">${esc(tx.vencimento)}</p>` : ''}
       <h2>Prazo de entrega</h2><p>${esc(tx.prazo)}</p>
       <h2>Obrigações do cliente</h2><ul>${linhas(tx.obrigacoes).map(x => `<li>${esc(x)}</li>`).join('')}</ul>
@@ -8760,7 +8775,7 @@ function montarDadosProposta(O, G, cfg, marcas, end, regras, ops){
   });
   return { numero: numOrc(O.numero), cliente: pg.nome || '', local, att: O.aos_cuidados || '', data: O.data_orcamento, validade: cfg.validade || O.validade || null,
     empresa: O.empresa || '', titulo: cfg.titulo || poPadrao(O).titulo, intro: cfg.intro || poPadrao(O).intro,
-    entrega: (cfg.entrega || poPadrao(O).entrega).filter(Boolean), fora: (cfg.fora || poPadrao(O).fora).filter(Boolean),
+    entrega: (cfg.entrega || poPadrao(O).entrega).filter(Boolean), fora: porItem ? foraDoOrcado((cfg.fora || poPadrao(O).fora).filter(Boolean), descItensOrc(G.flatMap(g => g.itens))) : (cfg.fora || poPadrao(O).fora).filter(Boolean),
     prazo: O.prazo_texto || poPadrao(O).prazo || '', obs: O.observacoes || '', vendedor: O.vendedor || '',
     parcelas: (O.parcelas || []).map(p => [p.nome, Number(p.percentual) || 0, p.quando || '']),
     total: Math.round(Number(O.total) * 100), bruto: Math.round(Number(O.total_bruto) * 100), frete: Math.round(Number(O.frete || 0) * 100), sistemas,
