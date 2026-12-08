@@ -7681,13 +7681,19 @@ async function novoOrcamento(obraId, pre){
   formOrc(null, { tipo, obra_id: obraId || '', ...pre });
 }
 
+/* 08/12 (script 127): taxa adicional (RT) — só para os perfis de escritório (o Agente e o técnico não veem; o cliente nunca vê) */
+function rtPode(){ return !!ST.eu && ['diretoria', 'administrativo', 'projetos', 'servicos'].includes(ST.eu.perfil); }
 async function formOrc(id, pre){
   await carregaCadastrosOrc();
   try{ const k = await sb.from('produto_componentes').select('kit_id'); ST.kitsIds = new Set((k.data || []).map(x => x.kit_id)); }catch(e){ ST.kitsIds = new Set(); }
-  let O, G = [];
+  let O, G = [], rtSem = !rtPode(), rtGrav = 0, rtAt = 0;
+  if(!id && pre && pre.rt && !rtSem) rtAt = Number(pre.rt) || 0;   // cópia de um orçamento com RT: os preços já vêm com a taxa
+  const comRT = v => rtAt ? Math.round(v * (1 + rtAt / 100) * 100) / 100 : v;
   if(id){
-    const [a, b] = await Promise.all([ sb.from('orcamentos').select('*').eq('id', id).single(), sb.from('orcamento_grupos').select('*, orcamento_itens(*)').eq('orcamento_id', id).order('ordem') ]);
+    const [a, b, t] = await Promise.all([ sb.from('orcamentos').select('*').eq('id', id).single(), sb.from('orcamento_grupos').select('*, orcamento_itens(*)').eq('orcamento_id', id).order('ordem'),
+      rtPode() ? sb.schema('privado').from('orcamento_taxas').select('rt').eq('orcamento_id', id).maybeSingle() : Promise.resolve({ error: true }) ]);
     if(a.error) return aviso('Erro', esc(erroBanco(a.error))); O = a.data;
+    rtSem = !!t.error; rtGrav = rtAt = t.data ? Number(t.data.rt) || 0 : 0;
     G = (b.data || []).map(g => ({ ...g, itens: (g.orcamento_itens || []).sort((x, y) => x.ordem - y.ordem) }));
   } else {
     O = { tipo: pre.tipo, obra_id: pre.obra_id || null, pagador_id: pre.pagador_id || pagadorPadrao(pre.obra_id), area_m2: pre.area_m2 ?? null, etapa:'elaboracao', desconto_tipo:'valor', desconto_valor:0, desconto_percentual:0, frete:0, data_orcamento: hojeISO(), validade: somaDias(hojeISO(), 15),
@@ -7719,6 +7725,7 @@ async function formOrc(id, pre){
     <div class="card"><div class="grade">
       <label class="campo">Desconto<select id="ocDTipo"><option value="valor" ${O.desconto_tipo==='valor'?'selected':''}>em R$</option><option value="percentual" ${O.desconto_tipo==='percentual'?'selected':''}>em %</option></select></label>
       <label class="campo">Valor do desconto<input id="ocDesc" inputmode="decimal" value="${O.desconto_tipo==='valor'?numFmt(O.desconto_valor):String(O.desconto_percentual||'').replace('.',',')}"></label>
+      ${!rtSem ? `<label class="campo" title="Só interno: o cliente não vê. O percentual entra no preço de cada item (trocar aqui recalcula todos os preços).">🔒 Taxa adicional (RT) %<input id="ocRt" inputmode="decimal" placeholder="0" value="${rtAt ? String(rtAt).replace('.', ',') : ''}" ${travado ? 'disabled' : ''}></label>` : ''}
       ${multi ? `<label class="campo">Frete (R$)<input id="ocFrete" inputmode="decimal" value="${numFmt(O.frete)}"></label>` : ''}
       <div class="campo" id="ocResumo" style="grid-column:1/-1"></div></div>
       <div class="secao-sens"><h3>Condição de pagamento</h3>
@@ -7848,7 +7855,7 @@ async function formOrc(id, pre){
       const comp = (await sb.from('produto_componentes').select('*').eq('kit_id', it.produto_id).order('ordem')).data || []; if(!comp.length) return toast('Este kit não tem itens cadastrados.');
       const ps = (await sb.from('produtos').select('*').in('id', comp.map(c => c.componente_id))).data || [], q = Number(it.quantidade) || 1;
       const novos = comp.map(c => { const x = ps.find(y => y.id === c.componente_id); return x ? { produto_id: x.id, codigo: x.codigo, descricao: x.descricao, tipo: x.tipo, disciplina: x.disciplina, escopo: x.escopo, unidade: x.unidade, kit_codigo: it.codigo,
-        quantidade: c.multiplica === false ? Number(c.quantidade) : Number(c.quantidade) * q, preco_unit: Number(x.preco) } : null; }).filter(Boolean);
+        quantidade: c.multiplica === false ? Number(c.quantidade) : Number(c.quantidade) * q, preco_unit: comRT(Number(x.preco)) } : null; }).filter(Boolean);
       const antes = Number(it.quantidade) * Number(it.preco_unit || 0), depois = novos.reduce((a, x) => a + x.quantidade * x.preco_unit, 0);
       if(!await modal('Explodir o kit', `<b>${esc(it.descricao)}</b> (${String(q).replace('.', ',')} un.) vira ${novos.length} itens.<br>Valor da linha hoje: <b>${R$(antes)}</b> · soma dos itens pelo cadastro: <b>${R$(depois)}</b>.`, [['Cancelar', false], ['Explodir', true, 'pri']])) return;
       G[gi].itens.splice(ii, 1, ...novos); desenhaGrupos(); toast(`Kit aberto em ${novos.length} itens.`); });
@@ -7873,14 +7880,14 @@ async function formOrc(id, pre){
               const ps = (await sb.from('produtos').select('*').in('id', comp.map(c => c.componente_id))).data || [];
               comp.forEach(c => { const x = ps.find(y => y.id === c.componente_id); if(!x) return;
                 G[gi].itens.push({ produto_id: x.id, codigo: x.codigo, descricao: x.descricao, tipo: x.tipo, disciplina: x.disciplina, escopo: x.escopo, unidade: x.unidade, kit_codigo: p.codigo,
-                  quantidade: c.multiplica ? Number(c.quantidade) * qtdKit : Number(c.quantidade), preco_unit: Number(x.preco) }); });
+                  quantidade: c.multiplica ? Number(c.quantidade) * qtdKit : Number(c.quantidade), preco_unit: comRT(Number(x.preco)) }); });
               desenhaGrupos(); toast(`${comp.length} itens do kit adicionados. Confira as quantidades (piscina, gás…).`); return;
             }
             if(!comp.length) toast('Este kit ainda não tem itens cadastrados — entrou como um item só. Monte o kit em Cadastros → Materiais (marque "é um kit" e ponha os itens).');
           }
           const area = T === 'projeto' && $('#ocArea') ? num($('#ocArea').value) : 0;
           G[gi].itens.push({ produto_id: p.id, codigo: p.codigo, descricao: p.descricao, tipo: p.tipo, disciplina: p.disciplina, escopo: p.escopo, unidade: p.unidade,
-            quantidade: String(p.unidade).toUpperCase() === 'M2' && area ? area : 1, preco_unit: p.tipo === 'titulo' ? 0 : Number(p.preco) }); desenhaGrupos();
+            quantidade: String(p.unidade).toUpperCase() === 'M2' && area ? area : 1, preco_unit: p.tipo === 'titulo' ? 0 : comRT(Number(p.preco)) }); desenhaGrupos();
           const n = document.querySelector(`[data-busca="${gi}"]`); n && n.focus(); });
         box.querySelector('[data-avulso]').onclick = () => { lerItens(); G[inp.dataset.busca].itens.push({ descricao: q.toUpperCase(), tipo: T === 'projeto' ? 'projeto' : T === 'servico' ? 'servico' : 'equipamento', disciplina: T === 'projeto' ? disciplinaProduto(q) : null, unidade: 'UN', quantidade: 1, preco_unit: 0 }); desenhaGrupos(); };
         box.querySelector('[data-tit]').onclick = () => { lerItens(); G[inp.dataset.busca].itens.push({ descricao: q.toUpperCase(), tipo: 'titulo', quantidade: 1, preco_unit: 0 }); desenhaGrupos(); };
@@ -7918,6 +7925,11 @@ async function formOrc(id, pre){
     $('#ocParcConf').innerHTML = Math.abs(s - 100) < 0.01 ? '<span style="color:var(--verde)">✓ Parcelas somam 100%</span>' : `<span style="color:var(--verm)">⚠ Parcelas somam ${String(Math.round(s*100)/100).replace('.',',')}%</span>`; }
   if($('#ocAddP')) $('#ocAddP').onclick = () => { lerParc(); $('#ocCond').value = ''; P.push({ nome: (P.length + 1) + 'ª parcela', percentual: Math.max(0, Math.round((100 - P.reduce((a, p) => a + Number(p.percentual || 0), 0)) * 100) / 100), quando: '' }); desenhaParc(); parcConf(); };
   if($('#ocAddG')) $('#ocAddG').onclick = () => { lerItens(); G.push({ titulo: '', itens: [] }); desenhaGrupos(); const x = document.querySelector(`[data-gt="${G.length-1}"]`); x && x.focus(); };
+  /* RT: troca o % → cada preço é refeito (tira a taxa antiga e põe a nova); grupos já aprovados ou não aprovados não mudam */
+  if($('#ocRt')) $('#ocRt').onchange = () => { const nv = Math.min(99, Math.max(0, num($('#ocRt').value) || 0)); $('#ocRt').value = nv ? String(nv).replace('.', ',') : '';
+    if(nv === rtAt) return; lerItens(); const f = (1 + nv / 100) / (1 + rtAt / 100);
+    G.forEach(g => { if(g.aprovado != null) return; g.itens.forEach(it => { if(it.tipo !== 'titulo') it.preco_unit = Math.round((Number(it.preco_unit) || 0) * f * 100) / 100; }); });
+    rtAt = nv; desenhaGrupos(); resumo(); ST._painelSujo = true; };
   ['#ocDTipo','#ocDesc','#ocFrete'].forEach(s => { const e = $(s); if(e) e.oninput = e.onchange = resumo; });
   if($('#ocArea')) $('#ocArea').onchange = () => { lerItens(); const a = num($('#ocArea').value); if(!a) return; let n = 0;
     G.forEach(g => g.itens.forEach(it => { if(String(it.unidade).toUpperCase() === 'M2'){ it.quantidade = a; n++; } })); if(n){ desenhaGrupos(); toast(`${n} item(ns) em m² ajustados para ${a.toLocaleString('pt-BR')} m².`); } };
@@ -7965,6 +7977,9 @@ async function formOrc(id, pre){
           tipo: it.tipo || 'equipamento', disciplina: it.disciplina || null, escopo: it.escopo || null, unidade: it.unidade || null, kit_codigo: it.kit_codigo || null,
           quantidade: it.tipo === 'titulo' ? 1 : (Number(it.quantidade) || 1), preco_unit: it.tipo === 'titulo' ? 0 : (Number(it.preco_unit) || 0) }))));
       }
+      if(!rtSem && rtAt !== rtGrav){ const q = sb.schema('privado').from('orcamento_taxas');
+        const t = rtAt ? await q.upsert({ orcamento_id: oid, rt: rtAt, em: new Date().toISOString() }) : await q.delete().eq('orcamento_id', oid);
+        if(t.error) aviso('Taxa RT não gravada', esc(erroBanco(t.error))); else rtGrav = rtAt; }
       if(!silencioso) toast('Orçamento salvo.');
       return oid;
     }catch(e){ return null; }
@@ -8009,7 +8024,7 @@ async function formOrc(id, pre){
   if($('#ocCrm')) $('#ocCrm').onclick = () => formContatoCRM({ pessoa_id: O.pagador_id, obra_id: O.obra_id, orcamento_id: id, assunto: 'Orçamento' }, () => formOrc(id));
   if($('#ocOnline')) $('#ocOnline').onclick = async () => { if(!travado){ const oid = await salvar(true); if(!oid) return; } abrirPropostaOnline(id); };
   if($('#ocDup')) $('#ocDup').onclick = () => { const copia = G.map(g => ({ titulo: g.titulo, empresa: g.empresa, itens: g.itens.map(i => ({ produto_id: i.produto_id, codigo: i.codigo, descricao: i.descricao, tipo: i.tipo, disciplina: i.disciplina, escopo: i.escopo, unidade: i.unidade, kit_codigo: i.kit_codigo, quantidade: i.quantidade, preco_unit: i.preco_unit })) }));
-    fecharPainel(); formOrc(null, { tipo: T, obra_id: O.obra_id, pagador_id: O.pagador_id, copiaGrupos: copia, area_m2: O.area_m2 }); toast('Cópia aberta — troque o cliente se for para outro e salve.'); };
+    fecharPainel(); formOrc(null, { tipo: T, obra_id: O.obra_id, pagador_id: O.pagador_id, copiaGrupos: copia, area_m2: O.area_m2, rt: rtAt }); toast('Cópia aberta — troque o cliente se for para outro e salve.'); };
   if($('#ocPerd')) $('#ocPerd').onclick = async () => { const m = await pedirTexto('Orçamento perdido', 'Por que o cliente não fechou? (preço, prazo, desistiu, fechou com outro…)'); if(m === null) return;
     try{ await exec(sb.from('orcamentos').update({ etapa:'perdido', motivo_perda: m || null }).eq('id', id), 'Marcado como perdido.'); fecharPainel(); telaOrc(); }catch(e){} };
   if($('#ocAprov')) $('#ocAprov').onclick = async () => {
@@ -8308,8 +8323,11 @@ ST.express = expNovo();
 async function telaExpress(){
   carregandoTela();
   const idsReais = ST.express._lista ? [] : (ST.express.inst || []).filter(i => i.orc).map(i => i.orc.id);
-  const [, rq, gq] = await Promise.all([expCarrega(true), sb.from('express_rascunhos').select('id,nome,pessoa_id,total,atualizado_em,criado_por,dados').order('atualizado_em', { ascending: false }),
-    idsReais.length ? sb.from('orcamento_grupos').select('orcamento_id,ordem,titulo,orcamento_itens(ordem,codigo,descricao,tipo,quantidade,preco_unit)').in('orcamento_id', idsReais) : Promise.resolve({ data: [] })]);
+  const X0 = ST.express, lerRt = rtPode() && X0.id && X0.rt === undefined;   // 08/12: taxa RT (script 127, esquema privado — só interno)
+  const [, rq, gq, rtq] = await Promise.all([expCarrega(true), sb.from('express_rascunhos').select('id,nome,pessoa_id,total,atualizado_em,criado_por,dados').order('atualizado_em', { ascending: false }),
+    idsReais.length ? sb.from('orcamento_grupos').select('orcamento_id,ordem,titulo,orcamento_itens(ordem,codigo,descricao,tipo,quantidade,preco_unit)').in('orcamento_id', idsReais) : Promise.resolve({ data: [] }),
+    lerRt ? sb.schema('privado').from('express_taxas').select('rt').eq('rascunho_id', X0.id).maybeSingle() : Promise.resolve(null)]);
+  if(lerRt && rtq && ST.express === X0){ X0._rtSem = !!rtq.error; X0.rt = X0._rtGrav = rtq.data ? Number(rtq.data.rt) || 0 : 0; X0._rtUsou = X0.rt > 0; }
   /* 26/11 (Júlio): "atualizei alguns pedidos em orçamento, no express não apareceram as alterações" — o orçamento é quem manda:
      se o pedido está diferente do que o Express gravou, o Express mostra o que está no orçamento e não passa por cima ao salvar. */
   const assLinha = x => x.tipo === 'titulo' ? 'T:' + String(x.descricao || '').trim().toUpperCase() : [x.codigo || '', Math.round((Number(x.quantidade) || 1) * 1000), Math.round((Number(x.preco_unit) || 0) * 100)].join('|');
@@ -8376,14 +8394,18 @@ async function telaExpress(){
     return { id: expId('i'), sis: s.id, titulo: s.nome, resp, esc: {} }; };
   const sisDe = i => EXP.sis.find(s => s.id === i.sis);
   X.inst = X.inst.filter(sisDe);
+  /* 08/12 (Júlio: "campo para taxas adicionais… custos de RT cobrados pelos responsáveis da obra em %… adicionar esse valor no valor
+     individual de todos os itens… não pode aparecer nada disso em um local que o cliente veja"): o % entra no preço de cada item do
+     orçamento gerado; o percentual fica só no esquema privado (script 127). Os cartões mostram o preço sem a taxa. */
+  const RT = rtPode() ? Math.min(99, Math.max(0, Number(X.rt) || 0)) : 0, comRT = v => RT ? Math.round(v * (1 + RT / 100) * 100) / 100 : v;
   const itensDe = i => { const its = expItens(sisDe(i).config || {}, i).filter(x => x.p), varias = expSecs(its).length > 1, l = [];
     its.forEach((x, xi) => { if(varias && (xi === 0 || its[xi - 1].sec !== x.sec)) l.push({ descricao: String(x.sec).toUpperCase(), tipo: 'titulo', quantidade: 1, preco_unit: 0 });
-      l.push({ produto_id: x.p.id, codigo: x.p.codigo, descricao: x.p.descricao, tipo: x.p.tipo, unidade: x.p.unidade || 'UN', quantidade: x.quantidade, preco_unit: x.preco }); }); return l; };
+      l.push({ produto_id: x.p.id, codigo: x.p.codigo, descricao: x.p.descricao, tipo: x.p.tipo, unidade: x.p.unidade || 'UN', quantidade: x.quantidade, preco_unit: comRT(x.preco) }); }); return l; };
   const tituloDe = i => (i.titulo || sisDe(i).nome).toUpperCase();
   /* devolve o que está no orçamento quando ele está diferente do que o Express gravou (ou gravaria, nos salvos antigos) */
   const mudouFora = i => { const r = i.orc && REAL[i.orc.id]; if(!r || i.orc.refaz) return null;
     return r.ass !== (i.orc.ass != null ? i.orc.ass : assItens(tituloDe(i), itensDe(i))) ? r : null; };
-  const totDe = i => { const r = mudouFora(i); return r ? r.total : expItens(sisDe(i).config || {}, i).reduce((b, x) => b + x.quantidade * x.preco, 0); };
+  const totDe = i => { const r = mudouFora(i); return r ? r.total : expItens(sisDe(i).config || {}, i).reduce((b, x) => b + x.quantidade * comRT(x.preco), 0); };
   const cartaoReal = (i, k, r) => `<div class="card" data-xi="${k}" style="border-left:4px solid #b45309">
       <div style="display:flex;gap:8px;align-items:center;margin-bottom:10px;flex-wrap:wrap"><b class="muted" style="font-size:12px">SISTEMA ${k + 1}</b><a href="#" data-xorc2="${i.orc.id}" class="tag ok" title="Abrir este orçamento">orçamento ${numOrc(i.orc.numero)}</a><b style="flex:1">${esc((r.gs[0] || {}).titulo || i.titulo)}</b><button class="btn peq" data-xrem="${k}" title="Tirar este sistema do express (o orçamento continua em Orçamentos)">✕</button></div>
       <div data-xfora="${k}" style="background:#fff7ed;border:1px solid #fdba74;border-radius:10px;padding:9px 11px;font-size:13px">✏️ Este pedido foi <b>alterado em Orçamentos</b> (ou o cadastro mudou depois que ele foi gerado). O Express mostra abaixo <b>o que está no orçamento</b> e não mexe nele ao salvar.
@@ -8429,7 +8451,7 @@ async function telaExpress(){
       <div style="margin-top:14px"><span style="font-size:13px"><b>2.</b> O que este orçamento vai ter? Toque para acrescentar um sistema (pode repetir):</span>
         <div class="chips" style="margin-top:6px">${ativos.map(s => `<button class="chip" data-xadd="${s.id}">+ ${esc(s.nome)}</button>`).join('') || '<span class="muted">Nenhum sistema cadastrado. Cadastre em Configuração do Express.</span>'}</div></div></div>
     ${X.inst.map(cartao).join('')}
-    <div class="card" style="display:flex;gap:12px;align-items:center;flex-wrap:wrap"><span style="flex:1"><b>3.</b> ${X.inst.length} sistema(s) · total <b style="font-size:17px">${R$(geral)}</b>${X.inst.length ? `<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:6px 0;font-size:13px">Desconto global <select id="xDescT" style="width:auto"><option value="percentual" ${DP || !X.desc ? 'selected' : ''}>%</option><option value="valor" ${X.desc && !DP ? 'selected' : ''}>R$</option></select><input id="xDescV" inputmode="decimal" placeholder="sem desconto" title="Vale para todos os orçamentos deste express. Em R$, o valor é repartido entre eles na proporção do total de cada um." value="${DV ? (DP ? String(DV).replace('.', ',') : numFmt(DV)) : ''}" style="width:110px;text-align:right">${descTot > 0 ? `<span id="xDescR">− ${R$(descTot)} · <b style="font-size:15px">total com desconto ${R$(geral - descTot)}</b></span>` : ''}</div>` : ''}${(X.gerados || []).length ? `<div style="font-size:12.5px;margin-top:2px">Já gerado: ${X.gerados.map(g => `<a href="#" data-xorc2="${g.id}"><b>${numOrc(g.numero)}</b></a> <span class="muted">${esc(g.titulo)}</span>`).join(' · ')}${X.gerados.length > 1 ? ' <button class="btn peq" id="xPdfTodos" title="Um único PDF com todos os orçamentos deste express, um pedido por sistema e o total somado">🖨 PDF único</button>' : ''}${typeof pdfPastaPode === 'function' && pdfPastaPode() ? ' <button class="btn peq" id="xPdfPasta" title="Grava direto na pasta dos pedidos: um PDF de cada pedido' + (X.gerados.length > 1 ? ' e o PDF único com todos' : '') + ', com o nome no padrão">💾 Salvar PDFs na pasta</button>' : ''}</div>` : ''}<div class="muted" style="font-size:12px">Cada sistema vira um orçamento próprio, com o seu número, em Vendas → Orçamentos. Antes de gerar, em cada sistema: troque o valor de qualquer item digitando no campo, e use ⤵ abrir kit para explodir só aquele kit.</div></span>
+    <div class="card" style="display:flex;gap:12px;align-items:center;flex-wrap:wrap"><span style="flex:1"><b>3.</b> ${X.inst.length} sistema(s) · total <b style="font-size:17px">${R$(geral)}</b>${X.inst.length ? `<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:6px 0;font-size:13px">Desconto global <select id="xDescT" style="width:auto"><option value="percentual" ${DP || !X.desc ? 'selected' : ''}>%</option><option value="valor" ${X.desc && !DP ? 'selected' : ''}>R$</option></select><input id="xDescV" inputmode="decimal" placeholder="sem desconto" title="Vale para todos os orçamentos deste express. Em R$, o valor é repartido entre eles na proporção do total de cada um." value="${DV ? (DP ? String(DV).replace('.', ',') : numFmt(DV)) : ''}" style="width:110px;text-align:right">${descTot > 0 ? `<span id="xDescR">− ${R$(descTot)} · <b style="font-size:15px">total com desconto ${R$(geral - descTot)}</b></span>` : ''}</div>${rtPode() && !X._rtSem ? `<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0 0 6px;font-size:13px" title="Só interno: o cliente não vê. O percentual entra no preço de cada item dos orçamentos gerados (o total acima já inclui).">🔒 Taxa adicional (RT) <input id="xRt" inputmode="decimal" placeholder="0" value="${RT ? String(RT).replace('.', ',') : ''}" style="width:70px;text-align:right">% <span class="muted" style="font-size:12px">só interno · entra no preço de cada item${RT ? ' · os preços dos cartões estão sem a taxa' : ''}</span></div>` : ''}` : ''}${(X.gerados || []).length ? `<div style="font-size:12.5px;margin-top:2px">Já gerado: ${X.gerados.map(g => `<a href="#" data-xorc2="${g.id}"><b>${numOrc(g.numero)}</b></a> <span class="muted">${esc(g.titulo)}</span>`).join(' · ')}${X.gerados.length > 1 ? ' <button class="btn peq" id="xPdfTodos" title="Um único PDF com todos os orçamentos deste express, um pedido por sistema e o total somado">🖨 PDF único</button>' : ''}${typeof pdfPastaPode === 'function' && pdfPastaPode() ? ' <button class="btn peq" id="xPdfPasta" title="Grava direto na pasta dos pedidos: um PDF de cada pedido' + (X.gerados.length > 1 ? ' e o PDF único com todos' : '') + ', com o nome no padrão">💾 Salvar PDFs na pasta</button>' : ''}</div>` : ''}<div class="muted" style="font-size:12px">Cada sistema vira um orçamento próprio, com o seu número, em Vendas → Orçamentos. Antes de gerar, em cada sistema: troque o valor de qualquer item digitando no campo, e use ⤵ abrir kit para explodir só aquele kit.</div></span>
       ${X.inst.length ? '<button class="btn" id="xLimpa">Limpar</button>' : ''}<button class="btn pri" id="xGerar">⚡ ${X.inst.some(i => i.orc) ? 'Atualizar orçamentos' : 'Gerar orçamentos'}</button></div>`;
   /* 25/11 (Júlio): explodir cada kit separadamente e trocar o valor à mão, item por item */
   const marcaKit = (v) => b => b.onclick = () => { const d = b.dataset.xka || b.dataset.xkf, k = d.slice(0, d.indexOf(':')), cod = d.slice(d.indexOf(':') + 1), i = X.inst[+k]; (i.kits = i.kits || {})[cod] = v; mexeu(); telaExpress(); };
@@ -8535,6 +8557,8 @@ async function telaExpress(){
     if(r.error){ aviso('Erro ao salvar', esc(erroBanco(r.error))); return false; }
     if(!r.data){ const n = await sb.from('express_rascunhos').insert(reg).select('id,atualizado_em').single(); if(n.error){ aviso('Erro ao salvar', esc(erroBanco(n.error))); return false; } r.data = n.data; }   // o salvo foi apagado por outra pessoa: grava de novo
     X.id = r.data.id; X.nome = nome; X.sujo = false; X.salvoEm = r.data.atualizado_em;
+    if(rtPode() && !X._rtSem && RT !== (X._rtGrav || 0)){ const t = await sb.schema('privado').from('express_taxas').upsert({ rascunho_id: X.id, rt: RT, em: new Date().toISOString() });
+      if(t.error) aviso('Taxa RT não gravada', esc(erroBanco(t.error))); else X._rtGrav = RT; }
     /* já tem orçamentos gerados: o que mudou aqui vai para eles (mesmo número) */
     if(!semSinc && X.cliente && X.inst.some(i => i.orc)){ const rs = await sincOrcs();
       await sb.from('express_rascunhos').update({ dados: { cliente: X.cliente, inst: X.inst, gerados: X.gerados || [], desc: X.desc || null, aux: X.aux || null } }).eq('id', X.id);
@@ -8546,6 +8570,7 @@ async function telaExpress(){
     const o = await modal('Orçamento não salvo', 'O que está na tela ainda não foi salvo.', [['Voltar', null], ['Descartar', 'descartar'], ['Salvar antes', 'salvar', 'pri']]);
     if(o === 'salvar') return await salvar(!X.id); return o === 'descartar'; };
   $('#xNovo').onclick = async () => { if(!await podeTrocar()) return; ST.express = expNovo(); telaExpress(); };
+  if($('#xRt')) $('#xRt').onchange = () => { X.rt = Math.min(99, Math.max(0, num($('#xRt').value) || 0)); mexeu(); telaExpress(); };
   if($('#xDescT')){ const poe = () => { X.desc = { tipo: $('#xDescT').value, v: Math.max(0, num($('#xDescV').value) || 0) }; mexeu(); telaExpress(); }; $('#xDescT').onchange = poe; $('#xDescV').onchange = poe; }
   /* 26/11 (Júlio): trocar o título do orçamento express (o nome que aparece na lista) */
   if($('#xRenomear')) $('#xRenomear').onclick = async () => { const n = await pedirTexto('Título do orçamento express', 'Nome que aparece na lista. Pelo que está na tela seria: ' + nomePadrao(), X.nome); if(n === null || !n.trim() || n.trim() === X.nome) return;
@@ -8562,6 +8587,8 @@ async function telaExpress(){
     const gravaItens = async (oid, titulo, itens) => { const ng = await exec(sb.from('orcamento_grupos').insert({ orcamento_id: oid, ordem: 1, titulo }).select('id').single());
       await exec(sb.from('orcamento_itens').insert(itens.map((it, n) => ({ grupo_id: ng.id, ordem: n + 1, produto_id: it.produto_id || null, codigo: it.codigo || null, descricao: it.descricao, tipo: it.tipo || 'equipamento',
         unidade: it.unidade || null, quantidade: it.tipo === 'titulo' ? 1 : (Number(it.quantidade) || 1), preco_unit: it.tipo === 'titulo' ? 0 : (Number(it.preco_unit) || 0) })))); };
+    const gravaRt = async oid => { if(!rtPode() || X._rtSem || !(RT || X._rtUsou)) return; if(RT) X._rtUsou = true;   // 127: o % que está embutido nos preços deste orçamento (só interno)
+      const q = sb.schema('privado').from('orcamento_taxas'); try{ RT ? await q.upsert({ orcamento_id: oid, rt: RT, em: new Date().toISOString() }) : await q.delete().eq('orcamento_id', oid); }catch(e){} };
     for(const i of X.inst){ if(mudouFora(i)){ res.mantidos.push({ id: i.orc.id, numero: i.orc.numero, titulo: tituloDe(i) });
         if(X.desc){ const a = atuais.find(a => a.id === i.orc.id); if(a && ['elaboracao', 'enviado'].includes(a.etapa)) try{ await exec(sb.from('orcamentos').update(descDe(i)).eq('id', i.orc.id)); }catch(e){} }   // o desconto global vale também para o pedido alterado em Orçamentos
         continue; }
@@ -8571,12 +8598,12 @@ async function telaExpress(){
         if(i.orc && !o) delete i.orc;                                             // o orçamento foi apagado/inativado: nasce outro
         if(o && !['elaboracao', 'enviado'].includes(o.etapa)){ res.travados.push({ numero: o.numero, titulo }); continue; }   // aprovado/perdido: não mexe
         if(o){ await exec(sb.from('orcamentos').update({ referencia: titulo, pagador_id: cli, ...(i.dim ? { dim_id: i.dim.id, obra_id: i.dim.obra } : {}), ...descDe(i) }).eq('id', o.id));
-          await exec(sb.from('orcamento_grupos').delete().eq('orcamento_id', o.id).is('aprovado', null)); await gravaItens(o.id, titulo, itens); i.orc.ass = assItens(titulo, itens); delete i.orc.refaz;
+          await exec(sb.from('orcamento_grupos').delete().eq('orcamento_id', o.id).is('aprovado', null)); await gravaItens(o.id, titulo, itens); await gravaRt(o.id); i.orc.ass = assItens(titulo, itens); delete i.orc.refaz;
           res.atualizados.push({ id: o.id, numero: o.numero, titulo }); continue; }
         const n = await exec(sb.from('orcamentos').insert({ tipo: 'equipamento', obra_id: i.dim ? i.dim.obra : obraId, ...(i.dim ? { dim_id: i.dim.id } : {}), pagador_id: cli, referencia: titulo, data_orcamento: hojeISO(), validade: somaDias(hojeISO(), 15),
           desconto_tipo: 'valor', desconto_valor: 0, desconto_percentual: 0, frete: 0, parcelas: parc, prazo_texto: 'A combinar', vendedor: ST.eu.nome, observacoes: 'Preço reajustável por itens.', textos: {},
           condicao_pagamento_id: COND_PADRAO.equipamento, tipo_operacao: opPadrao('equipamento', obraId), ...descDe(i) }).select('id,numero').single());
-        await gravaItens(n.id, titulo, itens); i.orc = { id: n.id, numero: n.numero, ass: assItens(titulo, itens) }; res.criados.push({ id: n.id, numero: n.numero, titulo });
+        await gravaItens(n.id, titulo, itens); await gravaRt(n.id); i.orc = { id: n.id, numero: n.numero, ass: assItens(titulo, itens) }; res.criados.push({ id: n.id, numero: n.numero, titulo });
       }catch(e){ res.erro = true; break; }
     }
     X.gerados = X.inst.filter(i => i.orc).map(i => ({ id: i.orc.id, numero: i.orc.numero, titulo: tituloDe(i) }));
@@ -10126,6 +10153,53 @@ async function expAuxiliado(opt){
       <b style="font-size:13.5px">5. Máquina</b>
       <div id="xaResS"></div></div>` : ''}
     ${A.aba === 'R' ? '<div id="xaTR"><div id="xaResR"></div></div>' : ''}`;
+  /* 08/12 (Júlio: "no final apareça enviar proposta online… ele possa escolher a vazão, pressão e banhos simultâneos… no de piscina ativar e
+     desativar os opcionais e alterar o aquecedor… tem que ajustar todo o restante… a seleção do aquecedor também interfere no filtro"):
+     opt.variantes devolve, para cada sistema incluído, o valor (pelo cadastro) de CADA opção que o cliente pode escolher — a proposta online
+     (mod/41 + script 128) só mostra o que foi calculado aqui. opt.saida devolve os sistemas como ficam (para aplicar a escolha do cliente). */
+  if(opt && opt.saida) return saida();
+  if(opt && opt.variantes) return variantes();
+  function variantes(){ const cp = x => JSON.parse(JSON.stringify(x)), out = [], KT = { P: 'press', G: 'aquec', B: 'boiler', C: 'recalque', D: 'drenagem', S: 'sauna' };
+    guarda(); const salvo = cp(A);
+    const faixaB = b0 => Array.from({ length: Math.min(30, Math.max(2 * b0, b0 + 2)) }, (_, i) => i + 1);
+    const vzs = v0 => [...new Set([...PRESS_VAZOES.map(v => v[0]), v0])].sort((a, b) => a - b);
+    const vzNome = v => (PRESS_VAZOES.find(x => x[0] === v) || [, 'Outra'])[1] + ` (${v} L/min)`;
+    const pres = p0 => [...new Set([2, 2.5, 3, 3.5, 4, Number(p0)])].sort((a, b) => a - b);
+    const tPress = P0() && P0().press ? 'press' : null;
+    TIPOS.forEach(T => A.U[T].forEach((u, i) => { if(!u.v[FLAG[T]]) return;
+      carrega(T, u); const base = cp(A), k = KT[T] + (i > 0 ? ':' + u.id : ''), E0 = escolhas(T)[EK[T]];
+      if(!E0 || !E0.sel) return;
+      const sis = { k, tipo: T, t: ABAS.find(a => a[0] === T)[1].replace(/^\S+\s/, '') + (u.obs ? ' · ' + u.obs : ''), base: '', v: {}, tt: {}, ctl: {} };
+      const poe = (key, ajusta, mantem) => { Object.keys(A).forEach(x => delete A[x]); Object.assign(A, cp(base)); ajusta(); if(!mantem) A[SELK[T]] = null;
+        const E = escolhas(T)[EK[T]]; if(E && E.sel){ sis.v[key] = E.sel.tot; sis.tt[key] = E.sel.t; } };
+      if(T === 'P'){ const B = faixaB(base.banhos), V = vzs(base.vz), Pr = pres(base.p); sis.ctl = { b: B, vz: V.map(v => [v, vzNome(v)]), p: Pr };
+        V.forEach(vz => Pr.forEach(p => B.forEach(b => poe(`${b}|${vz}|${p}`, () => { A.banhos = b; A.vz = vz; A.p = p; }))));
+        sis.base = `${base.banhos}|${base.vz}|${base.p}`; }
+      else if(T === 'G' || T === 'B'){ const segue = !!(base.segue && tPress), P = segue ? P0() : base, B = faixaB(P.banhos), V = vzs(P.vz);
+        sis.ctl = segue ? { segue: tPress } : { b: B, vz: V.map(v => [v, vzNome(v)]) };
+        V.forEach(vz => B.forEach(b => poe(`${b}|${vz}`, () => { A.banhos = b; A.vz = vz; })));
+        sis.base = `${base.banhos}|${base.vz}`; }
+      if(sis.base || T === 'C' || T === 'D' || T === 'S'){ poe(sis.base, () => {}, true);   // a opção orçada: com o modelo que foi escolhido
+        if(sis.v[sis.base] != null) out.push(sis); } }));
+    Object.keys(A).forEach(x => delete A[x]); Object.assign(A, cp(salvo));
+    if(A.piscina) A.pi.corpos.forEach(c => { if(c.fora) return; const R0 = expAuxPisCorpo(c, A.pi.P, A.pi.r); if(!R0 || R0.vazio) return;
+      const op0 = c.op || {}, h0 = R0.aq && R0.bc ? R0.bc.id : 'sem';
+      const calc = (h, liga) => { const c2 = cp(c); c2.op = {}; liga.forEach(m => c2.op[m] = true); c2.op.aquec = h !== 'sem'; if(h !== 'sem') c2.sel = h;
+        const R = expAuxPisCorpo(c2, A.pi.P, A.pi.r); return R && R.fin && !(h !== 'sem' && !R.bc) ? R : null; };
+      const HS = R0.aq ? [...R0.bcL.map(o => [o.id, o.t, o.h, !!o.sug]), ['sem', 'Sem aquecimento', null, false]] : [];
+      const tem = m => { const R = calc('sem', [m]); return !!(R && R.mods[m] && !R.avisos[m]); };
+      const KS = PIS_ADIC.filter(a => a[0] !== 'aquec' && (op0[a[0]] || tem(a[0])));
+      const sis = { k: 'piscina:' + c.id, tipo: 'Pi', t: pisNome(c).charAt(0) + pisNome(c).slice(1).toLowerCase() + ` · ${expAuxFmt(R0.V1)} m³` + (R0.ps ? ` + spa ${expAuxFmt(R0.V2)} m³` : ''),
+        base: '', v: {}, ctl: { aq: HS.map(h => [h[0], h[1], h[2] == null ? null : Math.round(h[2] * 10) / 10, h[3]]), op: KS.map(a => [a[0], a[1].replace(/^\S+\s/, '')]) } };
+      const bits = liga => KS.map(a => liga.includes(a[0]) ? '1' : '0').join('');
+      (HS.length ? HS.map(h => h[0]) : ['sem']).forEach(h => { const z = calc(h, []); if(!z) return; const d = {};
+        KS.forEach(a => { const R = calc(h, [a[0]]); d[a[0]] = R ? R.fin.tot - z.fin.tot : null; });
+        for(let n = 0; n < 2 ** KS.length; n++){ const liga = KS.filter((a, j) => n & (1 << j)).map(a => a[0]); if(liga.some(m => d[m] == null)) continue;
+          sis.v[h + '|' + bits(liga)] = z.fin.tot + liga.reduce((t, m) => t + d[m], 0); } });
+      const liga0 = KS.filter(a => op0[a[0]]).map(a => a[0]); sis.base = h0 + '|' + bits(liga0);
+      const Rb = calc(h0, liga0); if(Rb) sis.v[sis.base] = Rb.fin.tot;
+      if(sis.v[sis.base] != null) out.push(sis); });
+    return out; }
   /* 08/12 (Júlio: "primeiro salvar esse dimensionamento, sem gerar propostas ainda… e ter a opção de gerar propostas"): com opt (vindo do
      Express) os botões são Fechar · 💾 Salvar (salva e continua aberto) · 📄 Gerar propostas (um orçamento por sistema) */
   const pr = opt ? modal('🧭 Orçamento auxiliado' + (opt.cliente ? ' · ' + opt.cliente : ''), `<div id="xaAbas">${telaHtml()}</div>`, [['Fechar', false], ['💾 Salvar', 'salvar'], [opt.gerarTxt || '📄 Gerar propostas', 'gerar', 'pri']])
@@ -10229,7 +10303,7 @@ async function expAuxiliado(opt){
   if(A.sauna && E.S && E.S.sel){ const o = E.S.sel; out.push({ k: 'sauna', sis: o.sis, g: o.g, e: o.e, n: 1, extra: o.extra, nota: `sauna ${sa.tipo.toLowerCase()}, região ${sa.regiao.toLowerCase()}, ${expAuxFmt(E.S.V.v)} m³ (${E.S.V.txt})` }); }
     out.slice(n0).forEach(o => { if(i > 0) o.k += ':' + u.id; if(u.obs){ o.titulo = o.sis.nome + ' - ' + u.obs.toUpperCase(); o.nota = u.obs + ': ' + o.nota; } }); });
   const EP = escolhas('Pi');
-  if(A.piscina && EP.Pi) EP.Pi.forEach(({ c, R: X }, i) => { if(!X || X.vazio) return;
+  if(A.piscina && EP.Pi) EP.Pi.forEach(({ c, R: X }, i) => { if(!X || X.vazio || c.fora) return;
     out.push({ k: 'piscina:' + c.id, sis: X.fin.sis, inst: X.fin.inst, resp: X.fin.resp, titulo: pisNome(c), dim: i === 0 ? A.pi.dim || null : null, nota: piNota(c, X) }); });
   return out; }
 }
