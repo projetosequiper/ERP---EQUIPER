@@ -8443,7 +8443,7 @@ async function telaExpress(){
     r.forEach(a => { const i = novaInst(a.sis); Object.entries(a.resp || {}).forEach(([k, v]) => { if(k in i.resp) i.resp[k] = v; });
       if(a.inst){ i.esc = JSON.parse(JSON.stringify(a.inst.esc || {})); i.mais = JSON.parse(JSON.stringify(a.inst.mais || {})); i.extras = JSON.parse(JSON.stringify(a.inst.extras || [])); }
       else { i.esc[a.g.id] = { eq: a.e.id, n: a.n }; (a.extra || []).forEach(x => i.esc[x.g.id] = { eq: x.e.id, n: x.n }); }
-      if(a.dim) i.dim = a.dim; i.aux = a.nota; i.doAux = a.k || null;
+      if(a.dim) i.dim = a.dim; if(a.titulo) i.titulo = a.titulo; i.aux = a.nota; i.doAux = a.k || null;
       const ant = a.k ? X.inst.findIndex(x => x.doAux === a.k) : -1;
       if(ant < 0){ X.inst.push(i); novos++; return; }
       const v = X.inst[ant], igual = v.sis === i.sis && v.aux === i.aux && JSON.stringify(v.esc) === JSON.stringify(i.esc) && JSON.stringify(v.resp) === JSON.stringify(i.resp);
@@ -9622,48 +9622,101 @@ function expAuxCurvaQH(nome, P0, q, h, qa){
     <p class="muted" style="font-size:11.5px;margin:2px 0 0">${ok ? 'O ponto pedido fica embaixo da curva: a bomba atende. O ○ é onde ela vai trabalhar nessa altura.' : qa > 0 ? 'O ponto pedido fica acima/à direita da curva: nessa altura a bomba não entrega essa vazão.' : 'A altura pedida é maior que a altura máxima da bomba.'} Passe o mouse na curva para ver cada ponto.</p></div>`;
 }
 
-/* 08/12 (Júlio: "orçamento auxiliado de piscina e spa… trazer o dimensionamento que temos em projetos"): a MESMA conta do
-   Dimensionamento → Piscina e spa (mod/43: carga térmica, bomba de calor sugerida, filtro + bomba, gerador de cloro).
-   O sistema PISCINA do Express recebe cada equipamento no seu grupo; o que não está na Configuração entra como item adicionado. */
+/* 08/12 (Júlio: "orçamento auxiliado de piscina e spa… trazer o dimensionamento que temos em projetos"; depois: "primeiro qual vai ser o corpo
+   d'água, piscina, spa, espelho d'água ou sistema pool/spa… quero poder adicionar novamente, às vezes o cliente tem 2 spas 2 piscinas… filtração
+   obrigatória; desinfecção, iluminação, cascata, borda, hidromassagem e aquecimento opcionais; conforme vamos ligando aparecem os equipamentos e
+   valores de cada adicional"). Cada corpo d'água vira um sistema PISCINA no Express. Contas do Dimensionamento (mod/43 e copias/dimensionamento.html):
+   carga térmica e bomba de calor sugerida (pisCarga), filtro pela vazão (volume ÷ tempo ou a da bomba de calor, + 2 m³/h), gerador de cloro
+   (capacidade ≥ 2 × volume com a margem) e hidromassagem (a combinação mais barata de bombas que soma os bicos: tabela de bicos do Dimensionamento). */
 const PIS_AUX_OPC = { construcao: [['1', 'Aberta'], ['2', 'Fechada']], capa: [['1', 'Sim'], ['2', 'Não']], vento: [['1', 'Nenhum'], ['2', 'Fraco'], ['3', 'Moderado'], ['4', 'Forte']],
   uso: [['1', 'Comercial'], ['2', 'Residencial']], periodo: [['1', 'Ano todo'], ['2', 'Fora do inverno']] };
-/* o equipamento do Express para um código da piscina (FT-240: o "com degelo" quando a resposta pede) */
-function expPisEq(cfg, cod, resp){
+const PIS_TIPOS = [['piscina', 'Piscina'], ['spa', 'Spa'], ['espelho', "Espelho d'água"], ['poolspa', 'Sistema pool/spa']];
+const PIS_ADIC = [['desinf', '🧪 Desinfecção'], ['ilum', '💡 Iluminação'], ['cascata', '⛲ Cascata'], ['borda', '♾️ Borda infinita'], ['hidro', '🫧 Hidromassagem'], ['aquec', '🔥 Aquecimento']];
+const PIS_HIDRO_BICOS = { 'maxim 5,5 cv': 16, 'maxim 4,5 cv': 13, 'maxim 3,5 cv': 12, 'alaska 3 cv': 8, 'alaska 2 cv': 6 };   // bicos por bomba (Dimensionamento → Hidromassagem)
+const PIS_GR = { filtro: /^Filtração$/i, bomba: /^Filtração · bomba/i, desinf: /^Desinfecção/i, ilum: /^Iluminação/i, cascata: /^Cascata/i, borda: /^Borda/i,
+  hidro: /^Hidromassagem · bomba/i, acion: /^Hidromassagem · acionamento/i, bicos: /^Dispositivos de inox · hidro/i, aquec: /^Aquecimento · elétrico/i };
+const pisNovoCorpo = () => ({ id: expId('c'), tipo: '', vol: '', volS: '', temp: '', tempS: '', op: {}, filtroT: '6', margem: '10', il: { eq: '', n: '2' }, ca: { eq: '' }, bo: { eq: '' }, hi: { bicos: '6', ac: '' }, sel: null });
+/* corpos d'água a partir de um dimensionamento de Projetos (ou do formato antigo do auxiliado) */
+function pisCorposDe(P, na){
+  P = P || {}; na = na || {}; const vp = pisN((P.pool || {}).vol), vs = pisN((P.spa || {}).vol), L = [], t = (v, d) => v == null || v === '' ? d : String(v);
+  const base = tipo => Object.assign(pisNovoCorpo(), { tipo, filtroT: t((P.filtro || {}).tempo, '6'), margem: t((P.cloro || {}).margem, '10'), op: { aquec: !na.paq, desinf: !na.pcl } });
+  if(vp > 0 && vs > 0 && P.poolspa) L.push(Object.assign(base('poolspa'), { vol: t(vp), volS: t(vs), temp: t(P.pool.temp, '30'), tempS: t(P.spa.temp, '35'), sel: P.bcPS || null }));
+  else { if(vp > 0) L.push(Object.assign(base('piscina'), { vol: t(vp), temp: t(P.pool.temp, '30'), sel: P.pool.bcSel || null }));
+    if(vs > 0) L.push(Object.assign(base('spa'), { vol: t(vs), temp: t(P.spa.temp, '35'), sel: P.spa.bcSel || null })); }
+  const hb = ((P.hidro || {}).conjuntos || []).reduce((a, cj) => a + Math.max(0, Math.round(pisN(cj.bicos))), 0);
+  if(hb > 0 && !na.phi && L.length){ const c = L.find(x => x.tipo !== 'piscina') || L[0]; c.op.hidro = true; c.hi.bicos = String(hb); }
+  return L;
+}
+/* as condições do aquecimento de um dimensionamento (o resto fica por corpo) */
+const pisCondDe = P => { const c = pisPadrao('', 30); ['construcao', 'capa', 'vento', 'tar', 'uso', 'periodo', 'desclas', 'hMaxPool', 'hMaxSpa', 'fator24'].forEach(k => { if(P && P[k] != null && P[k] !== '') c[k] = P[k]; }); return c; };
+/* o equipamento do Express para um código da piscina, no grupo certo (gre) — FT-240: o "com degelo" quando a resposta pede */
+function expPisEq(cfg, cod, resp, gre){
   const cods = [cod, ...Object.keys(PIS_BC_ALT).filter(k => PIS_BC_ALT[k] === cod)];
-  for(const g of (cfg.grupos || [])){ const eqs = (g.equipamentos || []).filter(q => cods.includes(expCod(q.codigo))); if(eqs.length) return { g, e: eqs.find(q => !resp || expSe(q.se, resp)) || eqs[0] }; }
+  for(const g of (cfg.grupos || [])){ if(gre && !gre.test(g.nome || '')) continue;
+    const eqs = (g.equipamentos || []).filter(q => cods.includes(expCod(q.codigo))); if(eqs.length) return { g, e: eqs.find(q => !resp || expSe(q.se, resp)) || eqs[0] }; }
   return null;
 }
 function expPisInst(cfg, itens, resp){
   const inst = { esc: {}, mais: {}, extras: [] };
-  itens.forEach(x => { const a = expPisEq(cfg, x.cod, resp);
+  itens.forEach(x => { const a = expPisEq(cfg, x.cod, resp, x.gre);   // fora do grupo dele (ex.: bomba Alaska do filtro duplo) entra como item adicionado
     if(a){ if(!inst.esc[a.g.id]) inst.esc[a.g.id] = { eq: a.e.id, n: x.q }; else (inst.mais[a.g.id] = inst.mais[a.g.id] || []).push({ eq: a.e.id, n: x.q }); }
     else if(EXP.prod[x.cod]) inst.extras.push({ id: expId('x'), codigo: x.cod, nome: EXP.prod[x.cod].descricao, quantidade: x.q }); });
   return inst;
 }
-/* pi = { P (como no Dimensionamento), aquece 'Sim'/'Não', r (perguntas do sistema), sel, selS } */
-function expAuxPiscina(pi){
-  const S = expAuxEquip('piscina', () => true); if(!S || typeof pisEquip !== 'function') return null;
-  const cfg = S.s.config || {}, P0 = pi.P || {}, temPool = pisN((P0.pool || {}).vol) > 0, temSpa = pisN((P0.spa || {}).vol) > 0, aq = pi.aquece !== 'Não';
-  if(!temPool && !temSpa) return { vazio: true };
-  const ps = !!P0.poolspa && temPool && temSpa, corpo = temPool ? 'pool' : 'spa', spaSep = aq && temPool && temSpa && !ps;
-  const resp = Object.assign({}, pi.r || {}, { tipo: !aq ? 'Só filtração' : ps ? 'Pool/Spa' : 'Filtração com aquecimento' });
-  const comSel = (a, b) => { const P = JSON.parse(JSON.stringify(P0)); P.filtro = Object.assign({}, P.filtro, { aquecida: aq, bc: '' }); delete P.bcPS;
-    if(P.pool) delete P.pool.bcSel; if(P.spa) delete P.spa.bcSel; if(a){ if(ps) P.bcPS = a; else P[corpo].bcSel = a; } if(b && spaSep) P.spa.bcSel = b; return P; };
-  const sist = (P, semAq) => { const e = pisEquip({ pis: P, naoAplica: { paq: !aq || !!semAq } }), o = { sis: S.s, inst: expPisInst(cfg, e.itens, resp), resp }, T = expAuxSistema(o);
-    return Object.assign(o, { e, its: T.its, tot: T.tot }); };
-  const L = pisLista();
-  const opc = (cg, qual, fixo) => { if(!aq || !cg || !cg.sug) return { L: [], rec: null };
-    const j = L.findIndex(b => b.nome === cg.sug.nome), hMax = pisN(cg.corpo === 'spa' ? P0.hMaxSpa : P0.hMaxPool), out = [];
-    for(let k = Math.max(0, j - 1); k <= Math.min(L.length - 1, j + 3); k++){ const b = L[k], x = expPisEq(cfg, b.cod, resp); if(!x || !expAuxTemPreco(x.e)) continue;
-      const o = sist(qual === 'a' ? comSel(b.nome, fixo) : comSel(fixo, b.nome)), h = pisHoras(cg.Q, b.q * b.btu);
-      out.push(Object.assign(o, { id: b.nome, t: (b.q > 1 ? b.q + ' × ' : '') + 'Fromtherm ' + b.m.replace('-', ' '), sub: `${(b.q * b.btu).toLocaleString('pt-BR')} BTU/h${b.q > 1 ? ' no total' : ''}`, h, ok: !(hMax > 0) || h <= hMax + 1e-9, sug: b.nome === cg.sug.nome })); }
-    return { L: out, rec: out.find(o => o.sug) || out.find(o => o.ok) || null }; };
-  const c0 = pisCarga(comSel(), corpo), A1 = opc(c0, 'a', null), selA = A1.L.find(o => o.id === pi.sel) || A1.rec;
-  let cs = null, B1 = { L: [], rec: null }, selB = null;
-  if(spaSep){ cs = pisCarga(comSel(selA && selA.id), 'spa'); B1 = opc(cs, 'b', selA && selA.id); selB = B1.L.find(o => o.id === pi.selS) || B1.rec; }
-  const fin = sist(comSel(selA && selA.id, selB && selB.id), aq && !selA);
-  fin.id = 'pi'; fin.t = !aq ? 'só filtração' : selA ? [selA.t, selB && 'spa ' + selB.t].filter(Boolean).join(' + ') : 'sem bomba de calor';
-  return { c0, cs, L: A1.L, rec: A1.rec, selA, Ls: B1.L, recS: B1.rec, selB, fin, aq, ps, spaSep, temPool, temSpa };
+/* equipamentos (com preço) de um grupo do sistema PISCINA */
+const pisEqsDe = (cfg, gre) => { const g = (cfg.grupos || []).find(x => gre.test(x.nome || '')); return g ? (g.equipamentos || []).filter(e => e.codigo && expAuxTemPreco(e)) : []; };
+/* hidromassagem: a combinação mais barata (até 10 bombas) que soma pelo menos os bicos — como no Dimensionamento */
+function pisHidroCombo(B, b){
+  let camada = { 0: { preco: 0, bicos: 0, qtd: B.map(() => 0) } }; const fins = [];
+  for(let n = 1; n <= 10; n++){ const prox = {};
+    Object.entries(camada).forEach(([t, st]) => { if(+t >= b) return; B.forEach((x, k) => { const nt = Math.min(b, +t + x.bicos), c = { preco: st.preco + x.preco, bicos: st.bicos + x.bicos, qtd: st.qtd.map((q, i) => i === k ? q + 1 : q) }, o = prox[nt];
+      if(!o || c.preco < o.preco - 1e-9 || (Math.abs(c.preco - o.preco) < 1e-9 && c.bicos < o.bicos)) prox[nt] = c; }); });
+    camada = prox; if(prox[b]) fins.push(Object.assign({ n }, prox[b])); }
+  return fins.sort((x, y) => x.preco - y.preco || x.n - y.n)[0] || null;
+}
+/* um corpo d'água: equipamentos e valor de cada parte (filtração + adicionais ligados) e o sistema inteiro */
+function expAuxPisCorpo(c, cond, r){
+  const S = expAuxEquip('piscina', () => true); if(!S || typeof pisCarga !== 'function') return null;
+  const cfg = S.s.config || {}, ps = c.tipo === 'poolspa', ehSpa = c.tipo === 'spa', V1 = pisN(c.vol), V2 = ps ? pisN(c.volS) : 0;
+  if(!c.tipo || !(V1 > 0) || (ps && !(V2 > 0))) return { vazio: true };
+  const op = c.op || {}, aq = !!op.aquec, V = V1 + V2;
+  const resp = Object.assign({}, r || {}, { tipo: !aq ? 'Só filtração' : ps ? 'Pool/Spa' : 'Filtração com aquecimento' });
+  const P = Object.assign(pisPadrao('', 30), JSON.parse(JSON.stringify(cond || {})));
+  if(ehSpa){ P.pool = { vol: '', temp: 30 }; P.spa = { vol: V1, temp: pisN(c.temp) || 35 }; } else { P.pool = { vol: V1, temp: pisN(c.temp) || 30 }; P.spa = { vol: V2, temp: pisN(c.tempS) || 35 }; }
+  P.poolspa = ps; delete P.bcPS; const corpo = ehSpa ? 'spa' : 'pool';
+  const mods = {}, avisos = {}, add = (m, cod, q, nome, gre) => (mods[m] = mods[m] || []).push({ cod, q, nome, gre });
+  const custo = L => L && L.length ? expAuxSistema({ sis: S.s, inst: expPisInst(cfg, L, resp), resp }).tot : 0;
+  // aquecimento: bomba de calor (1 abaixo da sugerida e até 3 acima), com o tempo para subir 10 °C
+  let c0 = null, bcL = [], bcRec = null, bc = null;
+  if(aq){ c0 = pisCarga(P, corpo);
+    if(c0 && c0.sug){ const L = pisLista(), j = L.findIndex(b => b.nome === c0.sug.nome), hMax = pisN(ehSpa ? P.hMaxSpa : P.hMaxPool);
+      for(let k = Math.max(0, j - 1); k <= Math.min(L.length - 1, j + 3); k++){ const b = L[k], x = expPisEq(cfg, b.cod, resp, PIS_GR.aquec); if(!x || !expAuxTemPreco(x.e)) continue;
+        const h = pisHoras(c0.Q, b.q * b.btu);
+        bcL.push({ id: b.nome, b, t: (b.q > 1 ? b.q + ' × ' : '') + 'Fromtherm ' + b.m.replace('-', ' '), sub: `${(b.q * b.btu).toLocaleString('pt-BR')} BTU/h${b.q > 1 ? ' no total' : ''}`, h,
+          ok: !(hMax > 0) || h <= hMax + 1e-9, sug: b.nome === c0.sug.nome, tot: custo([{ cod: b.cod, q: b.q, nome: b.nome, gre: PIS_GR.aquec }]) }); }
+      bcRec = bcL.find(o => o.sug) || bcL.find(o => o.ok) || null; bc = bcL.find(o => o.id === c.sel) || bcRec; }
+    if(bc) add('aquec', bc.b.cod, bc.b.q, bc.t, PIS_GR.aquec); else avisos.aquec = 'Nenhuma bomba de calor com preço no cadastro para essa carga.'; }
+  // filtração (obrigatória): volume ÷ tempo ou a vazão da bomba de calor, + 2 m³/h
+  const taxa = V / Math.max(0.5, pisN(c.filtroT) || 6), vAq = bc ? bc.b.vmin * bc.b.q : 0, adot = Math.max(taxa, vAq) + 2, f = PIS_FILTROS.find(x => adot < x.vaz) || null;
+  if(f){ add('filtro', f.cod, f.q, f.n, PIS_GR.filtro); add('filtro', f.bomba, 1, f.bn, PIS_GR.bomba); } else avisos.filtro = `Vazão de ${expAuxFmt(adot, 1)} m³/h passa do maior filtro da tabela.`;
+  if(op.desinf){ const mg = pisN(c.margem) / 100, g = PIS_CLORO.find(x => x[0] * (1 + mg) >= 2 * V);
+    if(g) add('desinf', g[1], g[2], g[3], PIS_GR.desinf); else avisos.desinf = 'Volume maior que o maior gerador de cloro da tabela.'; }
+  const umDe = (m, gre, sel, q) => { const L = pisEqsDe(cfg, gre), e = L.find(x => x.id === sel) || L[0]; if(e) add(m, expCod(e.codigo), q, e.nome, gre); else avisos[m] = 'Nenhum equipamento com preço na Configuração do Express.'; return e; };
+  if(op.ilum){ const n = Math.max(1, Math.round(pisN(c.il.n)) || 1); umDe('ilum', PIS_GR.ilum, c.il.eq, n); }
+  if(op.cascata) umDe('cascata', PIS_GR.cascata, c.ca.eq, 1);
+  if(op.borda) umDe('borda', PIS_GR.borda, c.bo.eq, 1);
+  let combo = null;
+  if(op.hidro){ const b = Math.max(0, Math.round(pisN(c.hi.bicos)));
+    const B = pisEqsDe(cfg, PIS_GR.hidro).map(e => ({ e, bicos: PIS_HIDRO_BICOS[String(e.nome).trim().toLowerCase()] || 0, preco: Number((EXP.prod[expCod(e.codigo)] || {}).preco) || 0 })).filter(x => x.bicos > 0);
+    combo = b > 0 && B.length ? pisHidroCombo(B, b) : null;
+    if(combo){ combo.qtd.forEach((q, k) => { if(q) add('hidro', expCod(B[k].e.codigo), q, B[k].e.nome, PIS_GR.hidro); }); combo.txt = combo.qtd.map((q, k) => q ? (q > 1 ? q + ' × ' : '') + B[k].e.nome : '').filter(Boolean).join(' + ');
+      const bi = pisEqsDe(cfg, PIS_GR.bicos)[0]; if(bi) add('hidro', expCod(bi.codigo), b, bi.nome, PIS_GR.bicos);
+      umDe('hidro', PIS_GR.acion, c.hi.ac, 1); }
+    else avisos.hidro = b > 0 ? 'Nenhuma combinação de bombas com preço chega a esses bicos.' : 'Informe o número de bicos.'; }
+  const its = [].concat(...['filtro', ...PIS_ADIC.map(a => a[0])].filter(m => mods[m]).map(m => mods[m]));
+  const inst = expPisInst(cfg, its, resp), T = expAuxSistema({ sis: S.s, inst, resp }), cst = {}; Object.keys(mods).forEach(m => cst[m] = custo(mods[m]));
+  const t = ['filtração', ...PIS_ADIC.filter(a => op[a[0]] && mods[a[0]]).map(a => a[0] === 'aquec' && bc ? bc.t : a[1].replace(/^\S+\s/, '').toLowerCase())].join(' + ');
+  return { V, V1, V2, aq, ps, ehSpa, c0, bcL, bcRec, bc, f, combo, mods, custo: cst, avisos, fin: { sis: S.s, inst, resp, its: T.its, tot: T.tot, id: 'pi:' + c.id, t } };
 }
 
 /* abre o assistente; devolve [{ sis, g, e, n, resp, nota, extra? }] com o que acrescentar, ou null */
@@ -9683,10 +9736,14 @@ async function expAuxiliado(){
   A.rc = Object.assign({ q: '', h: '', tipo: padR('tipo') || 'Fora da caixa', quadro: padR('quadro') || 'Sim', n: String(pR.n || 2), fase: 'Todas', temCx: false, cx: '' }, A.rc || {});
   A.dr = Object.assign({ q: '', h: '', n: String(auxPar('drenagem').n || 2), fase: 'Todas' }, A.dr || {});
   const pgPi = temPi ? ((expAuxEquip('piscina', () => true).s.config || {}).perguntas || []).filter(p => p.id !== 'tipo') : [];
-  A.pi = Object.assign({ P: pisPadrao('', 30), aquece: 'Sim', r: {}, sel: null, selS: null, dim: null }, A.pi || {});
+  A.pi = Object.assign({ P: pisPadrao('', 30), r: {}, dim: null }, A.pi || {});
+  if(!Array.isArray(A.pi.corpos)){ const L = pisCorposDe(A.pi.P, { paq: A.pi.aquece === 'Não' }); A.pi.corpos = L.length ? L : [pisNovoCorpo()]; }   // formato antigo (uma piscina) → corpos
   pgPi.forEach(p => { if(!(p.id in A.pi.r)) A.pi.r[p.id] = p.padrao || (p.opcoes || [])[0] || ''; });
   const piGet = k => k.split('.').reduce((o, x) => o == null ? undefined : o[x], A.pi), piSet = (k, v) => { const ks = k.split('.'), l = ks.pop(); ks.reduce((o, x) => o[x] = o[x] || {}, A.pi)[l] = v; };
   const piV = k => { const v = piGet(k); return v == null ? '' : String(v); };
+  const pcV = (c, k) => { const v = k.split('.').reduce((o, x) => o == null ? undefined : o[x], c); return v == null ? '' : String(v); };
+  const pisNome = c => { const n = (PIS_TIPOS.find(x => x[0] === c.tipo) || [, "Corpo d'água"])[1], mesmos = A.pi.corpos.filter(x => x.tipo === c.tipo);
+    return (mesmos.length > 1 ? n + ' ' + (mesmos.indexOf(c) + 1) : n).toUpperCase(); };
   const ABAS = [temP && ['P', '💧 Pressurização', 'press'], temG && ['G', '🔥 Aquecedor a gás', 'aquec'], temB && ['B', '🛢 Aquecimento com boiler', 'boiler'], temC && ['C', '⬆️ Recalque', 'recalque'], temD && ['D', '🌧 Drenagem', 'drenagem'], temPi && ['Pi', '🏊 Piscina e spa', 'piscina'], temS && ['S', '♨️ Sauna', 'sauna'], ['R', '📋 Resumo', null]].filter(Boolean);
   A.aba = ABAS.some(a => a[0] === A.aba) ? A.aba : ABAS[0][0];
   const sa = A.sa, vazs = PRESS_VAZOES.some(v => v[0] === A.vz) ? PRESS_VAZOES : [...PRESS_VAZOES, [A.vz, 'Outra']].sort((a, b) => a[0] - b[0]);
@@ -9715,7 +9772,7 @@ async function expAuxiliado(){
       if(!A.selD || !T.some(o => o.id === A.selD)) A.selD = rec ? rec.id : null;
       const L = [...ok.slice(0, 5), ...T.filter(o => o.id === A.selD && !ok.slice(0, 5).includes(o))];
       r.Dr = { T, L, rec, nok: ok.length, sel: T.find(o => o.id === A.selD) || null }; }
-    if(temPi) r.Pi = expAuxPiscina(A.pi);
+    if(temPi) r.Pi = A.pi.corpos.map(c => ({ c, R: expAuxPisCorpo(c, A.pi.P, A.pi.r) }));
     if(temS){ const V = expAuxSaunaVol(sa), T = expAuxSaunas(sa.tipo, sa.regiao), rec = V.v > 0 ? T.find(o => o.cap >= V.v) || null : null;
       if(!A.selS || !T.some(o => o.id === A.selS)) A.selS = rec ? rec.id : null;
       const iR = rec ? T.indexOf(rec) : -1, L = expAuxComTotal(T.filter((o, i) => (iR >= 0 && i >= iR && i < iR + 4) || o.id === A.selS));
@@ -9776,23 +9833,26 @@ async function expAuxiliado(){
             + (nok > 5 ? `<p class="muted" style="font-size:12px;margin:2px 0">E mais ${nok - 5} bomba(s) que também atendem, mais caras.</p>` : ''))
         + `<p class="muted" style="font-size:12px;margin:2px 0">Vazão de UMA bomba nessa altura, pela curva do fabricante (Configuração do orçamento auxiliado). Indicada = a mais barata que atende. O valor é o do sistema inteiro: bombas, instalação, retenção, material e, nas trifásicas, quadro de comando.</p>`
         + (q > 0 && h > 0 && E.Dr.sel ? expAuxCurvaQH(E.Dr.sel.t, E.Dr.sel.pts, q, h, E.Dr.sel.qa) : ''); }
-    if(E.Pi && $('#xaResPi')){ const X = E.Pi, cg = c => c ? `${c.corpo === 'spa' ? 'spa' : 'piscina'} de ${expAuxFmt(c.V)} m³ a ${expAuxFmt(c.T, 0)} °C → <b>${expAuxFmtK(c.Q)} kcal/h</b>` : '';
-      const lin = (o, rec, sel, nm) => linha(o, rec && o.id === rec.id, sel && o.id === sel.id, nm, o.ok, pisHorasTxt(o.h), 'para subir 10 °C');
-      $('#xaResPi').innerHTML = X.vazio ? '<p class="muted">Preencha o volume da piscina (ou do spa) para indicar os equipamentos.</p>'
-        : (X.aq ? `<p style="margin:4px 0 6px;font-size:14px">Carga térmica: ${cg(X.c0)}${X.ps ? ' <span class="muted">(pool-spa: o mesmo equipamento aquece piscina e spa; vale o maior)</span>' : ''}</p>`
-            + (X.L.length ? X.L.map(o => lin(o, X.rec, X.selA, 'xaPi')).join('') : '<p style="color:#b45309;font-size:13px">Nenhuma bomba de calor com preço no cadastro para essa carga.</p>')
-            + (X.spaSep ? `<p style="margin:12px 0 6px;font-size:14px">Spa, com bomba de calor separada: ${cg(X.cs)}</p>` + (X.Ls.length ? X.Ls.map(o => lin(o, X.recS, X.selB, 'xaPiS')).join('') : '<p style="color:#b45309;font-size:13px">Nenhuma bomba de calor com preço para o spa.</p>') : '')
-          : '<p class="muted">Sem aquecimento: só filtração e gerador de cloro.</p>')
-        + `<div style="margin:8px 0;padding:8px 10px;border-radius:10px;background:var(--fundo, #f8fafc);font-size:13px">Vai junto: ${X.fin.e.itens.filter(x => !/aquecedor/.test(x.papel)).map(x => `${esc(x.papel)} <b>${esc((x.q > 1 && !/^\d+x/i.test(x.nome) ? x.q + ' × ' : '') + x.nome)}</b>`).join(' · ') || 'nada'}
-            <br>Sistema completo${X.aq && X.selA ? ' com ' + esc(X.fin.t) : ''}: <b id="xaPiTot">${R$(X.fin.tot)}</b></div>`
-        + `<p class="muted" style="font-size:12px;margin:2px 0">Mesma conta do Dimensionamento de Projetos (Piscina e spa). Indicada = a sugerida pelo Dimensionamento: a faixa da carga, subindo os modelos da desclassificação e até aquecer 10 °C dentro do tempo máximo. Filtro: a maior vazão entre volume ÷ tempo de filtração e a vazão da bomba de calor, + 2 m³/h. Gerador de cloro: capacidade ≥ 2 × volume, com a margem. O valor é o do sistema PISCINA inteiro, com o que vem junto pela Configuração do Express.</p>`; }
+    if(E.Pi) E.Pi.forEach(({ c, R: X }) => { const tot = $('#xaPcTot-' + c.id); if(tot) tot.innerHTML = X && !X.vazio ? `sistema <b>${R$(X.fin.tot)}</b>` : '';
+      ['filtro', ...PIS_ADIC.map(a => a[0])].forEach(m => { const b = $(`#xaPm-${c.id}-${m}`); if(!b) return;
+        if(!X || X.vazio){ b.innerHTML = '<span class="muted">Preencha o volume.</span>'; return; }
+        const L = X.mods[m] || [], av = X.avisos[m];
+        const eqs = L.map(x => `${x.q > 1 ? `<b>${String(x.q).replace('.', ',')} ×</b> ` : ''}${esc(x.nome)}`).join(' · ');
+        let h = '';
+        if(m === 'aquec' && X.c0) h += `<div style="font-size:13px;margin:2px 0 4px">Carga térmica: ${X.ps ? `piscina ${expAuxFmt(X.V1)} m³ + spa ${expAuxFmt(X.V2)} m³ (pool-spa: o mesmo equipamento aquece os dois; vale o maior)` : `${expAuxFmt(X.V1)} m³ a ${expAuxFmt(X.c0.T, 0)} °C`} → <b>${expAuxFmtK(X.c0.Q)} kcal/h</b></div>`
+          + X.bcL.map(o => linha(o, X.bcRec && o.id === X.bcRec.id, X.bc && o.id === X.bc.id, 'xaPiB-' + c.id, o.ok, pisHorasTxt(o.h), 'para subir 10 °C')).join('');
+        if(m === 'filtro' && X.f) h += `<div class="muted" style="font-size:12px">Vazão adotada: ${expAuxFmt(Math.max(X.V / Math.max(0.5, pisN(c.filtroT) || 6), X.bc ? X.bc.b.vmin * X.bc.b.q : 0) + 2, 1)} m³/h (filtro até ${expAuxFmt(X.f.vaz, 0)} m³/h)</div>`;
+        if(m === 'hidro' && X.combo) h += `<div class="muted" style="font-size:12px">${X.combo.bicos} bicos atendidos por ${esc(X.combo.txt)} (a combinação mais barata)</div>`;
+        h += av ? `<div style="color:#b45309;font-size:12.5px">${esc(av)}</div>` : '';
+        h += L.length ? `<div style="display:flex;gap:8px;align-items:baseline;flex-wrap:wrap;font-size:13px;margin-top:3px"><span style="flex:1 1 260px">${eqs} <span class="muted" style="font-size:11.5px">+ o que vem junto</span></span><b>${R$(X.custo[m] || 0)}</b></div>` : '';
+        b.innerHTML = h; }); });
     // resumo: cada sistema marcado, com todos os itens, e o total geral
     const R = [[E.P, A.press, '💧 Pressurização', o => `${A.banhos} banho(s) de ${A.vz} L/min a ${String(A.p).replace('.', ',')} bar`],
       [E.G, A.aquec, '🔥 Aquecedor a gás (' + A.gas + ')', o => `${A.banhos} banho(s) · ${expAuxFmtK(E.C.kcalh)} kcal/h${o.n > 1 ? ' · cascata MEC' : ''}`],
       [E.B, A.boiler, '🛢 Aquecimento com boiler (' + A.gas + ')', o => `${A.banhos} banho(s) · atende ${expAuxFmt(E.B.K.atende, 1)} banhos · ${o.sub}`],
       [E.Rc, A.recalque, '⬆️ Recalque', () => `${expAuxFmt(expAuxN(A.rc.q))} m³/h a ${expAuxFmt(expAuxN(A.rc.h), 1)} m · ${A.rc.tipo.toLowerCase()}${A.rc.temCx && expAuxN(A.rc.cx) > 0 ? ` · caixa de ${expAuxFmt(expAuxN(A.rc.cx), 0)} L` : ''}`],
       [E.Dr, A.drenagem, '🌧 Drenagem', () => `${expAuxFmt(expAuxN(A.dr.q))} m³/h a ${expAuxFmt(expAuxN(A.dr.h), 1)} m`],
-      [E.Pi && !E.Pi.vazio ? { sel: E.Pi.fin } : null, A.piscina, '🏊 Piscina e spa', () => piNota(E.Pi)],
+      ...(E.Pi || []).filter(x => x.R && !x.R.vazio).map(({ c, R: X }) => [{ sel: X.fin }, A.piscina, '🏊 ' + pisNome(c), () => piNota(c, X)]),
       [E.S, A.sauna, '♨️ Sauna ' + sa.tipo.toLowerCase(), () => `região ${sa.regiao.toLowerCase()} · ${expAuxFmt(E.S.V.v)} m³`]].filter(x => x[0] && x[1]);
     const geral = R.reduce((t, x) => t + (x[0].sel ? x[0].sel.tot : 0), 0);
     $('#xaResR').innerHTML = !R.length ? '<p class="muted">Nenhum sistema marcado. Em cada aba, marque "Incluir no orçamento".</p>'
@@ -9802,9 +9862,10 @@ async function expAuxiliado(){
         + `<div style="display:flex;justify-content:space-between;align-items:center;margin-top:6px;font-size:16px"><span>${R.length} sistema(s)</span><span>Total <b id="xaTotal" style="font-size:18px">${R$(geral)}</b></span></div>
            <p class="muted" style="font-size:12px;margin:4px 0">Valores pelo cadastro de materiais, sem desconto. No Express você ainda pode trocar quantidades, valores e itens antes de gerar.</p>`;
     [['xaP', 'selP'], ['xaG', 'selG'], ['xaBo', 'selB'], ['xaS', 'selS'], ['xaRc', 'selC'], ['xaDr', 'selD']].forEach(([n, k]) => document.querySelectorAll(`#xaAbas input[name="${n}"]`).forEach(r => r.onchange = () => { A[k] = r.value; desenha(); }));
-    [['xaPi', 'sel'], ['xaPiS', 'selS']].forEach(([n, k]) => document.querySelectorAll(`#xaAbas input[name="${n}"]`).forEach(r => r.onchange = () => { A.pi[k] = r.value; desenha(); })); };
-  const piNota = X => [X.temPool && `piscina ${expAuxFmt(pisN(A.pi.P.pool.vol))} m³ a ${expAuxFmt(pisN(A.pi.P.pool.temp), 0)} °C`, X.temSpa && `spa ${expAuxFmt(pisN(A.pi.P.spa.vol))} m³ a ${expAuxFmt(pisN(A.pi.P.spa.temp), 0)} °C`].filter(Boolean).join(' + ')
-    + (!X.aq ? ', sem aquecimento' : X.selA ? `; ${expAuxFmtK(X.c0.Q)} kcal/h, ${X.selA.t} aquece 10 °C em ${pisHorasTxt(X.selA.h)}${X.selB ? `; spa: ${X.selB.t} em ${pisHorasTxt(X.selB.h)}` : ''}` : '');
+    document.querySelectorAll('#xaAbas input[name^="xaPiB-"]').forEach(r => r.onchange = () => { const c = A.pi.corpos.find(x => 'xaPiB-' + x.id === r.name); if(c){ c.sel = r.value; desenha(); } }); };
+  const piNota = (c, X) => `${pisNome(c).toLowerCase()} ${expAuxFmt(X.V1)} m³${X.ps ? ` + spa ${expAuxFmt(X.V2)} m³` : ''}: filtração ${X.f ? X.f.n : ''}`
+    + PIS_ADIC.filter(a => c.op[a[0]] && X.mods[a[0]]).map(a => a[0] === 'aquec' && X.bc ? `; aquecimento ${expAuxFmtK(X.c0.Q)} kcal/h, ${X.bc.t} sobe 10 °C em ${pisHorasTxt(X.bc.h)}`
+      : a[0] === 'hidro' && X.combo ? `; hidromassagem ${X.combo.bicos} bicos (${X.combo.txt})` : a[0] === 'ilum' ? `; iluminação ${X.mods.ilum[0].q} LED` : '; ' + a[1].replace(/^\S+\s/, '').toLowerCase()).join('');
   const inp = (k, rot, ph) => `<label class="campo">${rot}<input data-xas="${k}" inputmode="decimal" value="${esc(sa[k] || '')}" placeholder="${ph || ''}"></label>`;
   const listaHtml = k => { const m = k === 'vidros' ? sa.vmodo : sa.bmodo, F = SAUNA_FLD[k][m], nm = k === 'vidros' ? 'Vidro' : 'Banco', w = 'width:110px;flex:none;font-size:13px;padding:5px 7px';
     const conta = x => k === 'vidros' ? `${expAuxFmt(expAuxVidro(x, m))} m²` : `${expAuxFmt(expAuxBanco(x, m))} m³`;
@@ -9831,6 +9892,43 @@ async function expAuxiliado(){
     .map(([k, r]) => `<label class="campo">${r}<input data-xat="${k}" inputmode="decimal" value="${esc(n2t(A.d[k], ''))}"></label>`).join('');
   const piIn = (k, rot, ph) => `<label class="campo">${rot}<input data-xpi="${k}" inputmode="decimal" value="${esc(piV(k))}" placeholder="${ph || ''}"></label>`;
   const piSel = (k, rot, ops) => `<label class="campo">${rot}<select data-xpi="${k}">${ops.map(([v, n]) => `<option value="${esc(v)}" ${piV(k) === String(v) ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>`;
+  const pcIn = (c, k, rot, ph) => `<label class="campo">${rot}<input data-xpk="${c.id}:${k}" inputmode="decimal" value="${esc(pcV(c, k))}" placeholder="${ph || ''}"></label>`;
+  const pcSel = (c, k, rot, ops) => `<label class="campo">${rot}<select data-xpk="${c.id}:${k}">${ops.map(([v, n]) => `<option value="${esc(v)}" ${pcV(c, k) === String(v) ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>`;
+  const piCfg = () => (expAuxEquip('piscina', () => true).s.config || {});
+  const eqOps = gre => pisEqsDe(piCfg(), gre).map(e => [e.id, e.nome]);
+  const modBox = (c, m, tit, campos, cor) => `<div style="border:1px solid #e5e7eb;border-left:4px solid ${cor};border-radius:10px;padding:8px 11px;margin-top:8px;background:#fff">
+      <b style="font-size:13px">${tit}</b>${campos ? `<div class="grade" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin-top:4px">${campos}</div>` : ''}<div id="xaPm-${c.id}-${m}" style="margin-top:4px"></div></div>`;
+  const corpoHtml = (c, i) => { const ps = c.tipo === 'poolspa', op = c.op || {}, rotV = { piscina: 'Volume da piscina (m³)', spa: 'Volume do spa (m³)', espelho: "Volume do espelho d'água (m³)", poolspa: 'Volume da piscina (m³)' }[c.tipo];
+    const mod = { desinf: () => modBox(c, 'desinf', '🧪 Desinfecção · gerador de cloro', pcIn(c, 'margem', 'Margem da capacidade (%)'), '#0891b2'),
+      ilum: () => modBox(c, 'ilum', '💡 Iluminação', pcSel(c, 'il.eq', 'Modelo', eqOps(PIS_GR.ilum)) + pcIn(c, 'il.n', 'Quantidade de LEDs'), '#ca8a04'),
+      cascata: () => modBox(c, 'cascata', '⛲ Cascata · bomba separada', pcSel(c, 'ca.eq', 'Bomba', eqOps(PIS_GR.cascata)), '#7c3aed'),
+      borda: () => modBox(c, 'borda', '♾️ Borda infinita · caixa de compensação', pcSel(c, 'bo.eq', 'Bomba', eqOps(PIS_GR.borda)), '#4f46e5'),
+      hidro: () => modBox(c, 'hidro', '🫧 Hidromassagem', pcIn(c, 'hi.bicos', 'Número de bicos') + pcSel(c, 'hi.ac', 'Acionamento', eqOps(PIS_GR.acion)), '#db2777'),
+      aquec: () => modBox(c, 'aquec', '🔥 Aquecimento · bomba de calor', pcIn(c, 'temp', ps ? 'Água da piscina (°C)' : 'Temperatura da água (°C)', c.tipo === 'spa' ? '35' : '30') + (ps ? pcIn(c, 'tempS', 'Água do spa (°C)', '35') : ''), '#dc2626') };
+    return `<div style="border:1px solid #cbd5e1;border-radius:12px;padding:10px 12px;margin:0 0 12px;background:var(--fundo, #f8fafc)">
+      <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><b style="font-size:14px">${i + 1}. ${c.tipo ? esc(pisNome(c)) : "Corpo d'água"}</b>
+        <select data-xpk="${c.id}:tipo" style="width:auto;font-size:13px"><option value="">Qual é o corpo d'água?</option>${PIS_TIPOS.map(([v, n]) => `<option value="${v}" ${c.tipo === v ? 'selected' : ''}>${n}</option>`).join('')}</select>
+        <span style="flex:1"></span><span id="xaPcTot-${c.id}" style="font-size:13.5px"></span>
+        ${A.pi.corpos.length > 1 ? `<button class="btn peq" type="button" data-xpdel="${c.id}" title="Tirar este corpo d'água">✕</button>` : ''}</div>
+      ${!c.tipo ? '<p class="muted" style="font-size:13px;margin:8px 0 2px">Escolha o corpo d\'água para continuar.</p>' : `
+      <div class="grade" style="grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px;margin-top:8px">${pcIn(c, 'vol', rotV, 'ex.: 40')}${ps ? pcIn(c, 'volS', 'Volume do spa (m³)', 'ex.: 3') : ''}</div>
+      <div style="display:flex;gap:6px 14px;flex-wrap:wrap;align-items:center;margin:10px 0 2px;font-size:13.5px"><span class="muted" style="font-size:12.5px">O que vai ter:</span>
+        <label style="display:flex;gap:5px;align-items:center" title="Obrigatória"><input type="checkbox" checked disabled style="width:auto"> 🌀 Filtração</label>
+        ${PIS_ADIC.map(([k, n]) => `<label style="display:flex;gap:5px;align-items:center;cursor:pointer"><input type="checkbox" data-xpo="${c.id}:${k}" ${op[k] ? 'checked' : ''} style="width:auto"> ${n}</label>`).join('')}</div>
+      ${modBox(c, 'filtro', '🌀 Filtração · filtro e bomba (obrigatória)', pcIn(c, 'filtroT', 'Tempo de filtração (h)'), '#2563eb')}
+      ${PIS_ADIC.filter(([k]) => op[k]).map(([k]) => mod[k]()).join('')}`}</div>`; };
+  const piHtml = () => { const aq = A.pi.corpos.some(c => c.tipo && (c.op || {}).aquec);
+    return A.pi.corpos.map(corpoHtml).join('') + `<button class="btn" type="button" id="xaPiAdd">+ Adicionar corpo d'água</button>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:10px;margin-top:12px">
+        ${aq ? bloco('Condições do aquecimento (valem para todos)', '', grade(2, piSel('P.construcao', 'Construção', PIS_AUX_OPC.construcao) + piSel('P.capa', 'Capa térmica', PIS_AUX_OPC.capa)
+          + piSel('P.vento', 'Vento', PIS_AUX_OPC.vento) + piIn('P.tar', 'Temperatura do ar (°C)') + piSel('P.uso', 'Tipo de uso', PIS_AUX_OPC.uso) + piSel('P.periodo', 'Período', PIS_AUX_OPC.periodo)
+          + piIn('P.hMaxPool', 'Tempo máximo · piscina (h)') + piIn('P.hMaxSpa', 'Tempo máximo · spa (h)'))) : ''}
+        ${pgPi.length ? bloco('Quadro de comando e opções (valem para todos)', '', grade(2, pgPi.map(p => piSel('r.' + p.id, esc(p.rotulo || p.id), (p.opcoes || []).map(o => [o, o]))).join(''))) : ''}
+      </div>
+      <p class="muted" style="font-size:12px;margin:8px 0 2px">Cada corpo d'água vira um sistema PISCINA no orçamento. Contas do Dimensionamento de Projetos: filtro pela maior vazão entre volume ÷ tempo de filtração e a da bomba de calor, + 2 m³/h (pool/spa: os dois volumes);
+        gerador de cloro com capacidade ≥ 2 × volume, com a margem; bomba de calor sugerida pela faixa da carga, subindo até aquecer 10 °C dentro do tempo máximo; hidromassagem pela combinação mais barata de bombas que soma os bicos.
+        Os valores são do cadastro, com o que vem junto pela Configuração do Express.</p>`; };
+  const piRefaz = () => { const el = $('#xaPiCorpos'); if(el) el.innerHTML = piHtml(); liga(); desenha(); };
   const banhosIn = id => `<label class="campo">Banhos ao mesmo tempo<input ${id ? `id="${id}"` : ''} data-xab type="number" min="1" max="40" step="1" value="${A.banhos}"></label>`;
   const pr = modal('🧭 Orçamento auxiliado', `<div id="xaAbas">
     <div class="chips" style="margin:0 0 10px;position:sticky;top:0;background:#fff;z-index:2;padding:2px 0 6px">${ABAS.map(a => `<button type="button" class="chip" data-xaaba="${a[0]}"></button>`).join('')}</div>
@@ -9881,20 +9979,10 @@ async function expAuxiliado(){
       </div>
       <b style="font-size:13.5px;display:block;margin-top:12px">3. Bomba</b>
       <div id="xaResD"></div></div>` : ''}
-    ${temPi ? `<div id="xaTPi">${inclui('xaCPi', 'piscina', 'a piscina / spa')}
+    ${temPi ? `<div id="xaTPi">${inclui('xaCPi', 'piscina', "a piscina / spa")}
       <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0 0 10px;font-size:13px">📐 <select id="xaPiDim" style="width:auto;max-width:100%;font-size:13px"><option value="">Puxar de um dimensionamento de Projetos…</option></select>
         <span class="muted" id="xaPiDimTxt">${A.pi.dim ? 'puxado de Projetos' : 'ou preencha abaixo'}</span></div>
-      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:10px">
-        ${bloco('1. Piscina e spa', '', grade(2, piIn('P.pool.vol', 'Volume da piscina (m³)', 'ex.: 40') + piIn('P.pool.temp', 'Água da piscina (°C)') + piIn('P.spa.vol', 'Volume do spa (m³)', 'se tiver') + piIn('P.spa.temp', 'Água do spa (°C)'))
-          + piSel('P.poolspa', 'Com piscina e spa, o aquecimento é', [['', 'Separado: um para a piscina, outro para o spa'], ['1', 'Pool-spa: o mesmo equipamento aquece os dois']]))}
-        ${bloco('2. Aquecimento', '', grade(2, piSel('aquece', 'Aquecer com bomba de calor', [['Sim', 'Sim'], ['Não', 'Não (só filtração)']]) + piSel('P.construcao', 'Construção', PIS_AUX_OPC.construcao)
-          + piSel('P.capa', 'Capa térmica', PIS_AUX_OPC.capa) + piSel('P.vento', 'Vento', PIS_AUX_OPC.vento) + piIn('P.tar', 'Temperatura do ar (°C)') + piSel('P.uso', 'Tipo de uso', PIS_AUX_OPC.uso)
-          + piSel('P.periodo', 'Período', PIS_AUX_OPC.periodo) + piIn('P.hMaxPool', 'Tempo máximo · piscina (h)') + piIn('P.hMaxSpa', 'Tempo máximo · spa (h)')))}
-        ${bloco('3. Filtração, cloro e quadro', '', grade(2, piIn('P.filtro.tempo', 'Tempo de filtração (h)') + piIn('P.cloro.margem', 'Margem do gerador de cloro (%)')
-          + pgPi.map(p => piSel('r.' + p.id, esc(p.rotulo || p.id), (p.opcoes || []).map(o => [o, o]))).join('')))}
-      </div>
-      <b style="font-size:13.5px;display:block;margin-top:12px">4. Bomba de calor e equipamentos</b>
-      <div id="xaResPi"></div></div>` : ''}
+      <div id="xaPiCorpos"></div></div>` : ''}
     ${temS ? `<div id="xaTS">${inclui('xaCS', 'sauna', 'a sauna')}
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:10px">
         ${bloco('1. Sauna', '', grade(2, `<label class="campo">Tipo<select data-xas="tipo">${['Vapor', 'Seca'].map(t => `<option ${t === sa.tipo ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
@@ -9928,9 +10016,15 @@ async function expAuxiliado(){
     if(JSON.stringify(A.dr) !== dr0){ A.selD = null;
       if(!A.drenagem && $('#xaCD') && t && t.dataset && 'xdr' in t.dataset && expAuxN(A.dr.q) > 0 && expAuxN(A.dr.h) > 0){ A.drenagem = true; $('#xaCD').checked = true; } }
     A.piscina = !!($('#xaCPi') && $('#xaCPi').checked);
-    const pi0 = JSON.stringify(A.pi); document.querySelectorAll('[data-xpi]').forEach(el => piSet(el.dataset.xpi, el.value));
-    if(JSON.stringify(A.pi) !== pi0){ A.pi.sel = A.pi.selS = null;
-      if(!A.piscina && $('#xaCPi') && t && t.dataset && 'xpi' in t.dataset && (pisN(A.pi.P.pool.vol) > 0 || pisN(A.pi.P.spa.vol) > 0)){ A.piscina = true; $('#xaCPi').checked = true; } }
+    if(temPi){ const ch = c => JSON.stringify([c.tipo, c.vol, c.volS, c.temp, c.tempS, c.filtroT, !!(c.op || {}).aquec]), antes = A.pi.corpos.map(ch), cond0 = JSON.stringify(A.pi.P);
+      document.querySelectorAll('[data-xpi]').forEach(el => piSet(el.dataset.xpi, el.value));
+      document.querySelectorAll('[data-xpk]').forEach(el => { const [id, k] = el.dataset.xpk.split(':'), c = A.pi.corpos.find(x => x.id === id); if(!c) return;
+        const ks = k.split('.'), l = ks.pop(); ks.reduce((o, x) => o[x] = o[x] || {}, c)[l] = el.value; });
+      document.querySelectorAll('[data-xpo]').forEach(el => { const [id, k] = el.dataset.xpo.split(':'), c = A.pi.corpos.find(x => x.id === id); if(c) (c.op = c.op || {})[k] = el.checked; });
+      const novaCond = JSON.stringify(A.pi.P) !== cond0; A.pi.corpos.forEach((c, i) => { if(novaCond || ch(c) !== antes[i]) c.sel = null; });
+      const daPis = t && t.dataset && ('xpk' in t.dataset || 'xpo' in t.dataset || 'xpi' in t.dataset);
+      if(daPis && !A.piscina && $('#xaCPi') && A.pi.corpos.some(c => pisN(c.vol) > 0)){ A.piscina = true; $('#xaCPi').checked = true; }
+      if(t && t.dataset && ('xpo' in t.dataset || /:tipo$/.test(t.dataset.xpk || ''))) return piRefaz(); }   // mudou o que aparece: refaz os blocos
     // a altura aparece nos modos "medidas" e "área": vale a do campo que foi mexido
     if(t && t.dataset && t.dataset.xas === 'alt') sa.alt = t.value;
     document.querySelectorAll('[data-xac]').forEach(el => { sa[el.dataset.xac] = el.checked; });
@@ -9949,23 +10043,23 @@ async function expAuxiliado(){
     if(t && t.dataset && (t.dataset.xas === 'vmodo' || t.dataset.xas === 'bmodo')) return refazLista(t.dataset.xas === 'vmodo' ? 'vidros' : 'bancos');   // campos do modo novo
     document.querySelectorAll('[data-xaln]').forEach(el => { const [k, i] = el.dataset.xaln.split(':'), x = sa[k][+i]; if(x) el.textContent = k === 'vidros' ? `${expAuxFmt(expAuxVidro(x, sa.vmodo))} m²` : `${expAuxFmt(expAuxBanco(x, sa.bmodo))} m³`; });
     desenha(); };
-  const liga = () => { document.querySelectorAll('#xaB,#xaPr,#xaCP,#xaCG,#xaCS,#xaCB,#xaBPos,#xaBRes,#xaBSol,#xaBRec,#xaBVol,#xaBQ,#xaCC,#xaCD,#xaCPi,[data-xrc],[data-xdr],[data-xpi],[data-xagas],[data-xav],[data-xat],[data-xab],[data-xas],[data-xai],[data-xac]').forEach(el => { el.oninput = le; el.onchange = le; });
+  const liga = () => { document.querySelectorAll('#xaB,#xaPr,#xaCP,#xaCG,#xaCS,#xaCB,#xaBPos,#xaBRes,#xaBSol,#xaBRec,#xaBVol,#xaBQ,#xaCC,#xaCD,#xaCPi,[data-xrc],[data-xdr],[data-xpi],[data-xpk],[data-xpo],[data-xagas],[data-xav],[data-xat],[data-xab],[data-xas],[data-xai],[data-xac]').forEach(el => { el.oninput = le; el.onchange = le; });
     document.querySelectorAll('[data-xaaba]').forEach(b => b.onclick = () => { A.aba = b.dataset.xaaba; desenha(); const m = $('#mTxt'); if(m) m.scrollTop = 0; });
+    if($('#xaPiAdd')) $('#xaPiAdd').onclick = () => { le(); A.pi.corpos.push(pisNovoCorpo()); piRefaz(); };
+    document.querySelectorAll('[data-xpdel]').forEach(b => b.onclick = () => { le(); A.pi.corpos = A.pi.corpos.filter(c => c.id !== b.dataset.xpdel); if(!A.pi.corpos.length) A.pi.corpos.push(pisNovoCorpo()); piRefaz(); });
     document.querySelectorAll('[data-xaadd]').forEach(b => b.onclick = () => { le(); const k = b.dataset.xaadd; sa[k].push(k === 'bancos' ? novoBanco() : {}); refazLista(k); });
     document.querySelectorAll('[data-xadel]').forEach(b => b.onclick = () => { le(); const [k, i] = b.dataset.xadel.split(':'); sa[k].splice(+i, 1); A.selS = null; refazLista(k); }); };
   const refazLista = k => { const el = document.querySelector(`[data-xal="${k}"]`); if(el) el.outerHTML = listaHtml(k); liga(); desenha(); };
   const box = $('#modal .box'); if(box) box.classList.add('larga');   // janela larga (os campos ficam lado a lado)
+  if(temPi){ const el = $('#xaPiCorpos'); if(el) el.innerHTML = piHtml(); }
   liga(); desenha();
   if(temPi && $('#xaPiDim') && typeof pisDimsTodos === 'function') pisDimsTodos().then(T => { const s = $('#xaPiDim'); if(!s) return;
     const nomeDe = d => [(typeof obra === 'function' && obra(d.obra_id) || {}).nome, d.titulo, typeof clienteDaObra === 'function' ? (pessoa(clienteDaObra(d.obra_id)) || {}).nome : ''].filter(Boolean).join(' · ') || 'Dimensionamento';
     s.insertAdjacentHTML('beforeend', T.map(d => { const P = d.dados.pis || {}; return `<option value="${esc(d.id)}">${esc(nomeDe(d))} · ${[pisN((P.pool || {}).vol) > 0 && expAuxFmt(pisN(P.pool.vol)) + ' m³', pisN((P.spa || {}).vol) > 0 && 'spa ' + expAuxFmt(pisN(P.spa.vol)) + ' m³'].filter(Boolean).join(' + ')}</option>`; }).join(''));
     if(A.pi.dim) s.value = A.pi.dim.id;
-    s.onchange = () => { const d = T.find(x => x.id === s.value); if(!d) return; const P = JSON.parse(JSON.stringify(d.dados.pis || {}));
-      Object.keys(P).forEach(k => { if(P[k] == null) delete P[k]; }); P.poolspa = P.poolspa ? '1' : '';
-      A.pi.P = Object.assign(pisPadrao('', 30), P); A.pi.aquece = (d.dados.naoAplica || {}).paq ? 'Não' : 'Sim'; A.pi.dim = { id: d.id, obra: d.obra_id };
-      document.querySelectorAll('[data-xpi]').forEach(el => { el.value = piV(el.dataset.xpi); }); document.querySelectorAll('[data-xpi]').forEach(el => piSet(el.dataset.xpi, el.value));
-      A.pi.sel = (P.poolspa ? P.bcPS : (P.pool || {}).bcSel) || null; A.pi.selS = (P.spa || {}).bcSel || null;
-      A.piscina = true; $('#xaCPi').checked = true; $('#xaPiDimTxt').textContent = 'puxado de Projetos: ' + nomeDe(d); desenha(); }; }, () => {});
+    s.onchange = () => { const d = T.find(x => x.id === s.value); if(!d) return; const P = d.dados.pis || {}, L = pisCorposDe(P, d.dados.naoAplica); if(!L.length) return;
+      A.pi.corpos = L; A.pi.P = pisCondDe(P); A.pi.dim = { id: d.id, obra: d.obra_id };
+      A.piscina = true; $('#xaCPi').checked = true; $('#xaPiDimTxt').textContent = 'puxado de Projetos: ' + nomeDe(d); piRefaz(); }; }, () => {});
   const okR = await pr; if(box) box.classList.remove('larga');
   if(!okR) return null;
   const E = escolhas(), out = [];
@@ -9974,7 +10068,8 @@ async function expAuxiliado(){
   if(A.boiler && E.B && E.B.sel){ const o = E.B.sel; out.push({ k: 'boiler', sis: o.sis, g: o.g, e: o.e, n: o.q, resp: o.resp, extra: o.extra, nota: `${A.banhos} banho(s) de ${A.vz} L/min, ${expAuxFmt(E.C.tempo, 1)} min a ${expAuxFmt(E.C.tmix, 1)} °C; boiler ${o.q > 1 ? o.q + ' × ' : ''}${o.l} L ${String(A.bo.pos).toLowerCase()} atende ${expAuxFmt(E.B.K.atende, 1)} banhos; apoio ${expAuxFmtK(E.B.K.kcalh)} kcal/h (${o.sub})` }); }
   if(A.recalque && E.Rc && E.Rc.sel){ const o = E.Rc.sel, rc = A.rc; out.push({ k: 'recalque', sis: o.sis, g: o.g, e: o.e, n: o.n, resp: o.resp, nota: `recalque ${expAuxFmt(expAuxN(rc.q))} m³/h a ${expAuxFmt(expAuxN(rc.h), 1)} m (a bomba dá ${expAuxFmt(o.qa, 1)} m³/h)${rc.temCx && expAuxN(rc.cx) > 0 ? `; caixa de ${expAuxFmt(expAuxN(rc.cx), 0)} L enche em ${recTempo(expAuxN(rc.cx), o.qa)}` : ''}` }); }
   if(A.drenagem && E.Dr && E.Dr.sel){ const o = E.Dr.sel; out.push({ k: 'drenagem', sis: o.sis, g: o.g, e: o.e, n: o.n, resp: o.resp, nota: `drenagem ${expAuxFmt(expAuxN(A.dr.q))} m³/h a ${expAuxFmt(expAuxN(A.dr.h), 1)} m (a bomba dá ${expAuxFmt(o.qa, 1)} m³/h)` }); }
-  if(A.piscina && E.Pi && E.Pi.fin){ const X = E.Pi; out.push({ k: 'piscina', sis: X.fin.sis, inst: X.fin.inst, resp: X.fin.resp, dim: A.pi.dim || null, nota: piNota(X) }); }
+  if(A.piscina && E.Pi) E.Pi.forEach(({ c, R: X }, i) => { if(!X || X.vazio) return;
+    out.push({ k: 'piscina:' + c.id, sis: X.fin.sis, inst: X.fin.inst, resp: X.fin.resp, titulo: pisNome(c), dim: i === 0 ? A.pi.dim || null : null, nota: piNota(c, X) }); });
   if(A.sauna && E.S && E.S.sel){ const o = E.S.sel; out.push({ k: 'sauna', sis: o.sis, g: o.g, e: o.e, n: 1, extra: o.extra, nota: `sauna ${sa.tipo.toLowerCase()}, região ${sa.regiao.toLowerCase()}, ${expAuxFmt(E.S.V.v)} m³ (${E.S.V.txt})` }); }
   if(!out.length) await aviso('Nada para acrescentar', 'Marque "Incluir no orçamento" em pelo menos uma aba e escolha o modelo.');
   return out.length ? out : null;
