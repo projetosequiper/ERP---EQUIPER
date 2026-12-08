@@ -10180,18 +10180,20 @@ async function expAuxiliado(opt){
    instâncias (dados.inst[m].lista: "Casa 1", "Casa 2"…); a ativa fica em dados[m], as outras em lista[i].dados. */
 const AUX_PROJ_FAM = [[/2802/, 'e35', 'Rinnai E35 FEA'], [/sensei|\bC\s*40/i, 'c40', 'Rinnai C40 Sensei'], [/\bE\s*(\d{2})\b/i, null, null]];
 function expAuxProjDe(D){
-  D = D || {}; const na = D.naoAplica || {}, r = { G: [], D: [] };
+  D = D || {}; const na = D.naoAplica || {}, r = { G: [], D: [], fora: [] };
   const insts = m => { const I = (D.inst || {})[m]; if(I && Array.isArray(I.lista) && I.lista.length) return I.lista.map(x => ({ nome: String(x.nome || '').trim(), d: x.id === I.ativo ? D[m] : x.dados })).filter(x => x.d);
     return D[m] ? [{ nome: '', d: D[m] }] : []; };
   const obsDe = (casa, nome, varias) => { const n = String(nome || '').trim(); return (varias && casa && !norm(n).includes(norm(casa)) ? casa + (n ? ' · ' : '') : '') + n; };
   const famDe = eq => { for(const [re, f, nm] of AUX_PROJ_FAM){ const m = String(eq || '').match(re); if(m) return f ? { f, nm } : { f: 'e' + m[1], nm: 'Rinnai E' + m[1] }; } return null; };
   if(!na.gas){ const Lg = insts('gas'), Lc = insts('cgl'), L = Lg.some(x => Array.isArray(x.d.pontos) && x.d.pontos.length) ? Lg.map(x => ({ ...x, its: x.d.pontos })) : Lc.map(x => ({ ...x, its: x.d.itens }));
     const varias = L.length > 1;
-    L.forEach(x => (Array.isArray(x.its) ? x.its : []).forEach(p => { const F = famDe(p.equip); if(!F) return; const n = Math.max(1, Math.round(Number(String(p.qtd).replace(',', '.')) || 1));
+    L.forEach(x => (Array.isArray(x.its) ? x.its : []).forEach(p => { const F = famDe(p.equip);
+      if(!F){ const t = [p.nome, p.equip].map(v => String(v || '').trim()).filter((v, i, a) => v && a.indexOf(v) === i).join(' · '); if(t) r.fora.push((varias && x.nome ? x.nome + ' · ' : '') + t); return; }
+      const n = Math.max(1, Math.round(Number(String(p.qtd).replace(',', '.')) || 1));
       const nm = norm(p.nome).replace(/\W/g, '') === norm(p.equip).replace(/\W/g, '') ? '' : String(p.nome || '').trim();   // nome igual ao aparelho não diz o local
       r.G.push({ obs: obsDe(x.nome, nm, varias), fam: F.f, n, txt: `${n > 1 ? n + ' × ' : ''}${F.nm} (${String(p.equip).trim()})${nm ? ' · ' + nm : ''}` }); })); }
   /* elevatória de esgoto → drenagem: vazão de bombeamento (qmax, ou qmed) em L/s → m³/h; altura = desnível + perda no recalque (Hazen-Williams) */
-  const Le = insts('est'), variasE = Le.length > 1;
+  const Le = na.elv ? [] : insts('est'), variasE = Le.length > 1;
   Le.forEach(x => { const e = x.d.elv || {}, n = v => Number(String(v == null ? '' : v).replace(',', '.')) || 0; if(!e.bomba && !(n(e.qmax) || n(e.qmed))) return;
     const qls = n(e.qmax) || n(e.qmed), Hg = n(e.Hg); if(!(qls > 0)) return;
     const D = (n(e.diRec) || n(e.dnRec) || 50) / 1000, Lt = n(e.Lrec) + n(e.Leq), C = n(e.C) || 130, Q = qls / 1000;
@@ -10205,22 +10207,43 @@ async function expAuxDoProjeto(pid){
   let L = []; try{ L = await pisDimsDoCliente(pid, true); }catch(e){}
   if(!L.length) return {};
   const nomeDe = d => [(typeof obra === 'function' && obra(d.obra_id) || {}).nome, d.titulo].filter(Boolean).join(' · ') || 'Dimensionamento';
-  const oQue = d => { const D = d.dados || {}, na = D.naoAplica || {}, t = [];
-    if(typeof pisTemPiscina === 'function' && pisTemPiscina(D)){ const C = pisCorposDe(D.pis || {}, na); if(C.length) t.push(C.map(c => String((PIS_TIPOS.find(x => x[0] === c.tipo) || [, "corpo d'água"])[1]).toLowerCase() + (pisN(c.vol) > 0 ? ' ' + expAuxFmt(pisN(c.vol)) + ' m³' : '')).join(' + ')); }
-    if(D.gas && /^(GN|GLP)$/.test(D.gas.gas) && !na.gas) t.push('gás ' + D.gas.gas);
-    const R = expAuxProjDe(D); if(R.G.length) t.push((R.G.length === 1 ? '1 aquecedor a gás' : R.G.length + ' aquecedores a gás') + ' (' + R.G.map(g => g.txt.split(' (')[0]).join(', ') + ')'); if(R.D.length) t.push('elevatória de esgoto → drenagem');
-    return t; };
-  let esc1 = null;
-  const pr = modal('📐 Dimensionamento em Projetos', `<p style="margin-top:0">Este cliente tem ${L.length === 1 ? 'um dimensionamento' : L.length + ' dimensionamentos'} em <b>Projetos → Dimensionamento</b>. Quer puxar para preencher o orçamento auxiliado?</p>
-    ${L.map(d => { const t = oQue(d); return `<div style="display:flex;gap:10px;align-items:center;border:1px solid var(--borda);border-radius:10px;padding:8px 10px;margin:6px 0"><span style="flex:1"><b>${esc(nomeDe(d))}</b><br><span class="muted" style="font-size:12.5px">${t.length ? 'Dá para puxar: ' + esc(t.join(' · ')) : 'Nada que o auxiliado use (ele puxa piscina, tipo de gás, aquecedores a gás e elevatória de esgoto)'}${d.atualizado_em ? ' · atualizado em ' + esc(fmtData(d.atualizado_em)) : ''}</span></span>
-      <button class="btn peq pri" data-xapj="${esc(d.id)}" ${t.length ? '' : 'disabled'}>Puxar este</button></div>`; }).join('')}`, [['Não, começar do zero', 'zero']]);
-  document.querySelectorAll('[data-xapj]').forEach(b => b.onclick = () => { esc1 = L.find(x => x.id === b.dataset.xapj); $('#mBtns button').click(); });
+  /* 08/12 (Júlio: "está confuso… mostrar: esse cliente tem tais dados no dimensionamento, o que eu vou puxar"): item por item, o que
+     tem em Projetos, para onde vai no auxiliado (com caixinha para escolher) e o que fica de fora */
+  const itensDe = d => { const D = d.dados || {}, na = D.naoAplica || {}, I = [];
+    if(typeof pisTemPiscina === 'function' && pisTemPiscina(D)){ const C = pisCorposDe(D.pis || {}, na);
+      if(C.length) I.push({ k: 'pis', ic: '🏊', t: 'Piscina: ' + C.map(c => String((PIS_TIPOS.find(x => x[0] === c.tipo) || [, "corpo d'água"])[1]).toLowerCase() + (pisN(c.vol) > 0 ? ' ' + expAuxFmt(pisN(c.vol)) + ' m³' : '')).join(' + '),
+        vai: 'aba Piscina, com as medidas, o volume e as condições (cobertura, local, temperatura)' }); }
+    if(D.gas && /^(GN|GLP)$/.test(D.gas.gas) && !na.gas) I.push({ k: 'gas', ic: '⛽', t: 'Tipo de gás: ' + (D.gas.gas === 'GN' ? 'GN (gás natural)' : 'GLP'), vai: 'aquecedores a gás e boiler já com esse gás' });
+    const R = expAuxProjDe(D);
+    R.G.forEach((g, i) => I.push({ k: 'G' + i, ic: '🔥', t: 'Aquecedor a gás: ' + g.txt, vai: `nova aba Aquecedor a gás${g.obs ? ' "' + g.obs + '"' : ''}, com esse modelo já escolhido (a quantidade sai da conta dos banhos)` }));
+    R.D.forEach((x, i) => I.push({ k: 'D' + i, ic: '💧', t: (x.obs && x.obs !== 'elevatória de esgoto' ? x.obs.replace(/ · elevatória de esgoto$/, '') + ': ' : '') + x.txt,
+      vai: `nova aba Drenagem, com vazão ${x.q} m³/h e altura ${x.h} m` }));
+    return { I, fora: R.fora }; };
+  let esc1 = null, marc = null;
+  const lin = (d, it) => `<label style="display:flex;gap:8px;align-items:flex-start;padding:5px 0;border-top:1px dashed var(--borda);cursor:pointer">
+      <input type="checkbox" data-xapi="${esc(d.id)}" value="${esc(it.k)}" checked style="margin-top:3px"><span style="flex:1">${it.ic} <b>${esc(it.t)}</b><br><span class="muted" style="font-size:12.5px">→ vai para: ${esc(it.vai)}</span></span></label>`;
+  const card = d => { const { I, fora } = itensDe(d);
+    return `<div style="border:1px solid var(--borda);border-radius:10px;padding:9px 11px;margin:8px 0">
+      <div style="display:flex;gap:10px;align-items:center"><span style="flex:1"><b>${esc(nomeDe(d))}</b>${d.atualizado_em ? `<span class="muted" style="font-size:12px"> · atualizado em ${esc(fmtData(d.atualizado_em))}</span>` : ''}</span>
+        <button class="btn peq pri" data-xapj="${esc(d.id)}" ${I.length ? '' : 'disabled'}>Puxar os marcados</button></div>
+      ${I.length ? `<div style="font-size:12.5px;margin:6px 0 2px">O que tem neste dimensionamento e dá para puxar:</div>${I.map(it => lin(d, it)).join('')}`
+        : '<div class="muted" style="font-size:12.5px;margin-top:4px">Não tem nada que o auxiliado use (piscina, tipo de gás, aquecedores a gás ou elevatória de esgoto).</div>'}
+      ${fora.length ? `<div class="muted" style="font-size:12px;margin-top:6px;border-top:1px dashed var(--borda);padding-top:5px">Também está na rede de gás, mas não entra no orçamento: ${esc(fora.join('; '))}</div>` : ''}</div>`; };
+  const pr = modal('📐 Dimensionamento em Projetos', `<p style="margin-top:0">Este cliente tem ${L.length === 1 ? 'um dimensionamento' : L.length + ' dimensionamentos'} em <b>Projetos → Dimensionamento</b>.
+    Abaixo está o que cada um tem e para onde vai no orçamento auxiliado. Desmarque o que não quiser e toque em <b>Puxar os marcados</b>.</p>
+    ${L.map(card).join('')}
+    <p class="muted" style="font-size:12px;margin-bottom:0">Projetos não tem os dados de pressurização (banhos, vazão e pressão), recalque, boiler e sauna: esses você preenche no auxiliado.</p>`, [['Não, começar do zero', 'zero']]);
+  document.querySelectorAll('[data-xapj]').forEach(b => b.onclick = () => { esc1 = L.find(x => x.id === b.dataset.xapj);
+    marc = new Set([...document.querySelectorAll('[data-xapi]')].filter(c => c.dataset.xapi === b.dataset.xapj && c.checked).map(c => c.value));
+    if(!marc.size){ b.textContent = 'Marque pelo menos um'; setTimeout(() => { b.textContent = 'Puxar os marcados'; }, 1800); esc1 = null; return; }
+    $('#mBtns button').click(); });
+  document.querySelectorAll('[data-xapi]').forEach(c => c.onchange = () => { const b = document.querySelector(`[data-xapj="${c.dataset.xapi}"]`); if(b) b.disabled = ![...document.querySelectorAll('[data-xapi]')].some(x => x.dataset.xapi === c.dataset.xapi && x.checked); });
   await pr; if(!esc1) return {};
   const D = esc1.dados || {}, na = D.naoAplica || {}, A = { doDim: { id: esc1.id, nome: nomeDe(esc1) } };
-  if(typeof pisTemPiscina === 'function' && pisTemPiscina(D)){ const P = D.pis || {}, C = pisCorposDe(P, na);
+  if(marc.has('pis') && typeof pisTemPiscina === 'function' && pisTemPiscina(D)){ const P = D.pis || {}, C = pisCorposDe(P, na);
     if(C.length){ A.piscina = true; A.pi = { corpos: C, P: pisCondDe(P), r: {}, dim: { id: esc1.id, obra: esc1.obra_id } }; A.aba = 'Pi'; } }
-  if(D.gas && /^(GN|GLP)$/.test(D.gas.gas) && !na.gas) A.gas = D.gas.gas;
-  const R = expAuxProjDe(D); if(R.G.length || R.D.length){ A._proj = R; if(R.G.length) A.aquec = true; if(R.D.length) A.drenagem = true; if(!A.aba) A.aba = R.G.length ? 'G' : 'D'; }
+  if(marc.has('gas') && D.gas && /^(GN|GLP)$/.test(D.gas.gas) && !na.gas) A.gas = D.gas.gas;
+  const R0 = expAuxProjDe(D), R = { G: R0.G.filter((x, i) => marc.has('G' + i)), D: R0.D.filter((x, i) => marc.has('D' + i)) }; if(R.G.length || R.D.length){ A._proj = R; if(R.G.length) A.aquec = true; if(R.D.length) A.drenagem = true; if(!A.aba) A.aba = R.G.length ? 'G' : 'D'; }
   return A;
 }
 
