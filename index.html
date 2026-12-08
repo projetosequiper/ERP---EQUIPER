@@ -8065,7 +8065,7 @@ async function pdfOrcamento(id, juntos, opt){   // opt.arquivo: devolve o arquiv
       <h2>Preço e escopo dos serviços</h2>
       ${pdfTabela([{ t:'Item', w:'40px' }, 'Projeto', { t:'Valor', num:true, w:'120px' }],
         itens.map(it => it.tipo === 'titulo' ? { tit: it.descricao } : [String(++k).padStart(2, '0'),
-          `<b>${esc(it.descricao)}</b>${String(it.unidade).toUpperCase() !== 'M2' && (Number(it.quantidade) !== 1 || ['PTO','M','H'].includes(String(it.unidade).toUpperCase())) ? ` <span class="muted">(${qtdTxt(it.quantidade, it.unidade)} × ${R$(it.preco_unit)})</span>` : ''}${linhas(it.escopo).length ? `<ul style="color:#555;font-size:9.5px">${linhas(it.escopo).map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}`, R$(it.total)]),
+          `<b>${esc(it.descricao)}</b>${linhas(it.escopo).length ? `<ul style="color:#555;font-size:9.5px">${linhas(it.escopo).map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}`, R$(it.total)]),
         ['Total dos projetos', null, R$(bruto)])}
       ${resumoTot([])}
       <h2>Observações</h2>${pdfNota(linhas(obsProjeto(tx)).map(x => `<p>${esc(x)}</p>`).join('') + (linhas(tx.nao_incluso).length ? `<p style="margin-top:6px"><b>Não está incluso no escopo do projeto:</b></p><ul>${linhas(tx.nao_incluso).map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''))}
@@ -8742,7 +8742,7 @@ function montarDadosProposta(O, G, cfg, marcas, end, regras, ops){
   const sistemas = porItem ? G.flatMap(g => { const c = cs[g.titulo] || {}; let sec = '';
     return g.itens.map(it => { if(it.tipo === 'titulo'){ sec = cap(it.descricao); return null; }
       const v = Math.round(Number(it.quantidade) * Number(it.preco_unit) * 100), q = Number(it.quantidade);
-      const det = String(it.unidade).toUpperCase() !== 'M2' && (q !== 1 || ['PTO','M','H'].includes(String(it.unidade).toUpperCase())) ? q.toLocaleString('pt-BR') + ' ' + String(it.unidade || 'un').toLowerCase().replace('m2', 'm²') : '';
+      const det = ''; // quantidade (horas, m², pontos) é só interna: nunca sai na proposta de projeto
       return { k: g.ordem + '|' + g.titulo + '|' + it.ordem, area: sec || (c.area || '').trim() || 'Projetos', ill: 'proj', mini: true, t: it.descricao, d: '',
         esc: String(it.escopo || '').split('\n').map(x => x.trim().replace(/^[-•]\s*/, '')).filter(Boolean), b: [], L: [[it.descricao, det, v, 0, 0]], note: '' }; }).filter(Boolean); })
   : poSecoes(G, cs).map(s => {
