@@ -2140,10 +2140,11 @@ async function pdfSalvarNaPasta(geradores, qual, opt){ opt = opt || {}; const ro
       let existe = await temNaPasta(f.name);
       /* 08/12 (Júlio: "se fiz uma alteração, adicionei um desconto, não pode ser o mesmo pdf, adicione Rev no final"): orçamento que mudou
          nunca grava por cima — o nome já ocupado ganha a próxima revisão livre (_R01, _R02…) */
-      if(existe && opt.revisa && !opt.igual){ const m = f.name.match(/^(.*?)(?:_R(\d{2,}))?\.pdf$/i), base = m ? m[1] : f.name.replace(/\.pdf$/i, '');
+      if(existe && opt.revisa){   // o nome já existe na pasta (PDF de antes do registro): próxima revisão livre, conferindo só pelo nome
+        const m = f.name.match(/^(.*?)(?:_R(\d{2,}))?\.pdf$/i), base = m ? m[1] : f.name.replace(/\.pdf$/i, '');
         let r = m && m[2] ? Number(m[2]) + 1 : 1, nm; do { nm = base + '_R' + String(r).padStart(2, '0') + '.pdf'; r++; } while(await temNaPasta(nm) && r < 100);
         f = new File([f], nm, { type: 'application/pdf' }); existe = null; }
-      if(existe){ const r = await modal('Este PDF já está na pasta', `Já existe na pasta <b>${esc(h.name)}</b> o arquivo:<br>• ${esc(f.name)}<br><span class="muted" style="font-size:12.5px">(${Math.round(existe.size / 1024).toLocaleString('pt-BR')} KB, gravado em ${existe.lastModified ? new Date(existe.lastModified).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : '?'})</span><br><br>${opt.igual ? 'O orçamento não mudou desde esse PDF. ' : ''}Quer gravar o PDF novo por cima dele?`,
+      if(existe){ const r = await modal('Este PDF já está na pasta', `Já existe na pasta <b>${esc(h.name)}</b> o arquivo:<br>• ${esc(f.name)}<br><span class="muted" style="font-size:12.5px">(${Math.round(existe.size / 1024).toLocaleString('pt-BR')} KB, gravado em ${existe.lastModified ? new Date(existe.lastModified).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : '?'})</span><br><br>Quer gravar o PDF novo por cima dele?`,
           [['Manter o que está lá', 'manter', 'pri'], ['Gravar por cima', 'cima']]);
         if(r !== 'cima'){ feitos.push(f.name + ' (já estava na pasta, mantido)'); continue; } }
       try{ const fh = await h.getFileHandle(f.name, { create: true }), wr = await fh.createWritable(); await wr.write(f); await wr.close(); }
@@ -2155,13 +2156,9 @@ async function pdfSalvarNaPasta(geradores, qual, opt){ opt = opt || {}; const ro
       feitos.push(f.name + ' (' + Math.round(g.size / 1024).toLocaleString('pt-BR') + ' KB, conferido)');
     }catch(e){ falhas.push(String(e && e.message || e)); }
   }
-  /* o que tem na pasta escolhida: ajuda a ver se é a pasta certa (a dos pedidos tem centenas de PEDIDO_…) */
-  let nPed = 0, nTot = 0; const t0 = Date.now(); try{ for await (const [nm] of h.entries()){ nTot++; if(/^PEDIDO_/i.test(nm)) nPed++; if(nTot > 20000 || Date.now() - t0 > 8000){ nTot = -1; break; } } }catch(e){ nTot = -1; }
   const nav = ((navigator.userAgentData && navigator.userAgentData.brands || []).map(b => b.brand).find(b => /chrome|edge|opera|brave/i.test(b)) || navigator.userAgent.match(/(Edg|Chrome|Firefox|Safari)\/[\d.]+/)?.[0] || 'navegador');
-  const dica = nTot >= 0 && nPed < 5 ? `<br><br><b style="color:#b45309">Atenção:</b> a pasta <b>${esc(h.name)}</b> escolhida neste computador tem só ${nPed} arquivo(s) PEDIDO_ (de ${nTot}). A pasta dos pedidos da rede tem centenas — talvez seja outra pasta com o mesmo nome (ex.: uma cópia em Documentos ou Downloads). Toque em <b>Trocar a pasta</b> e escolha a da rede (Y:\\!Comercial\\ORÇAMENTOS\\${rot}).` : '';
   const guarda = pdfPasta._naoGuardou ? `<br><br><span style="color:#b45309">Este navegador não deixou guardar a escolha da pasta (${esc(pastaGuarda.erro || 'janela anônima ou bloqueio de dados')}): ele vai perguntar a pasta toda vez.</span>` : '';
-  const outra = await modal(falhas.length ? 'Nem tudo foi salvo' : 'PDF salvo na pasta', `${feitos.length ? `Gravado na pasta de ${rot} <b>${esc(h.name)}</b>:<br>${feitos.map(n => '• ' + esc(n)).join('<br>')}` : 'Nenhum arquivo foi gravado.'}${falhas.length ? `<br><br><span style="color:var(--verm)">${falhas.length} não deu certo: ${esc(falhas[0])}</span>` : ''}${dica}${guarda}
-    <div class="muted" style="font-size:11.5px;margin-top:10px">Pasta com ${nTot < 0 ? '?' : nTot.toLocaleString('pt-BR')} arquivo(s), ${nPed.toLocaleString('pt-BR')} PEDIDO_ · ${esc(nav)}</div>`,
+  const outra = await modal(falhas.length ? 'Nem tudo foi salvo' : 'PDF salvo na pasta', `${feitos.length ? `Gravado na pasta de ${rot} <b>${esc(h.name)}</b>:<br>${feitos.map(n => '• ' + esc(n)).join('<br>')}` : 'Nenhum arquivo foi gravado.'}${falhas.length ? `<br><br><span style="color:var(--verm)">${falhas.length} não deu certo: ${esc(falhas[0])}</span>` : ''}${guarda}`,
     [['OK', false, 'pri'], ['Trocar a pasta de ' + rot + '…', true]]);
   if(outra){ const n = await pdfPasta(true, qual); if(n) toast('Pasta de ' + rot + ' trocada para "' + n.name + '". Vale a partir do próximo PDF.'); }
   return feitos;
@@ -8001,9 +7998,9 @@ async function formOrc(id, pre){
       if(!travado){ etapa = 'salvar o orçamento'; passo('Salvando…'); const oid = await salvar(true); if(!oid) return; }
       etapa = 'conferir os itens'; if(!await orcConfirmaZerados([id])) return;
       /* 07/12 (Júlio): revisão de proposta que já teve PDF → _R01, _R02… no fim do nome (script 125) */
-      etapa = 'conferir as revisões na pasta'; passo('Conferindo a pasta…'); const rv = await orcRevisaoPdf(id, numOrc(O.numero), h);
+      etapa = 'ver a revisão'; passo('Preparando…'); const rv = await orcRevisaoPdf(id);
       etapa = 'gerar e gravar o PDF'; passo('Gerando o PDF…');
-      const feitos = await pdfSalvarNaPasta([() => pdfOrcamento(id, null, { arquivo: true, sufixo: rv.sufixo })], O.tipo, { revisa: true, igual: !!rv.igual });
+      const feitos = await pdfSalvarNaPasta([() => pdfOrcamento(id, null, { arquivo: true, sufixo: rv.sufixo })], O.tipo, { revisa: true });
       if(feitos && feitos.length && !/mantido\)$/.test(feitos[0]) && rv.nova && rv.assin){ const arq = String(feitos[0]).replace(/ \([\d.,]+ KB, conferido\)$/, ''), mr = arq.match(/_R(\d{2,})\.pdf$/i);
         try{ await sb.from('orcamento_pdfs').insert({ orcamento_id: id, rev: mr ? Number(mr[1]) : rv.rev, assinatura: rv.assin, arquivo: arq, pasta: (h && h.name) || null }); }catch(e){} }
     }catch(e){ console.error(e); aviso('Não deu para gravar o PDF na pasta', `Parou ao <b>${esc(etapa)}</b> do orçamento ${esc(numOrc(O.numero))}.<div class="muted" style="font-size:12px;margin-top:8px">Detalhe: ${esc(String(e && (e.message || e.name) || e))}</div><br>Tente de novo; se repetir, mande um print desta mensagem.`); }
@@ -8159,19 +8156,14 @@ async function orcAssinatura(id){
   try{ const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(txt)); return [...new Uint8Array(d)].map(x => x.toString(16).padStart(2, '0')).join(''); }
   catch(e){ let h = 0; for(let i = 0; i < txt.length; i++) h = (h * 31 + txt.charCodeAt(i)) | 0; return 's' + h + '_' + txt.length; }
 }
-async function orcRevisaoPdf(id, n, h){
+/* 08/12 (Júlio: "conferindo a pasta há quase 2 minutos… não é boa ideia ficar procurando na pasta… salvar um novo arquivo toda vez que
+   clicar e gravar no programa qual revisão estava; mesmo que não mudou nada, adiciona uma revisão"): a revisão sai só do registro
+   (orcamento_pdfs) — 1º PDF sem sufixo, depois _R01, _R02… a cada clique. Nada de listar a pasta da rede. */
+async function orcRevisaoPdf(id){
   const assin = await orcAssinatura(id);
-  const r = await sb.from('orcamento_pdfs').select('rev,assinatura').eq('orcamento_id', id).order('rev', { ascending: false }).limit(1);
+  const r = await sb.from('orcamento_pdfs').select('rev').eq('orcamento_id', id).order('rev', { ascending: false }).limit(1);
   if(r.error) return { rev: 0, sufixo: '', assin: null };   // sem o script 125: nome de sempre
-  const ult = (r.data || [])[0];
-  if(ult && assin && ult.assinatura === assin) return { rev: ult.rev, sufixo: sufRev(ult.rev), assin, igual: true };
-  let naPasta = -1;
-  if(h && !h.baixar && typeof h.entries === 'function'){
-    const re = new RegExp('^PEDIDO_' + n + '_.*?(?:_R(\\d{2,}))?\\.pdf$', 'i');
-    const t0 = Date.now();   // 08/12: pasta da rede com milhares de arquivos — no máximo 20 s procurando
-    try{ for await (const [nm] of h.entries()){ const m = re.exec(nm); if(m) naPasta = Math.max(naPasta, m[1] ? Number(m[1]) : 0); if(Date.now() - t0 > 20000) break; } }catch(e){}
-  }
-  const rev = Math.max(ult ? ult.rev + 1 : 0, naPasta + 1);
+  const ult = (r.data || [])[0], rev = ult ? ult.rev + 1 : 0;
   return { rev, sufixo: sufRev(rev), assin, nova: true };
 }
 
