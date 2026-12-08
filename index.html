@@ -2143,7 +2143,7 @@ async function pdfSalvarNaPasta(geradores, qual){ const rot = PASTAS_PDF[qual ==
     }catch(e){ falhas.push(String(e && e.message || e)); }
   }
   /* o que tem na pasta escolhida: ajuda a ver se é a pasta certa (a dos pedidos tem centenas de PEDIDO_…) */
-  let nPed = 0, nTot = 0; try{ for await (const [nm] of h.entries()){ nTot++; if(/^PEDIDO_/i.test(nm)) nPed++; if(nTot > 20000) break; } }catch(e){ nTot = -1; }
+  let nPed = 0, nTot = 0; const t0 = Date.now(); try{ for await (const [nm] of h.entries()){ nTot++; if(/^PEDIDO_/i.test(nm)) nPed++; if(nTot > 20000 || Date.now() - t0 > 8000){ nTot = -1; break; } } }catch(e){ nTot = -1; }
   const nav = ((navigator.userAgentData && navigator.userAgentData.brands || []).map(b => b.brand).find(b => /chrome|edge|opera|brave/i.test(b)) || navigator.userAgent.match(/(Edg|Chrome|Firefox|Safari)\/[\d.]+/)?.[0] || 'navegador');
   const dica = nTot >= 0 && nPed < 5 ? `<br><br><b style="color:#b45309">Atenção:</b> a pasta <b>${esc(h.name)}</b> escolhida neste computador tem só ${nPed} arquivo(s) PEDIDO_ (de ${nTot}). A pasta dos pedidos da rede tem centenas — talvez seja outra pasta com o mesmo nome (ex.: uma cópia em Documentos ou Downloads). Toque em <b>Trocar a pasta</b> e escolha a da rede (Y:\\!Comercial\\ORÇAMENTOS\\${rot}).` : '';
   const guarda = pdfPasta._naoGuardou ? `<br><br><span style="color:#b45309">Este navegador não deixou guardar a escolha da pasta (${esc(pastaGuarda.erro || 'janela anônima ou bloqueio de dados')}): ele vai perguntar a pasta toda vez.</span>` : '';
@@ -7980,12 +7980,21 @@ async function formOrc(id, pre){
     const doTexto = () => { const [a, b] = prazoDias(ta.value); if(a !== null) c1.value = a; if(b !== null) c2.value = b; przPrev(); };
     przPrev(); c1.addEventListener('input', dosCampos); c2.addEventListener('input', dosCampos); ta.addEventListener('input', doTexto); }
   if($('#ocPdf')) $('#ocPdf').onclick =async () => { if(!travado){ const oid = await salvar(true); if(!oid) return; } pdfOrcamento(id); };
-  if($('#ocPdfPasta')) $('#ocPdfPasta').onclick = async () => { const h = await pdfPasta(false, O.tipo); if(!h) return; if(!travado){ const oid = await salvar(true); if(!oid) return; } if(!await orcConfirmaZerados([id])) return;
-    /* 07/12 (Júlio): revisão de proposta que já teve PDF → _R01, _R02… no fim do nome (script 125) */
-    const rv = await orcRevisaoPdf(id, numOrc(O.numero), h);
-    const feitos = await pdfSalvarNaPasta([() => pdfOrcamento(id, null, { arquivo: true, sufixo: rv.sufixo })], O.tipo);
-    if(feitos && feitos.length && rv.nova && rv.assin) try{ await sb.from('orcamento_pdfs').insert({ orcamento_id: id, rev: rv.rev, assinatura: rv.assin,
-      arquivo: String(feitos[0]).replace(/ \([\d.,]+ KB, conferido\)$/, ''), pasta: (h && h.name) || null }); }catch(e){} };
+  /* 08/12 (Júlio: "não consigo usar o botão de PDF na pasta… crashando toda hora"): um clique por vez (o botão fica "Gerando…" e não
+     dispara de novo — vários cliques geravam vários PDFs ao mesmo tempo) e, se algo falhar, mostra o motivo em vez de parar calado */
+  if($('#ocPdfPasta')) $('#ocPdfPasta').onclick = async () => { const bt = $('#ocPdfPasta'); if(bt.dataset.ocupado) return; bt.dataset.ocupado = '1'; const rot0 = bt.textContent;
+    const passo = t => { bt.disabled = true; bt.textContent = t; }; let etapa = 'abrir a pasta';
+    try{ const h = await pdfPasta(false, O.tipo); if(!h) return;
+      if(!travado){ etapa = 'salvar o orçamento'; passo('Salvando…'); const oid = await salvar(true); if(!oid) return; }
+      etapa = 'conferir os itens'; if(!await orcConfirmaZerados([id])) return;
+      /* 07/12 (Júlio): revisão de proposta que já teve PDF → _R01, _R02… no fim do nome (script 125) */
+      etapa = 'conferir as revisões na pasta'; passo('Conferindo a pasta…'); const rv = await orcRevisaoPdf(id, numOrc(O.numero), h);
+      etapa = 'gerar e gravar o PDF'; passo('Gerando o PDF…');
+      const feitos = await pdfSalvarNaPasta([() => pdfOrcamento(id, null, { arquivo: true, sufixo: rv.sufixo })], O.tipo);
+      if(feitos && feitos.length && rv.nova && rv.assin) try{ await sb.from('orcamento_pdfs').insert({ orcamento_id: id, rev: rv.rev, assinatura: rv.assin,
+        arquivo: String(feitos[0]).replace(/ \([\d.,]+ KB, conferido\)$/, ''), pasta: (h && h.name) || null }); }catch(e){}
+    }catch(e){ console.error(e); aviso('Não deu para gravar o PDF na pasta', `Parou ao <b>${esc(etapa)}</b> do orçamento ${esc(numOrc(O.numero))}.<div class="muted" style="font-size:12px;margin-top:8px">Detalhe: ${esc(String(e && (e.message || e.name) || e))}</div><br>Tente de novo; se repetir, mande um print desta mensagem.`); }
+    finally{ delete bt.dataset.ocupado; if(document.body.contains(bt)){ bt.disabled = false; bt.textContent = rot0; } } };
   if($('#ocEnv')) $('#ocEnv').onclick = async () => { const oid = await salvar(true); if(!oid) return; try{ await exec(sb.from('orcamentos').update({ etapa:'enviado' }).eq('id', oid), 'Marcado como enviado ao cliente.'); fecharPainel(); telaOrc(); }catch(e){} };
   if($('#ocCrm')) $('#ocCrm').onclick = () => formContatoCRM({ pessoa_id: O.pagador_id, obra_id: O.obra_id, orcamento_id: id, assunto: 'Orçamento' }, () => formOrc(id));
   if($('#ocOnline')) $('#ocOnline').onclick = async () => { if(!travado){ const oid = await salvar(true); if(!oid) return; } abrirPropostaOnline(id); };
@@ -8146,7 +8155,8 @@ async function orcRevisaoPdf(id, n, h){
   let naPasta = -1;
   if(h && !h.baixar && typeof h.entries === 'function'){
     const re = new RegExp('^PEDIDO_' + n + '_.*?(?:_R(\\d{2,}))?\\.pdf$', 'i');
-    try{ for await (const [nm] of h.entries()){ const m = re.exec(nm); if(m) naPasta = Math.max(naPasta, m[1] ? Number(m[1]) : 0); } }catch(e){}
+    const t0 = Date.now();   // 08/12: pasta da rede com milhares de arquivos — no máximo 20 s procurando
+    try{ for await (const [nm] of h.entries()){ const m = re.exec(nm); if(m) naPasta = Math.max(naPasta, m[1] ? Number(m[1]) : 0); if(Date.now() - t0 > 20000) break; } }catch(e){}
   }
   const rev = Math.max(ult ? ult.rev + 1 : 0, naPasta + 1);
   return { rev, sufixo: sufRev(rev), assin, nova: true };
