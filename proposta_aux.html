@@ -355,12 +355,12 @@ function telaErro(tit, txt){
 async function iniciar(){
   if(!/^[a-f0-9]{32}$/.test(TOKEN)) return telaErro('Link incompleto', 'Confira se o endereço foi copiado inteiro.');
   const r = await sb.rpc('proposta_aux_publica', { p_token: TOKEN });
-  if(r.error) return telaErro('Não foi possível abrir', 'Verifique sua internet e tente de novo.');
+  if(r.error){ console.error(r.error); return telaErro('Não foi possível abrir', 'Verifique sua internet e tente de novo.'); }
   R = r.data;
   if(R.erro === 'nao_encontrada') return telaErro('Proposta não encontrada', 'O link pode estar errado ou ter sido trocado.');
   if(R.erro === 'desativada') return telaErro('Proposta indisponível', 'Esta proposta não está mais disponível neste link.');
   if(R.erro === 'vencida') return telaErro('A validade terminou', `Esta proposta valia até ${dataBR(R.validade)}.`);
-  D = R.dados; SYS = D.sis || [];
+  D = R.dados; SYS = (D.sis || []).map(s => s.tipo === 'Pi' && !s.pv ? Object.assign({}, s, { tipo: 'Pi0' }) : s);   // piscina publicada antes de 08/12-20 (formato antigo): só aceitar ou tirar
   travada = ['aprovada_cliente', 'aplicada'].includes(R.situacao);
   let salvo = null; try{ salvo = JSON.parse(localStorage.getItem('paux-' + TOKEN) || 'null'); }catch(e){}
   if(salvo && salvo.em !== R.publicada_em) salvo = null;
@@ -465,6 +465,6 @@ function alterar(){
     if(r.error){ b.disabled = false; return $('#pErr').textContent = msgErro(r.error); }
     $('#dlg').hidden = true; R.situacao = 'alteracao_pedida'; render(); scrollTo(0, 0); });
 }
-iniciar().catch(e => telaErro('Não foi possível abrir', 'Verifique sua internet e tente de novo.'));
+iniciar().catch(e => { console.error(e); telaErro('Não foi possível abrir', 'Verifique sua internet e tente de novo.'); });
 </script>
 </body></html>
