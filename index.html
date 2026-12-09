@@ -10026,7 +10026,7 @@ function expAuxPisCorpo(c, cond, r){
   const cfg = S.s.config || {}, ps = c.tipo === 'poolspa', ehSpa = c.tipo === 'spa', V1 = pisN(c.vol), V2 = ps ? pisN(c.volS) : 0;
   if(!c.tipo || !(V1 > 0) || (ps && !(V2 > 0))) return { vazio: true };
   const op = c.op || {}, aq = !!op.aquec, V = V1 + V2;
-  const resp = Object.assign({}, r || {}, { tipo: !aq ? 'Só filtração' : ps ? 'Pool/Spa' : 'Filtração com aquecimento' });
+  const resp = Object.assign({}, r || {}, { tipo: ps ? 'Pool/Spa' : !aq ? 'Só filtração' : 'Filtração com aquecimento' });   // 09/12 (Júlio): pool/spa sem aquecimento continua pool/spa (quadro, válvulas da filtração e instalação); sai só o aquecimento
   if(resp.tipo === 'Pool/Spa' && (resp.quadro || 'Tholz') === 'Tholz') resp.quadro = 'Tholz Pool/Spa';   // planilha: Tholz + Pool/Spa = kit quadro piscina pool/spa
   const P = Object.assign(pisPadrao('', 30), JSON.parse(JSON.stringify(cond || {})));
   if(ehSpa){ P.pool = { vol: '', temp: 30 }; P.spa = { vol: V1, temp: pisN(c.temp) || 35 }; } else { P.pool = { vol: V1, temp: pisN(c.temp) || 30 }; P.spa = { vol: V2, temp: pisN(c.tempS) || 35 }; }
