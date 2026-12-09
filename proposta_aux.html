@@ -347,8 +347,9 @@ const horas = h => h == null ? '' : h >= 48 ? `${Math.floor(h / 24)} dia${Math.f
 
 let R, D, SYS = [], E = {}, travada = false;
 /* estado de cada sistema: on (incluído) e a chave da opção (b|vz|p, b|vz[|boiler do cliente 0/1], piscina: temperatura|aquecedor|opcionais|bicos) */
+const AQX = ['ex', 'ap', 'ar', 'sol', 'rc'];   // 09/12: partes 0/1 do aquecimento depois de banhos|vazão (boiler do cliente, só resistência, alto rendimento, solar, conforto)
 const chave = s => { const e = E[s.k]; if(s.tipo === 'P') return `${e.b}|${e.vz}|${e.p}${s.ctl.m ? '|' + e.m : ''}`;
-  if(s.tipo === 'G' || s.tipo === 'B'){ const x = (s.ctl.ex ? '|' + e.ex : '') + (s.ctl.ap ? '|' + e.ap : '') + (s.ctl.ar ? '|' + e.ar : ''); if(s.ctl.segue){ const p = E[s.ctl.segue]; return p ? `${p.b}|${p.vz}${x}` : s.base; } return `${e.b}|${e.vz}${x}`; }
+  if(s.tipo === 'G' || s.tipo === 'B'){ const x = AQX.filter(q => s.ctl[q]).map(q => '|' + e[q]).join(''); if(s.ctl.segue){ const p = E[s.ctl.segue]; return p ? `${p.b}|${p.vz}${x}` : s.base; } return `${e.b}|${e.vz}${x}`; }
   if(s.tipo === 'Pi'){ const b = s.base.split('|'), ps = (s.ctl || {}).ps; return `${e.h === 'sem' ? b[0] : ps ? `${e.t}-${e.tS}-${e.pr}` : e.t}|${e.h}|${(s.ctl.op || []).map(o => e.op[o[0]] ? '1' : '0').join('')}|${e.op.hidro ? e.bi : b[3]}`; }
   return s.base; };
 /* piscina: soma as partes publicadas (a mesma conta que o banco refaz na aprovação) */
@@ -383,7 +384,7 @@ const doBase = s => { const k = s.base.split('|'), e = { on: true };
   if(s.tipo === 'P'){ e.b = +k[0]; e.vz = +k[1]; e.p = +k[2]; }
   else if((s.tipo === 'G' || s.tipo === 'B') && !s.ctl.segue){ e.b = +k[0]; e.vz = +k[1]; }
   if(s.tipo === 'P' && s.ctl.m) e.m = +k[3];   // 09/12: 0 = bomba indicada, 1 = uma bomba abaixo
-  if(s.tipo === 'G' || s.tipo === 'B'){ let j = 2; if(s.ctl.ex) e.ex = +k[j++]; if(s.ctl.ap) e.ap = +k[j++]; if(s.ctl.ar) e.ar = +k[j++]; }   // 09/12: alto rendimento (C40) 0/1   // 09/12: boiler do cliente (0/1) e só resistência (0/1)
+  if(s.tipo === 'G' || s.tipo === 'B'){ let j = 2; AQX.forEach(q => { if(s.ctl[q]) e[q] = +k[j++]; }); }   // 09/12: alto rendimento (C40) 0/1   // 09/12: boiler do cliente (0/1) e só resistência (0/1)
   else if(s.tipo === 'Pi'){ const [t, tS, pr] = String(k[0]).split('-'), ps = (s.ctl || {}).ps; e.t = +t; if(ps){ e.tS = +tS || ps.rec; e.pr = pr === 's' ? 's' : 'a'; }   // 09/12: pool/spa — piscina-spa-prioridade
     e.h = k[1]; e.op = {}; (s.ctl.op || []).forEach((o, j) => e.op[o[0]] = k[2][j] === '1'); e.bi = +k[3]; }
   return e; };
@@ -458,8 +459,10 @@ function montar(){
     else if(c.segue) aj = `<span class="info" data-segue="${esc(s.k)}"></span>`;
     if((s.tipo === 'G' || s.tipo === 'B') && c.ex) aj += sel(s.k + ':ex', e.ex, [[0, 'Boiler novo (incluso)'], [1, `Usar o boiler que já tenho (${nf(c.ex.vol)} L)`]], 'Boiler', tv.ex);
     if(s.tipo === 'B' && c.ap) aj += sel(s.k + ':ap', e.ap, [[0, 'A gás (resistência elétrica de reserva)'], [1, 'Só resistência elétrica (sem gás)']], 'Aquecimento', tv.ap);
-    if(s.tipo === 'B' && c.ar && !(c.ap && e.ap === 1)) aj += sel(s.k + ':ar', e.ar, [[0, 'Padrão'], [1, 'Alto rendimento (Rinnai C40)']], 'Aquecedor a gás', tv.ar);
-    else if(s.tipo === 'Pi'){
+    if((s.tipo === 'G' || s.tipo === 'B') && c.ar && !(c.ap && e.ap === 1)) aj += sel(s.k + ':ar', e.ar, [[0, 'Padrão'], [1, 'Alto rendimento (Rinnai C40)']], 'Aquecedor a gás', tv.ar);
+    if(s.tipo === 'B' && c.sol) aj += sel(s.k + ':sol', e.sol, [[0, 'Sem'], [1, 'Com aquecimento solar']], 'Aquecimento solar', tv.sol);
+    if(s.tipo === 'B' && c.rc) aj += sel(s.k + ':rc', e.rc, [[0, 'Sem'], [1, 'Com recirculação']], 'Água quente na hora (recirculação)', tv.rc);
+    if(s.tipo === 'Pi'){
       if(Object.keys(c.aq || {}).length) aj += blocoAq(s, sel);
       if((c.op || []).length) aj += `<div class="grp"><span>Opcionais</span><div class="ops">${c.op.map(o => `<label class="chk"><input type="checkbox" data-op="${esc(s.k)}:${esc(o[0])}" ${e.op[o[0]] ? 'checked' : ''} ${travada || tv.op ? 'disabled' : ''}>${esc(o[1])}</label>`).join('')}</div></div>`;
       if(e.op.hidro){ const B = (c.bicos || []).filter(b => ((s.ph || {})[e.h] || {})[b] != null);
