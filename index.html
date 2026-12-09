@@ -2140,13 +2140,17 @@ async function pdfSalvarNaPasta(geradores, qual, opt){ opt = opt || {}; const ro
       let existe = await temNaPasta(f.name);
       /* 08/12 (Júlio: "se fiz uma alteração, adicionei um desconto, não pode ser o mesmo pdf, adicione Rev no final"): orçamento que mudou
          nunca grava por cima — o nome já ocupado ganha a próxima revisão livre (_R01, _R02…) */
+      const proxRev = async nm0 => { const m = nm0.match(/^(.*?)(?:_R(\d{2,}))?\.pdf$/i), base = m ? m[1] : nm0.replace(/\.pdf$/i, '');
+        let r = m && m[2] ? Number(m[2]) + 1 : 1, nm; do { nm = base + '_R' + String(r).padStart(2, '0') + '.pdf'; r++; } while(await temNaPasta(nm) && r < 100); return nm; };
       if(existe && opt.revisa){   // o nome já existe na pasta (PDF de antes do registro): próxima revisão livre, conferindo só pelo nome
-        const m = f.name.match(/^(.*?)(?:_R(\d{2,}))?\.pdf$/i), base = m ? m[1] : f.name.replace(/\.pdf$/i, '');
-        let r = m && m[2] ? Number(m[2]) + 1 : 1, nm; do { nm = base + '_R' + String(r).padStart(2, '0') + '.pdf'; r++; } while(await temNaPasta(nm) && r < 100);
-        f = new File([f], nm, { type: 'application/pdf' }); existe = null; }
-      if(existe){ const r = await modal('Este PDF já está na pasta', `Já existe na pasta <b>${esc(h.name)}</b> o arquivo:<br>• ${esc(f.name)}<br><span class="muted" style="font-size:12.5px">(${Math.round(existe.size / 1024).toLocaleString('pt-BR')} KB, gravado em ${existe.lastModified ? new Date(existe.lastModified).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : '?'})</span><br><br>Quer gravar o PDF novo por cima dele?`,
-          [['Manter o que está lá', 'manter', 'pri'], ['Gravar por cima', 'cima']]);
-        if(r !== 'cima'){ feitos.push(f.name + ' (já estava na pasta, mantido)'); continue; } }
+        f = new File([f], await proxRev(f.name), { type: 'application/pdf' }); existe = null; }
+      /* 09/12 (Júlio: "e se eu quiser fazer os 2? preciso ter a opção de criar uma REV1 e manter eles… preciso manter salvo todas as
+         alterações, … temos como provar o que foi enviado na primeira versão"): terceira opção — revisão nova (_R01, _R02…), o de antes fica */
+      if(existe){ const nr = await proxRev(f.name);
+        const r = await modal('Este PDF já está na pasta', `Já existe na pasta <b>${esc(h.name)}</b> o arquivo:<br>• ${esc(f.name)}<br><span class="muted" style="font-size:12.5px">(${Math.round(existe.size / 1024).toLocaleString('pt-BR')} KB, gravado em ${existe.lastModified ? new Date(existe.lastModified).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : '?'})</span><br><br>O que fazer com o PDF novo?<br><span class="muted" style="font-size:12.5px">Revisão nova: grava como <b>${esc(nr)}</b> e o de antes continua na pasta.</span>`,
+          [['Criar revisão nova (' + (nr.match(/_R\d+/) || ['_R01'])[0].slice(1) + ')', 'rev', 'pri'], ['Manter só o que está lá', 'manter'], ['Gravar por cima', 'cima']]);
+        if(r === 'rev'){ f = new File([f], nr, { type: 'application/pdf' }); existe = null; }
+        else if(r !== 'cima'){ feitos.push(f.name + ' (já estava na pasta, mantido)'); continue; } }
       try{ const fh = await h.getFileHandle(f.name, { create: true }), wr = await fh.createWritable(); await wr.write(f); await wr.close(); }
       catch(e){ throw new Error(existe ? `não deu para gravar por cima de "${f.name}" — o PDF pode estar aberto em outro programa (feche e tente de novo)${e && e.name ? ' [' + e.name + ']' : ''}` : (e && e.message || e)); }
       /* 04/12 (Júlio: "ainda não salva… no meu funcionou, no do Júlio não"): confere lendo de volta da pasta — só diz "salvo" se o arquivo
