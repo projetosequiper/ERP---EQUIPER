@@ -8362,7 +8362,7 @@ function auxPoValor(s, k){ if(!s.pv) return (s.v || {})[k];
   const [t, h, bits, bi] = String(k).split('|'), ops = (s.ctl || {}).op || []; let v = s.pv[t + '|' + h]; if(v == null || (bits || '').length !== ops.length) return null;
   for(let j = 0; j < ops.length; j++){ if(bits[j] !== '1') continue; const m = ops[j][0], x = m === 'hidro' ? ((s.ph || {})[h] || {})[bi] : ((s.pd || {})[h] || {})[m]; if(x == null) return null; v += x; }
   return v; }
-const auxPoLink = tk => new URL('proposta_aux.html?p=' + tk, location.href).href;
+const auxPoLink = tk => new URL('proposta_aux.html?p=' + tk, window.poBase ? poBase() : location.href).href;   // 09/12: propostas.equiper.com.br quando no ar (mod/42)
 const expNovo = () => ({ id: null, nome: '', cliente: '', inst: [], gerados: [], sujo: false, salvoEm: null });
 ST.express = expNovo();
 async function telaExpress(){
@@ -8928,7 +8928,15 @@ const poOpDet = o => o.h != null ? pisHorasTxt(o.h) : (o.sub || '');
 const poDH = t => t ? new Date(t).toLocaleString('pt-BR', { day:'2-digit', month:'2-digit', year:'numeric', hour:'2-digit', minute:'2-digit' }) : '';
 const poDoc = d => !d ? '' : d.length === 11 ? d.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, '$1.$2.$3-$4') : d.replace(/(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})/, '$1.$2.$3/$4-$5');
 const poBRL = c => R$((c || 0) / 100);
-const poLink = tk => new URL('proposta.html?p=' + tk, location.href).href;
+/* 09/12 (Júlio: "quero que ele fique com o domínio equiper.com.br"): o link sai com propostas.equiper.com.br assim que o endereço
+   estiver no ar (o ERP confere o ok.txt de lá, com HTTPS); até lá, sai o endereço de sempre. Os links antigos continuam abrindo. */
+const PO_DOMINIO = 'https://propostas.equiper.com.br/';
+let poDominioOk = (() => { try{ return localStorage.getItem('po-dominio-ok') === '1'; }catch(e){ return false; } })();
+if(/^https?:/.test(location.protocol)) (async () => { let ok = false;
+  try{ const r = await fetch(PO_DOMINIO + 'ok.txt?v=' + Date.now(), { cache: 'no-store' }); ok = r.ok && (await r.text()).trim() === 'ok'; }catch(e){}
+  poDominioOk = ok; try{ localStorage.setItem('po-dominio-ok', ok ? '1' : '0'); }catch(e){} })();
+window.poBase = () => poDominioOk ? PO_DOMINIO : location.href;
+const poLink = tk => poDominioOk ? PO_DOMINIO + '?p=' + tk : new URL('proposta.html?p=' + tk, location.href).href;
 const poPodeConfirmar = T => podeOrc(T) || nivelTela('fn_receber') >= 3;
 
 function illPadrao(t){ t = norm(t || '');
@@ -8981,12 +8989,15 @@ function montarDadosProposta(O, G, cfg, marcas, end, regras, ops){
   const cs = cfg.sist || {}, pg = pessoa(O.pagador_id) || {}, ob = obra(O.obra_id) || {}, x = end || {};
   const local = [[x.logradouro, x.numero].filter(Boolean).join(', '), ob.bairro, [ob.municipio, ob.uf].filter(Boolean).join('/')].filter(Boolean).join(' · ') || ob.nome || '';
   const porItem = O.tipo === 'projeto';
+  const livre = poLivre(porItem ? RG.livres : '');
   const sistemas = porItem ? G.flatMap(g => { const c = cs[g.titulo] || {}; let sec = '';
     return g.itens.map(it => { if(it.tipo === 'titulo'){ sec = cap(it.descricao); return null; }
       const v = Math.round(Number(it.quantidade) * Number(it.preco_unit) * 100), q = Number(it.quantidade);
       const det = ''; // quantidade (horas, m², pontos) é só interna: nunca sai na proposta de projeto
-      return { k: g.ordem + '|' + g.titulo + '|' + it.ordem, area: sec || (c.area || '').trim() || 'Projetos', ill: 'proj', mini: true, t: it.descricao, d: '',
-        esc: String(it.escopo || '').split('\n').map(x => x.trim().replace(/^[-•]\s*/, '')).filter(Boolean), b: [], L: [[it.descricao, det, v, 0, 0]], note: '' }; }).filter(Boolean); })
+      const sis = { k: g.ordem + '|' + g.titulo + '|' + it.ordem, area: sec || (c.area || '').trim() || 'Projetos', ill: 'proj', mini: true, t: it.descricao, d: '',
+        esc: String(it.escopo || '').split('\n').map(x => x.trim().replace(/^[-•]\s*/, '')).filter(Boolean), b: [], L: [[it.descricao, det, v, 0, 0]], note: '' };
+      if(livre(it.descricao)) sis.lv = true;   // 09/12: sai sem aumentar os outros (telefone, pluvial, gás, piscina…)
+      return sis; }).filter(Boolean); })
   : poSecoes(G, cs).map(s => {
     const c = cs[s.ck] || {}, L = poLinhasEquip(s.itens, c, marcas);
     const b = [...new Set(s.itens.map(i => marcas[i.produto_id]).filter(Boolean))];
@@ -9001,7 +9012,15 @@ function montarDadosProposta(O, G, cfg, marcas, end, regras, ops){
     prazo: O.prazo_texto || poPadrao(O).prazo || '', obs: O.observacoes || '', vendedor: O.vendedor || '',
     parcelas: (O.parcelas || []).map(p => [p.nome, Number(p.percentual) || 0, p.quando || '']),
     total: Math.round(Number(O.total) * 100), bruto: Math.round(Number(O.total_bruto) * 100), frete: Math.round(Number(O.frete || 0) * 100), sistemas,
-    regra: { pct: Number(RG.percentual) || 0, teto: Number(RG.teto) || 0, un: porItem ? 'item' : 'secao' } };
+    regra: { pct: Number(RG.percentual) || 0, teto: Number(RG.teto) || 0, un: porItem ? 'item' : 'secao', ...(porItem && Number(RG.minimo) > 0 ? { min: Number(RG.minimo) } : {}) } };
+}
+/* 09/12: palavras de proposta_regras.livres ("Tel, Pluvial, Gás, Piscina") → o projeto cujo nome tem uma delas (palavra inteira, sem acento) é livre */
+const poSemAc = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+function poLivre(txt){
+  const ws = String(txt || '').split(/[,;\n]/).map(w => poSemAc(w).trim()).filter(Boolean);
+  if(!ws.length) return () => false;
+  const re = new RegExp('(^|[^a-z0-9])(' + ws.map(w => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')(?![a-z0-9])');
+  return nome => re.test(poSemAc(nome));
 }
 const cap = s => String(s || '').toLowerCase().replace(/(^|\s)(\p{L})/gu, (m, a, b) => a + b.toUpperCase()).replace(/\b(De|Da|Do|Das|Dos|E|Com|Para)\b/g, x => x.toLowerCase());
 
@@ -9097,9 +9116,12 @@ async function abrirPropostaOnline(id, auto){
         ${R.ultima_selecao && sit !== 'confirmada' && !ap ? `<p class="muted" style="font-size:13px;margin:6px 0 0">O cliente deixou ligado: <b>${esc((pub?.sistemas || []).filter(s => R.ultima_selecao.includes(s.k)).map(s => s.t).join(', ') || 'nenhum')}</b> (${poDH(R.selecao_em)}).</p>` : ''}
         ${pode ? `<div class="barra" style="margin-top:8px"><button class="btn peq" id="poAtiva">${R.ativa ? 'Desativar o link' : 'Reativar o link'}</button></div>` : ''}`
       : `<p class="muted" style="margin:0">Ainda não publicada. Confira os textos abaixo e clique em <b>Publicar</b>: o ERP gera um link único para mandar ao cliente.</p>`}</div>
-    <div class="card"><h2>Preço de pacote</h2>${(() => { const rg = pub?.regra || { pct: Number(REG[T === 'projeto' ? 'projeto' : 'equipamento']?.percentual) || 0, teto: Number(REG[T === 'projeto' ? 'projeto' : 'equipamento']?.teto) || 0 }, un = T === 'projeto' ? 'projeto' : 'sistema';
-        return rg.pct > 0 ? `<p style="margin:0">Contratando todos os ${un}s, vale o preço desta proposta. Cada ${un} retirado aumenta <b>${String(rg.pct).replace('.', ',')}%</b> o valor dos que ficam, até <b>${String(rg.teto).replace('.', ',')}%</b>.${pub?.regra ? ' <span class="muted">(regra gravada na publicação)</span>' : ''}</p>`
-          : `<p class="muted" style="margin:0">Sem acréscimo: o cliente retira ${un}s e o valor dos outros não muda.</p>`; })()}
+    <div class="card"><h2>Preço de pacote</h2>${(() => { const rg0 = REG[T === 'projeto' ? 'projeto' : 'equipamento'] || {}, rg = pub?.regra || { pct: Number(rg0.percentual) || 0, teto: Number(rg0.teto) || 0, min: Number(rg0.minimo) || 0 }, un = T === 'projeto' ? 'projeto' : 'sistema';
+        const lvs = (pub?.sistemas || []).filter(s => s.lv).map(s => s.t);
+        return (rg.pct > 0 ? `<p style="margin:0">Contratando todos os ${un}s, vale o preço desta proposta. Cada ${un} retirado aumenta <b>${String(rg.pct).replace('.', ',')}%</b> o valor dos que ficam, até <b>${String(rg.teto).replace('.', ',')}%</b>${T === 'projeto' && rg.teto > 0 ? ` — o cliente vê o preço avulso (+${String(rg.teto).replace('.', ',')}%) e o desconto do pacote` : ''}.${pub?.regra ? ' <span class="muted">(regra gravada na publicação)</span>' : ''}</p>`
+          : `<p class="muted" style="margin:0">Sem acréscimo: o cliente retira ${un}s e o valor dos outros não muda.</p>`)
+          + (T === 'projeto' && rg.min > 0 ? `<p style="margin:6px 0 0">Mínimo de <b>${rg.min} projetos</b> para o cliente aprovar pela internet.</p>` : '')
+          + (lvs.length ? `<p class="muted" style="margin:6px 0 0;font-size:13px">Saem sem aumentar os outros: ${esc(lvs.join(' · '))}</p>` : ''); })()}
       <p class="muted" style="font-size:12px;margin:6px 0 0">A regra vale para todas as propostas de ${T === 'projeto' ? 'projetos' : 'equipamento e serviço'} e muda em Orçamentos → ⚙ Regras da proposta online. Proposta já publicada mantém a regra da publicação até ser publicada de novo.</p></div>
     ${!PJ ? `<div class="card" id="poPartes"><h2>O que o cliente pode desligar</h2>
       <p class="muted" style="font-size:13px;margin-top:0">Cada título do orçamento vira uma parte da proposta. As partes <b>fixas</b> entram sempre; nas <b>opcionais</b> o cliente tem a chave para tirar. Ao publicar, este cartão abre para você confirmar.</p>
@@ -9280,18 +9302,23 @@ async function formRegrasProposta(){
   const R = Object.fromEntries((r.data || []).map(x => [x.area, x])), pode = nivelTela('orc') === 4, f = v => String(Number(v || 0)).replace('.', ',');
   const bloco = (a, tit, un) => `<div class="secao-sens"><h3>${tit}</h3><div class="grade">
       <label class="campo">Aumento por ${un} retirado (%)<input id="rg_p_${a}" inputmode="decimal" value="${f(R[a]?.percentual)}" ${pode ? '' : 'disabled'}></label>
-      <label class="campo">Teto do aumento (%)<input id="rg_t_${a}" inputmode="decimal" value="${f(R[a]?.teto)}" ${pode ? '' : 'disabled'}></label></div>
+      <label class="campo">Teto do aumento (%)<input id="rg_t_${a}" inputmode="decimal" value="${f(R[a]?.teto)}" ${pode ? '' : 'disabled'}></label>
+      ${a === 'projeto' ? `<label class="campo">Mínimo de projetos para aprovar pela internet<input id="rg_m_${a}" inputmode="numeric" value="${Number(R[a]?.minimo) || 0}" ${pode ? '' : 'disabled'}></label>` : ''}</div>
+      ${a === 'projeto' ? `<label class="campo" style="margin-top:6px">Saem sem aumentar os outros (palavras do nome do projeto, separadas por vírgula)<input id="rg_l_${a}" value="${esc(R[a]?.livres || '')}" ${pode ? '' : 'disabled'}></label>` : ''}
       <p class="muted" style="font-size:12px;margin:4px 0 0" id="rg_x_${a}"></p></div>`;
-  const pr = modal('Regras da proposta online', `<p style="margin-top:0">Contratando tudo, vale o preço da proposta. Cada item que o cliente retira aumenta o valor dos que ficam (soma simples), até o teto. Zero = sem aumento.</p>
+  const pr = modal('Regras da proposta online', `<p style="margin-top:0">Contratando tudo, vale o preço da proposta. Cada item que o cliente retira aumenta o valor dos que ficam (soma simples), até o teto. Zero = sem aumento.
+    Nos <b>projetos</b> o cliente vê o preço avulso de cada um (pacote + teto) e o <b>desconto do pacote</b>, que diminui a cada projeto retirado. Abaixo do mínimo, o botão de aprovar some e aparece o aviso para combinar novos termos com a Equiper (0 = sem mínimo).</p>
     ${bloco('projeto', 'Propostas de projetos', 'projeto')}${bloco('equipamento', 'Propostas de equipamento e serviço', 'sistema')}
     <p class="muted" style="font-size:12px">Vale para as propostas publicadas daqui em diante (ou publicadas de novo).</p>`, pode ? [['Cancelar', false], ['Salvar', true, 'pri']] : [['Fechar', false]]);
   const ex = a => { const p = num($('#rg_p_' + a).value), t = num($('#rg_t_' + a).value), un = a === 'projeto' ? 'projeto' : 'sistema';
-    $('#rg_x_' + a).textContent = !p ? 'Sem aumento.' : `Ex.: um ${un} de R$ 1.000,00 — tirou 1: ${R$(1000 * (1 + Math.min(p, t) / 100))} · tirou 2: ${R$(1000 * (1 + Math.min(2 * p, t) / 100))} · tirou 3: ${R$(1000 * (1 + Math.min(3 * p, t) / 100))}${t < 3 * p ? ` (parou no teto de ${f(t)}%)` : ''}`; };
+    $('#rg_x_' + a).textContent = !p ? 'Sem aumento.' : `Ex.: um ${un} de R$ 1.000,00 — tirou 1: ${R$(1000 * (1 + Math.min(p, t) / 100))} · tirou 2: ${R$(1000 * (1 + Math.min(2 * p, t) / 100))} · tirou 3: ${R$(1000 * (1 + Math.min(3 * p, t) / 100))}${t < 3 * p ? ` (parou no teto de ${f(t)}%)` : ''}`
+      + (a === 'projeto' && t > 0 ? ` · na proposta aparece avulso por ${R$(1000 * (1 + t / 100))}` : ''); };
   ['projeto', 'equipamento'].forEach(a => { ex(a); ['p', 't'].forEach(k => $(`#rg_${k}_${a}`).oninput = () => ex(a)); });
   const ok = await pr;
   if(!ok) return;
   for(const a of ['projeto', 'equipamento']){
-    const x = await sb.rpc('proposta_regra_salvar', { p_area: a, p_percentual: num($('#rg_p_' + a)?.value ?? R[a]?.percentual), p_teto: num($('#rg_t_' + a)?.value ?? R[a]?.teto) });
+    const x = await sb.rpc('proposta_regra_salvar', { p_area: a, p_percentual: num($('#rg_p_' + a)?.value ?? R[a]?.percentual), p_teto: num($('#rg_t_' + a)?.value ?? R[a]?.teto),
+      p_minimo: Math.max(0, Math.round(num($('#rg_m_' + a)?.value ?? R[a]?.minimo) || 0)), p_livres: $('#rg_l_' + a)?.value ?? (R[a]?.livres || '') });
     if(x.error) return aviso('Não foi possível salvar', esc(erroBanco(x.error)));
   }
   toast('Regras salvas.');
