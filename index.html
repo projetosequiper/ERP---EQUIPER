@@ -9861,7 +9861,7 @@ const auxBoilerVols = pos => { const B = auxBoilerGrupos(); if(!B || !B.gR) retu
   return (B.gR.equipamentos || []).filter(e => e.codigo && new RegExp(pos || '', 'i').test(e.nome || '')).map(e => Number((/^\s*(\d+)\s*l/i.exec(e.nome || '') || [])[1]) || 0).filter((v, i, a) => v > 0 && a.indexOf(v) === i).sort((a, b) => a - b); };
 /* volume sugerido: o menor boiler que guarda a água quente dos banhos; se nenhum guarda, o maior repetido */
 function auxBoilerSugere(C, pos){ const V = auxBoilerVols(pos); if(!V.length) return { vol: null, q: 1 };
-  const v = V.find(x => x >= C.aqTot); if(v) return { vol: v, q: 1 }; const m = V[V.length - 1]; return { vol: m, q: Math.max(1, Math.ceil(C.aqTot / m)) }; }
+  const v = V.find(x => x >= C.aqTot); return { vol: v || V[V.length - 1], q: 1 }; }   // 09/12 (Júlio: "está vindo padrão com 2 boilers, acho que tem que ser 1"): sempre 1; se nenhum guarda tudo, o maior
 /* 09/12 (Júlio: "deixa um local para eu indicar que o cliente já tem o boiler, para colocar só o restante necessário… calcula só o
    restante, coloca todos os equipamentos"): B.exist + B.exVol (litros do boiler do cliente). A conta usa o volume dele; o pedido leva
    tudo (kit boiler, vaso de expansão, material, apoio, resistência, solar, recirculação) MENOS o reservatório — esc.semEq (mod/41
@@ -9879,14 +9879,15 @@ function expAuxBoiler(C, B){
     if(so){ base.push({ g: G.gS, e: so, n: q }); sub0.push('solar' + (Number(so.fator) > 1 ? ` (${so.fator * q} coletores)` : '')); } else sub0.push(`⚠ sem conjunto solar para ${vol} L`); }
   if(B.recirc && G.gC && (G.gC.equipamentos || [])[0]){ base.push({ g: G.gC, e: G.gC.equipamentos[0], n: 1 }); sub0.push('recirculação'); }
   const L = [], RS = auxBoilerRes(), re = RS.find(x => x.id === B.res) || (B.apoio === 'eletr' ? RS.find(x => x.id === auxBoilerResPad()) : null);
+  const nR = Math.max(1, Math.min(20, Math.round(Number(B.nRes) || 0) || q));   // 09/12 (Júlio: "selecionar a de 4 kW e do lado dizer quantas serão"); sem número: uma por boiler
   if(B.apoio === 'eletr'){   // só resistência: ela é o aquecimento; recupera o boiler com kW × 860 kcal/h (uma por boiler)
-    if(re && G.gE && expAuxTemPreco(re)){ const kcal = q * re.kw * 860;
+    if(re && G.gE && expAuxTemPreco(re)){ const kcal = nR * re.kw * 860;
       L.push({ id: 'b:R', eletr: true, semEq: ex, exV: ex ? exV : 0, sis: G.s, g: G.gR, e, n: q, l: vol, q, napoio: 0, real: re.kw * 860, kcal, horas: K.recup(kcal),
-        t: `${nomeB} + resistência ${expAuxFmt(re.kw, 1)} kW${q > 1 ? ' (uma por boiler)' : ''}`,
-        sub: [`só resistência elétrica ${q > 1 ? q + ' × ' : ''}${re.nome} (sem gás)`, ...sub0].join(' · '), resp: { gas: B.gas, resist: 'Não' }, extra: [{ g: G.gE, e: re, n: q }, ...base] }); }
+        t: `${nomeB} + ${nR > 1 ? nR + ' × ' : ''}resistência ${expAuxFmt(re.kw, 1)} kW`,
+        sub: [`só resistência elétrica ${nR > 1 ? nR + ' × ' : ''}${re.nome} (sem gás)`, ...sub0].join(' · '), resp: { gas: B.gas, resist: 'Não' }, extra: [{ g: G.gE, e: re, n: nR }, ...base] }); }
     return { L: expAuxComTotal(L), K };
   }
-  if(re && G.gE){ base.push({ g: G.gE, e: re, n: q }); sub0.push(`resistência ${expAuxFmt(re.kw, 1)} kW de reserva`); }
+  if(re && G.gE){ base.push({ g: G.gE, e: re, n: nR }); sub0.push(`${nR > 1 ? nR + ' × ' : ''}resistência ${expAuxFmt(re.kw, 1)} kW de reserva`); }
   const rsv = re && G.gE ? 'Não' : (B.resist || 'Não');   // sem o grupo novo na Configuração, vale a pergunta antiga (Sim = 4 kW junto do boiler)
   // 09/12 (Júlio: "na proposta e aquecimento boiler tem que ter mais uma variável, se o aquecedor vai ser de alto rendimento, se isso estiver
   // selecionado quero que coloque o C40"): B.ar → o apoio a gás é só o Rinnai C40 (Sensei)
@@ -10232,7 +10233,7 @@ async function expAuxiliado(opt){
     document.querySelectorAll('[data-xav]').forEach(el => { if(document.activeElement !== el) el.value = A.vz; });   // vazão igual nas abas
     document.querySelectorAll('[data-xat]').forEach(el => { if(document.activeElement !== el) el.value = n2t(A.d[el.dataset.xat], ''); });   // tempo e temperaturas iguais nas abas
     { const seg = !!(A.segue && P0() && /^[GB]$/.test(aT())); document.querySelectorAll('[data-xab],[data-xav]').forEach(el => el.disabled = seg); }   // acompanhando a pressurização
-    if($('#xaBVol') && document.activeElement !== $('#xaBVol')) $('#xaBVol').value = A.bo.vol || ''; if($('#xaBQ') && document.activeElement !== $('#xaBQ')) $('#xaBQ').value = A.bo.q;
+    if($('#xaBVol') && document.activeElement !== $('#xaBVol')) $('#xaBVol').value = A.bo.vol || ''; if($('#xaBQ') && document.activeElement !== $('#xaBQ')) $('#xaBQ').value = A.bo.q; if($('#xaBNR') && document.activeElement !== $('#xaBNR')) $('#xaBNR').value = A.bo.nRes || A.bo.q || 1;
     const C = E.C, f1 = v => expAuxFmt(v, 1), contaTxt = !C ? '' : `<div class="card" style="margin:6px 0;padding:8px 10px;font-size:13px;background:var(--fundo)">Banho a <b>${f1(C.tmix)} °C</b> com água fria a ${f1(C.taf)} °C e quente a ${f1(C.taq)} °C → <b>${expAuxFmt(C.pq * 100, 0)} %</b> de água quente.<br>Mistura: ${A.banhos} × ${A.vz} = <b>${f1(C.mix)} L/min</b> · água quente ${f1(C.aq)} L/min · por banho de ${f1(C.tempo)} min: ${f1(C.aqBanho)} L de água quente (${f1(C.aqBanho * A.banhos)} L nos ${A.banhos} banhos)</div>`;
     if(E.P){ const { L, rec } = E.P; ($('#xaResP') || {}).innerHTML = (L.length ? L.map(o => linha(o, rec && o.id === rec.id, o.id === A.selP, 'xaP', o.banhos >= A.banhos, bTxt(o.banhos), `${o.q.toLocaleString('pt-BR')} L/min a ${String(A.p).replace('.', ',')} bar`)).join('') : '<p class="muted">Nenhuma bomba com curva na Configuração.</p>')
       + (L.length && !rec ? '<p style="color:#b45309;font-size:13px;margin:4px 0">Nenhuma bomba atende sozinha esses banhos nessa pressão: escolha a maior ou divida em mais de um sistema.</p>' : '')
@@ -10414,7 +10415,8 @@ async function expAuxiliado(opt){
         <label class="campo">Quantos boilers<input id="xaBQ" type="number" min="1" max="10" step="1" value="${A.bo.q}" ${A.bo.exist ? 'disabled' : ''}></label>
         <label class="campo">Posição do boiler<select id="xaBPos">${['Vertical', 'Horizontal'].map(g => `<option ${g === A.bo.pos ? 'selected' : ''}>${g}</option>`).join('')}</select></label>
         <label class="campo">Apoio do boiler<select id="xaBAp"><option value="gas" ${A.bo.apoio !== 'eletr' ? 'selected' : ''}>Gás (resistência só de reserva)</option><option value="eletr" ${A.bo.apoio === 'eletr' ? 'selected' : ''}>Só resistência elétrica (sem gás)</option></select></label>
-        ${auxBoilerRes().length ? `<label class="campo">Resistência elétrica<select id="xaBRes">${A.bo.apoio === 'eletr' ? '' : '<option value="">Sem resistência</option>'}${auxBoilerRes().map(e => `<option value="${esc(e.id)}" ${e.id === A.bo.res ? 'selected' : ''}>${esc(e.nome)}</option>`).join('')}</select></label>`
+        ${auxBoilerRes().length ? `<label class="campo">Resistência elétrica<select id="xaBRes">${A.bo.apoio === 'eletr' ? '' : '<option value="">Sem resistência</option>'}${auxBoilerRes().map(e => `<option value="${esc(e.id)}" ${e.id === A.bo.res ? 'selected' : ''}>${esc(e.nome)}</option>`).join('')}</select></label>
+          <label class="campo">Quantas resistências<input id="xaBNR" type="number" min="1" max="20" step="1" value="${A.bo.nRes || A.bo.q || 1}" ${A.bo.apoio !== 'eletr' && !A.bo.res ? 'disabled' : ''}></label>`
           : `<label class="campo">Resistência adicional<select id="xaBRes">${['Não', 'Sim'].map(g => `<option ${g === A.bo.resist ? 'selected' : ''}>${g}</option>`).join('')}</select></label>`}</div>
       <div style="display:flex;gap:18px;flex-wrap:wrap;margin:2px 0 6px"><label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="xaBSol" style="width:auto" ${A.bo.solar ? 'checked' : ''}> Com aquecimento solar</label>
         <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="xaBRec" style="width:auto" ${A.bo.recirc ? 'checked' : ''}> Com recirculação / conforto</label></div>
@@ -10602,7 +10604,8 @@ async function expAuxiliado(opt){
     if($('#xaBPos')){ const mx = t && (t.id === 'xaBVol' || t.id === 'xaBQ');   // mexeu no volume → deixa de sugerir
       const nr = auxBoilerRes().length, ap = $('#xaBAp') ? $('#xaBAp').value : A.bo.apoio, rv = $('#xaBRes') ? $('#xaBRes').value : '', ap0 = A.bo.apoio, ex0 = !!A.bo.exist;
       A.bo = { pos: $('#xaBPos').value, solar: $('#xaBSol').checked, recirc: $('#xaBRec').checked, resist: nr ? (rv ? 'Sim' : 'Não') : rv, apoio: ap, res: nr ? (rv || (ap === 'eletr' ? auxBoilerResPad() : '')) : A.bo.res, exist: $('#xaBEx') ? $('#xaBEx').checked : !!A.bo.exist, exVol: $('#xaBExV') ? num($('#xaBExV').value) || 0 : A.bo.exVol || 0,   // mesma ordem do estado inicial (a comparação é por texto)
-        vol: Number($('#xaBVol').value) || A.bo.vol, q: Math.max(1, Math.min(10, Math.round(num($('#xaBQ').value) || 1))), volAuto: mx ? false : A.bo.volAuto, ar: $('#xaAr') ? $('#xaAr').checked : !!A.bo.ar }; if(ap !== ap0 || A.bo.exist !== ex0) setTimeout(monta, 0); }   // trocou gás ↔ só resistência: a lista de resistências muda
+        vol: Number($('#xaBVol').value) || A.bo.vol, q: Math.max(1, Math.min(10, Math.round(num($('#xaBQ').value) || 1))), volAuto: mx ? false : A.bo.volAuto, ar: $('#xaAr') ? $('#xaAr').checked : !!A.bo.ar,
+        ...(t && t.id === 'xaBNR' ? { nRes: Math.max(1, Math.min(20, Math.round(num($('#xaBNR').value)) || 1)) } : A.bo.nRes ? { nRes: A.bo.nRes } : {}) };   /* mexeu no número de resistências: fica o dele */ if(ap !== ap0 || A.bo.exist !== ex0) setTimeout(monta, 0); }   // trocou gás ↔ só resistência: a lista de resistências muda
     /* 08/12: só a aba aberta está na tela — a marca "Incluir" das outras fica como está */
     [['#xaCP', 'press'], ['#xaCG', 'aquec'], ['#xaCS', 'sauna'], ['#xaCB', 'boiler'], ['#xaCC', 'recalque'], ['#xaCD', 'drenagem']].forEach(([id, k]) => { if($(id)) A[k] = $(id).checked; });
     { const u = uDe(A.aba); if(u && $('#xaObs')) u.obs = $('#xaObs').value.trim(); }
@@ -10641,7 +10644,7 @@ async function expAuxiliado(opt){
     if(t && t.dataset && (t.dataset.xas === 'vmodo' || t.dataset.xas === 'bmodo')) return refazLista(t.dataset.xas === 'vmodo' ? 'vidros' : 'bancos');   // campos do modo novo
     document.querySelectorAll('[data-xaln]').forEach(el => { const [k, i] = el.dataset.xaln.split(':'), x = sa[k][+i]; if(x) el.textContent = k === 'vidros' ? `${expAuxFmt(expAuxVidro(x, sa.vmodo))} m²` : `${expAuxFmt(expAuxBanco(x, sa.bmodo))} m³`; });
     desenha(); };
-  const liga = () => { document.querySelectorAll('#xaB,#xaPr,#xaCP,#xaCG,#xaCS,#xaCB,#xaBPos,#xaBAp,#xaBRes,#xaBEx,#xaBExV,#xaBSol,#xaBRec,#xaAr,#xaBVol,#xaBQ,#xaCC,#xaCD,#xaCPi,[data-xrc],[data-xdr],[data-xpi],[data-xpk],[data-xpo],#xaObs,#xaSegue,[data-xagas],[data-xav],[data-xat],[data-xab],[data-xas],[data-xai],[data-xac]').forEach(el => { el.oninput = le; el.onchange = le; });
+  const liga = () => { document.querySelectorAll('#xaB,#xaPr,#xaCP,#xaCG,#xaCS,#xaCB,#xaBPos,#xaBAp,#xaBRes,#xaBEx,#xaBExV,#xaBSol,#xaBRec,#xaAr,#xaBVol,#xaBQ,#xaBNR,#xaCC,#xaCD,#xaCPi,[data-xrc],[data-xdr],[data-xpi],[data-xpk],[data-xpo],#xaObs,#xaSegue,[data-xagas],[data-xav],[data-xat],[data-xab],[data-xas],[data-xai],[data-xac]').forEach(el => { el.oninput = le; el.onchange = le; });
     document.querySelectorAll('[data-xaaba]').forEach(b => b.onclick = () => { if(b.dataset.xaaba === A.aba) return; le(); guarda(); A.aba = b.dataset.xaaba;
       const u = uDe(A.aba); if(u) carrega(aT(), u); monta(); const m = $('#mTxt'); if(m) m.scrollTop = 0; });
     if($('#xaNovaAba')) $('#xaNovaAba').onchange = e => novaAba(e.target.value);
