@@ -1,4 +1,4 @@
-<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<!doctype html><html lang="pt-BR" data-theme="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Proposta Equiper</title>
 <meta name="robots" content="noindex,nofollow">
 <meta property="og:title" content="Proposta Equiper">
@@ -409,7 +409,7 @@ const horasBig = h => { if(h >= 48){ const d = Math.floor(h / 24), r = Math.roun
 const tempoCard = (nome, vol, temp, h, max, info) => { if(h == null) return '';
   const ok = !(max > 0) || h <= max + 1e-9, w = max > 0 ? Math.max(4, Math.min(100, h / max * 100)) : 0, sub = [vol ? nf(Math.round(vol * 10) / 10) + ' m³' : '', temp ? temp + ' °C' : ''].filter(Boolean).join(' · ');
   return `<div class="tq${info ? ' info' : ''}"><div class="tq-h"><b>${nome}</b><span>${sub}</span></div><div class="tq-t">${horasBig(h)}</div><div class="tq-s">para aquecer 10 °C (estimativa)</div>
-    ${info ? '<div class="st">Informativo: a prioridade é o spa</div>' : max > 0 ? `<div class="bar${ok ? '' : ' lento'}"><i style="width:${w}%"></i></div><div class="st ${ok ? 'ok' : 'lento'}">${ok ? '✓ Dentro do recomendado' : 'Acima do recomendado'} (até ${horas(max)})</div>` : ''}</div>`; };
+    ${info ? '<div class="st">Informativo: a prioridade é o spa</div>' : max > 0 ? `<div class="bar${ok ? '' : ' lento'}"><i style="width:${w}%"></i></div><div class="st ${ok ? 'ok' : 'lento'}">${ok ? '✓ Dentro do recomendado' : 'Acima do recomendado'}</div>` : ''}</div>`; };
 const blocoAq = (s, sel) => { const e = E[s.k], c = s.ctl, tv = s.trava || {}, ps = c.ps, sem = e.h === 'sem', a = aqDe(s, e.h, e.t), [n, mod] = bombas(a && a[1]);
   const tOps = (L, rec, aqT) => (L || []).filter(t => (aqT[t] || []).length).map(t => [t, t + ' °C' + (t === rec ? ' (recomendado)' : '')]);
   const topo = sem ? '' : ps ? sel(s.k + ':pr', e.pr, [['a', 'Aquecer os dois'], ['s', 'Só o spa']], 'Prioridade do aquecimento', tv.t) + sel(s.k + ':t', e.t, tOps(c.temps, c.rec, c.aq), 'Temperatura da piscina', tv.t)
@@ -470,7 +470,7 @@ function montar(){
     if(tE === 'B' && cc.rc) aj += sel(s.k + ':rc', e.rc, [[0, 'Sem'], [1, 'Com recirculação']], 'Água quente na hora (recirculação)', tv.rc);
     if(s.tipo === 'Pi'){
       if(Object.keys(c.aq || {}).length) aj += blocoAq(s, sel);
-      if((c.op || []).length) aj += `<div class="grp"><span>Opcionais</span><div class="ops">${c.op.map(o => `<label class="chk"><input type="checkbox" data-op="${esc(s.k)}:${esc(o[0])}" ${e.op[o[0]] ? 'checked' : ''} ${travada || tv.op ? 'disabled' : ''}>${esc(o[1])}</label>`).join('')}</div></div>`;
+      if((c.op || []).length) aj += `<div class="grp"><span>Opcionais</span><div class="ops">${c.op.map(o => `<label class="chk"><input type="checkbox" data-op="${esc(s.k)}:${esc(o[0])}" ${e.op[o[0]] ? 'checked' : ''} ${travada || tv.op || tv['op:' + o[0]] ? 'disabled' : ''}>${esc(o[1])}</label>`).join('')}</div></div>`;
       if(e.op.hidro){ const B = (c.bicos || []).filter(b => ((s.ph || {})[e.h] || {})[b] != null);
         aj += `<div class="aq">${sel(s.k + ':bi', e.bi, B.map(b => [b, b + ' bicos']), 'Bicos de hidromassagem', tv.bi)}<div class="aqinfo"><span class="big"><b>Bombas da hidromassagem</b></span><span>${esc((s.ht || {})[e.bi] || 'escolha a quantidade de bicos')}</span></div></div>`; } }
     return `<article class="card sis" data-s="${i}"><div class="card-main">

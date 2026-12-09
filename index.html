@@ -8726,8 +8726,8 @@ async function telaExpress(){
     : s.tipo === 'G' || s.tipo === 'B' ? (c => [...(c.segue ? [] : [['b', 'Banhos ao mesmo tempo', 1], ['vz', 'Tipo de chuveiro', 1]]), ...(c.alt ? [['tp', 'Trocar entre aquecedor direto e boiler', 2]] : []), ...(c.ar ? [['ar', 'Alto rendimento (Rinnai C40)', 2]] : []),
         ...(c.ex ? [['ex', `Usar o boiler que o cliente já tem (${String(c.ex.vol).replace('.', ',')} L)`, 3]] : []), ...(c.ap ? [['ap', 'Tirar o aquecimento a gás (só resistência elétrica)', 3]] : []),
         ...(c.sol ? [['sol', 'Acrescentar / tirar o aquecimento solar', 3]] : []), ...(c.rc ? [['rc', 'Acrescentar / tirar a recirculação (conforto)', 3]] : [])])(Object.assign({}, (s.ctl || {}).alt || {}, s.ctl || {}))   // 09/12: com a troca direto × boiler, as perguntas do outro tipo também
-    : s.tipo === 'Pi' ? [['t', (s.ctl || {}).ps ? 'Prioridade, temperaturas e bomba de calor' : 'Temperatura e aquecimento'], ['op', 'Opcionais'], ...(((s.ctl || {}).op || []).some(o => o[0] === 'hidro') ? [['bi', 'Bicos da hidromassagem']] : [])] : [])];
-  const propLib = (c, k) => c && k in c ? !!c[k] : (k in PROP_PAD ? PROP_PAD[k] : true);
+    : s.tipo === 'Pi' ? [['t', (s.ctl || {}).ps ? 'Prioridade, temperaturas e bomba de calor' : 'Temperatura e aquecimento'], ...((s.ctl || {}).op || []).map(o => ['op:' + o[0], o[1], 'Opcionais que o cliente pode marcar ou desmarcar']), /* 09/12 (Júlio): cada opcional separado */ ...(((s.ctl || {}).op || []).some(o => o[0] === 'hidro') ? [['bi', 'Bicos da hidromassagem']] : [])] : [])];
+  const propLib = (c, k) => c && k in c ? !!c[k] : c && /^op:/.test(k) && 'op' in c ? !!c.op : (k in PROP_PAD ? PROP_PAD[k] : true);   // op: configuração antiga (todos os opcionais juntos)
   const propTrava = (m, C) => m.sis.forEach(x => { const c = (C || {})[x.k], tv = {}; propCtl(x).forEach(([k]) => { if(!propLib(c, k)) tv[k] = true; }); x.trava = tv;
     if(x.v){ const ct = x.ctl || {}, MP = ['v', 'tt', 'na', 'sp', 'cb'].filter(q => x[q]);
       if(ct.alt && tv.tp){ MP.forEach(q => Object.keys(x[q]).forEach(k => { if(/^[GB]:/.test(k)) delete x[q][k]; })); delete ct.alt; }   // 09/12: sem a troca direto × boiler
@@ -8750,8 +8750,8 @@ async function telaExpress(){
         ${(() => { const L = propCtl(s), ck = ([c, n]) => `<label style="display:flex;gap:6px;align-items:center;font-size:13.5px"><input type="checkbox" data-pcfg="${esc(s.k)}|${c}" style="width:auto" ${propLib(C0[s.k], c) ? 'checked' : ''}> ${esc(n)}</label>`;
           if(!L.some(x => x[2])) return `<div style="display:flex;flex-wrap:wrap;gap:4px 16px;margin-top:6px">${L.map(ck).join('')}</div>`;
           /* 09/12 (Júlio): o aquecimento em linhas, como no auxiliado — 1 banhos, 2 tipo de instalação, 3 boiler */
-          const NL = { 1: '1. Banhos', 2: '2. Tipo de instalação', 3: '3. Boiler' };
-          return `<div style="display:flex;flex-wrap:wrap;gap:4px 16px;margin-top:6px">${L.filter(x => !x[2]).map(ck).join('')}</div>` + [1, 2, 3].filter(n => L.some(x => x[2] === n)).map(n => `<div data-pcl="${n}" style="margin-top:6px;padding:5px 8px;background:#f8fafc;border-radius:8px"><div class="muted" style="font-size:12px;font-weight:700">${NL[n]}</div>
+          const NL = { 1: '1. Banhos', 2: '2. Tipo de instalação', 3: '3. Boiler' }, GR = [...new Set(L.map(x => x[2]).filter(Boolean))];
+          return `<div style="display:flex;flex-wrap:wrap;gap:4px 16px;margin-top:6px">${L.filter(x => !x[2]).map(ck).join('')}</div>` + GR.map(n => `<div data-pcl="${n}" style="margin-top:6px;padding:5px 8px;background:#f8fafc;border-radius:8px"><div class="muted" style="font-size:12px;font-weight:700">${esc(NL[n] || n)}</div>
             <div style="display:flex;flex-wrap:wrap;gap:4px 16px">${L.filter(x => x[2] === n).map(ck).join('')}</div></div>`).join(''); })()}</div>`).join('');
     if(!await modal('⚙️ Configuração da proposta online', html, [['Cancelar', false], ['🌐 Publicar', true, 'pri']])) return null;
     const C = {}; document.querySelectorAll('[data-pcfg]').forEach(x => { const i = x.dataset.pcfg.lastIndexOf('|'); (C[x.dataset.pcfg.slice(0, i)] = C[x.dataset.pcfg.slice(0, i)] || {})[x.dataset.pcfg.slice(i + 1)] = x.checked; });
