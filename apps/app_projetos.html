@@ -13645,7 +13645,7 @@ var caixaPerguntar = (msg, o) => caixaDialogo(Object.assign({titulo: "Informe", 
   }
   var CALC_ROT = { '^':'xʸ', 'ʸ√':'ʸ√x', '²':'x²', '³':'x³', '!':'x!', 'E':'EXP', '√(':'√x', '∛(':'∛x', 'abs(':'|x|', 'sin(':'sin', 'cos(':'cos', 'tan(':'tan', 'sin⁻¹(':'sin⁻¹', 'cos⁻¹(':'cos⁻¹', 'tan⁻¹(':'tan⁻¹', 'ln(':'ln', 'log(':'log', '÷':'÷', '×':'×', '−':'−' };
   function calcDesenharTela(){
-    var tela = document.getElementById('calcTela'); if(!tela) return;
+    var tela = calcDoc().getElementById('calcTela'); if(!tela) return;
     if(calcCfg.rpn){
       var P = calcPilha, s = P.st;
       tela.innerHTML = ['T','Z','Y'].map(function(r, i){ return '<div class="calc-pl"><span>' + r + '</span><b>' + calcFmt(s[3 - i]) + '</b></div>'; }).join('') +
@@ -13657,15 +13657,15 @@ var caixaPerguntar = (msg, o) => caixaDialogo(Object.assign({titulo: "Informe", 
       tela.innerHTML = '<div class="calc-expr">' + (calcAlg.feito ? escapeHtml(cima) : (expr ? escapeHtml(expr) + '<i class="calc-cur"></i>' : '&nbsp;')) + '</div>' +
         '<div class="calc-res' + (calcAlg.feito ? ' final' : '') + '">' + (calcAlg.feito ? '' : (baixo && expr ? '= ' : '')) + baixo + '</div>';
     }
-    var er = document.getElementById('calcErro'); if(er){ er.textContent = calcErro; er.hidden = !calcErro; }
-    var ind = document.getElementById('calcInd'); if(ind) ind.textContent = (calcCfg.modo === 'cientifica' ? (calcCfg.ang === 'deg' ? 'DEG' : 'RAD') : '') + (calcSeg ? ' · 2ª' : '');
+    var er = calcDoc().getElementById('calcErro'); if(er){ er.textContent = calcErro; er.hidden = !calcErro; }
+    var ind = calcDoc().getElementById('calcInd'); if(ind) ind.textContent = (calcCfg.modo === 'cientifica' ? (calcCfg.ang === 'deg' ? 'DEG' : 'RAD') : '') + (calcSeg ? ' · 2ª' : '');
   }
   function calcDesenharTeclas(){
-    var box = document.getElementById('calcTeclas'); if(!box) return;
+    var box = calcDoc().getElementById('calcTeclas'); if(!box) return;
     var t = calcTeclas();
     var b = function(k){ var rot = CALC_ROT[k[0]] || k[0]; return '<button type="button" class="calc-k ' + (k[1] || 'num') + '" data-k="' + escapeHtml(k[0]) + '">' + escapeHtml(rot) + '</button>'; };
     box.innerHTML = (t.sci.length ? '<div class="calc-g ' + (t.sci.length % 5 === 0 ? 'c5' : 'c4') + '">' + t.sci.map(b).join('') + '</div>' : '') + '<div class="calc-g c4">' + t.base.map(b).join('') + '</div>';
-    document.getElementById('calcJanela').classList.toggle('sci', calcCfg.modo === 'cientifica');
+    calcDoc().getElementById('calcJanela').classList.toggle('sci', calcCfg.modo === 'cientifica');
   }
   function calcTecla(k){
     calcErro = '';
@@ -13687,11 +13687,49 @@ var caixaPerguntar = (msg, o) => caixaDialogo(Object.assign({titulo: "Informe", 
   }
   function calcCopiar(){
     var v = calcValorAtual(), txt = calcFmt(v, true);
-    var ok = function(){ var b = document.getElementById('calcCopiar'); if(b){ b.textContent = '✓'; setTimeout(function(){ if(b) b.textContent = '📋'; }, 1200); } };
-    if(navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(txt).then(ok, function(){});
+    var ok = function(){ var b = calcDoc().getElementById('calcCopiar'); if(b){ b.textContent = '✓'; setTimeout(function(){ if(b) b.textContent = '📋'; }, 1200); } };
+    var nav = calcFora() ? calcPip.navigator : navigator;   // a janela própria é a que está em foco
+    if(nav.clipboard && nav.clipboard.writeText) nav.clipboard.writeText(txt).then(ok, function(){});
+  }
+  // 08/12 (Marcelo): a calculadora pode sair da página numa janela própria (vai para outra tela e fica por cima das outras janelas).
+  // Usa a janela "picture-in-picture" do Chrome/Edge; sem ela, abre uma janela comum do navegador. Fechando essa janela, a calculadora volta para a página.
+  var calcPip = null;
+  function calcFora(){ return !!(calcPip && !calcPip.closed); }
+  function calcDoc(){ return calcFora() ? calcPip.document : document; }
+  async function calcSoltar(){
+    var j = calcDoc().getElementById('calcJanela'); if(!j) return;
+    if(calcFora()){ try{ calcPip.close(); }catch(e){} return; }       // já está fora: o mesmo botão traz de volta
+    var w = Math.max(300, j.offsetWidth), h = Math.max(380, j.offsetHeight), win = null, dpip = null;
+    try{ dpip = window.top.documentPictureInPicture; }catch(e){} if(!dpip) dpip = window.documentPictureInPicture;
+    try{ if(dpip && dpip.requestWindow) win = await dpip.requestWindow({ width: w, height: h }); }catch(e){ win = null; }
+    if(!win){
+      win = window.open('', 'calcEquiper', 'popup=yes,width=' + w + ',height=' + h);
+      if(!win){ alert('O navegador bloqueou a janela da calculadora. Libere as janelas (pop-ups) deste site e tente de novo.'); return; }
+      win.document.open(); win.document.write('<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><title>Calculadora</title></head><body></body></html>'); win.document.close();
+    }
+    var d = win.document; d.title = 'Calculadora';
+    document.querySelectorAll('style, link[rel="stylesheet"]').forEach(function(s){ d.head.appendChild(s.cloneNode(true)); });   // cores, fontes e o desenho da calculadora
+    var est = d.createElement('style');
+    est.textContent = 'html,body{margin:0;height:100%;background:var(--sheet);} .calc-jan{position:static !important; width:auto !important; min-height:100%; box-sizing:border-box; border:0; border-radius:0; box-shadow:none;} #calcSoltar{transform:scaleX(-1);}';
+    d.head.appendChild(est);
+    d.body.className = document.body.className;                         // tema claro ou escuro
+    calcPip = win;
+    j.hidden = false; j.style.left = ''; j.style.top = '';
+    d.body.appendChild(j);
+    var sb = d.getElementById('calcSoltar'); if(sb) sb.title = 'Voltar a calculadora para a página';
+    win.addEventListener('pagehide', function(){ calcVoltar(j); });
+    try{ j.focus({preventScroll:true}); }catch(e){}
+    calcMarcarBotao();
+  }
+  function calcVoltar(j){
+    if(!j || j.ownerDocument === document && j.parentNode) { calcPip = null; return; }
+    calcPip = null; document.body.appendChild(j);
+    var sb = document.getElementById('calcSoltar'); if(sb) sb.title = 'Abrir em janela própria (pode ir para outra tela)';
+    calcPosicionar(); calcMarcarBotao();
   }
   function calcPosicionar(){
-    var j = document.getElementById('calcJanela'); if(!j) return;
+    var j = calcDoc().getElementById('calcJanela'); if(!j) return;
+    if(calcFora()){ j.style.left = ''; j.style.top = ''; return; }
     if(window.innerWidth <= 900){ j.style.left = ''; j.style.top = ''; return; }
     var w = j.offsetWidth, h = j.offsetHeight;
     var x = calcCfg.x, y = calcCfg.y;
@@ -13700,27 +13738,29 @@ var caixaPerguntar = (msg, o) => caixaDialogo(Object.assign({titulo: "Informe", 
     j.style.left = x + 'px'; j.style.top = y + 'px';
   }
   function abrirCalculadora(){
-    var j = document.getElementById('calcJanela');
+    if(calcFora()){ try{ calcPip.focus(); }catch(e){} return; }       // está na janela própria: traz ela para a frente
+    var j = calcDoc().getElementById('calcJanela');
     if(j){ var abrir = j.hidden; j.hidden = !abrir; if(abrir){ calcDesenharTeclas(); calcDesenharTela(); calcPosicionar(); try{ j.focus({preventScroll:true}); }catch(e){} } calcMarcarBotao(); return; }
     j = document.createElement('div'); j.id = 'calcJanela'; j.className = 'calc-jan'; j.tabIndex = 0; j.setAttribute('role', 'dialog'); j.setAttribute('aria-label', 'Calculadora');
-    j.innerHTML = '<div class="calc-cab" id="calcCab"><b>🧮 Calculadora</b><button type="button" class="calc-ic" id="calcCopiar" title="Copiar o resultado">📋</button><button type="button" class="calc-ic" id="calcFechar" title="Fechar">×</button></div>' +
+    j.innerHTML = '<div class="calc-cab" id="calcCab"><b>🧮 Calculadora</b><button type="button" class="calc-ic" id="calcSoltar" title="Abrir em janela própria (pode ir para outra tela)">⧉</button><button type="button" class="calc-ic" id="calcCopiar" title="Copiar o resultado">📋</button><button type="button" class="calc-ic" id="calcFechar" title="Fechar">×</button></div>' +
       '<div class="calc-opc"><div class="calc-seg"><button type="button" data-modo="comum">Comum</button><button type="button" data-modo="cientifica">Científica</button></div>' +
       '<label class="calc-rpn"><input type="checkbox" id="calcRpn"> RPN</label><span class="calc-ind" id="calcInd"></span></div>' +
       '<div class="calc-tela" id="calcTela"></div><div class="calc-erro" id="calcErro" hidden></div><div id="calcTeclas"></div>';
     document.body.appendChild(j);
-    var marcarOpc = function(){ j.querySelectorAll('[data-modo]').forEach(function(b){ b.classList.toggle('on', b.getAttribute('data-modo') === calcCfg.modo); }); document.getElementById('calcRpn').checked = !!calcCfg.rpn; };
+    var marcarOpc = function(){ j.querySelectorAll('[data-modo]').forEach(function(b){ b.classList.toggle('on', b.getAttribute('data-modo') === calcCfg.modo); }); calcDoc().getElementById('calcRpn').checked = !!calcCfg.rpn; };
     marcarOpc();
     j.querySelectorAll('[data-modo]').forEach(function(b){ b.onclick = function(){ calcCfg.modo = b.getAttribute('data-modo'); calcSeg = false; calcGuardarCfg(); marcarOpc(); calcDesenharTeclas(); calcDesenharTela(); calcPosicionar(); j.focus({preventScroll:true}); }; });
-    document.getElementById('calcRpn').onchange = function(e){
+    calcDoc().getElementById('calcRpn').onchange = function(e){
       // leva o valor atual de um modo para o outro
       var v = calcValorAtual(); calcCfg.rpn = e.target.checked; calcGuardarCfg();
       if(calcCfg.rpn){ calcPilha.buf = null; if(v && !isNaN(v)){ calcRpnSobe(); calcPilha.st[0] = v; } calcPilha.lift = true; }
       else { calcAlg.toks = []; if(v && !isNaN(v)){ calcAlg.ans = v; calcAlg.exprFeita = ''; calcAlg.toks = ['Ans']; calcAlg.feito = true; } }
       calcDesenharTeclas(); calcDesenharTela(); calcPosicionar(); j.focus({preventScroll:true});
     };
-    document.getElementById('calcFechar').onclick = function(){ j.hidden = true; calcMarcarBotao(); };
-    document.getElementById('calcCopiar').onclick = calcCopiar;
-    document.getElementById('calcTeclas').addEventListener('click', function(e){ var b = e.target.closest('[data-k]'); if(!b) return; calcTecla(b.getAttribute('data-k')); j.focus({preventScroll:true}); });
+    calcDoc().getElementById('calcFechar').onclick = function(){ j.hidden = true; if(calcFora()){ try{ calcPip.close(); }catch(e){} } calcMarcarBotao(); };
+    calcDoc().getElementById('calcSoltar').onclick = calcSoltar;
+    calcDoc().getElementById('calcCopiar').onclick = calcCopiar;
+    calcDoc().getElementById('calcTeclas').addEventListener('click', function(e){ var b = e.target.closest('[data-k]'); if(!b) return; calcTecla(b.getAttribute('data-k')); j.focus({preventScroll:true}); });
     j.addEventListener('keydown', function(e){
       if(e.target.tagName === 'INPUT') return;
       var k = e.key, m = null;
@@ -13731,12 +13771,12 @@ var caixaPerguntar = (msg, o) => caixaDialogo(Object.assign({titulo: "Informe", 
       else if(k === 'Enter' || k === '='){ m = calcCfg.rpn ? 'ENTER' : '='; }
       else if(k === 'Backspace') m = '⌫';
       else if(k === 'Escape' || k === 'Delete') m = calcCfg.rpn ? (k === 'Delete' ? 'AC' : 'CLx') : 'AC';
-      else if((e.ctrlKey || e.metaKey) && (k === 'c' || k === 'C') && !String(window.getSelection())){ e.preventDefault(); calcCopiar(); return; }
+      else if((e.ctrlKey || e.metaKey) && (k === 'c' || k === 'C') && !String((calcFora() ? calcPip : window).getSelection())){ e.preventDefault(); calcCopiar(); return; }
       if(m){ e.preventDefault(); calcTecla(m); }
     });
     // arrastar pela barra de título (computador)
-    var cab = document.getElementById('calcCab'), arr = null;
-    cab.addEventListener('pointerdown', function(e){ if(e.target.closest('button') || window.innerWidth <= 900) return; arr = { dx: e.clientX - j.offsetLeft, dy: e.clientY - j.offsetTop }; cab.setPointerCapture(e.pointerId); });
+    var cab = calcDoc().getElementById('calcCab'), arr = null;
+    cab.addEventListener('pointerdown', function(e){ if(e.target.closest('button') || window.innerWidth <= 900 || calcFora()) return; arr = { dx: e.clientX - j.offsetLeft, dy: e.clientY - j.offsetTop }; cab.setPointerCapture(e.pointerId); });
     cab.addEventListener('pointermove', function(e){ if(!arr) return; calcCfg.x = e.clientX - arr.dx; calcCfg.y = e.clientY - arr.dy; calcPosicionar(); });
     cab.addEventListener('pointerup', function(){ if(arr){ arr = null; calcGuardarCfg(); } });
     window.addEventListener('resize', calcPosicionar);
@@ -13744,7 +13784,7 @@ var caixaPerguntar = (msg, o) => caixaDialogo(Object.assign({titulo: "Informe", 
     try{ j.focus({preventScroll:true}); }catch(e){}
     calcMarcarBotao();
   }
-  function calcMarcarBotao(){ var j = document.getElementById('calcJanela'), b = document.getElementById('sidebarDesktopCalc'); if(b) b.classList.toggle('on', !!(j && !j.hidden)); }
+  function calcMarcarBotao(){ var j = calcDoc().getElementById('calcJanela'), b = document.getElementById('sidebarDesktopCalc'); if(b) b.classList.toggle('on', !!(j && !j.hidden)); }
 
   function renderBarraInferiorMobile(){
     var barra = document.getElementById('barraInferiorMobile');
