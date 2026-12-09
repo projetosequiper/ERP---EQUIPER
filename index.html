@@ -8723,16 +8723,16 @@ async function telaExpress(){
      saem da tabela publicada (o banco só aceita chaves que existem nela). Piscina: trava só na página (as partes são somadas). */
   const PROP_PAD = { ex: false };   // ap (tirar o gás do boiler) e m (uma bomba abaixo) vêm liberados   // o que vem desligado; o resto vem liberado (como era)
   const propCtl = s => [['on', 'Tirar o sistema'], ...(s.tipo === 'P' ? [['b', 'Banhos ao mesmo tempo'], ['vz', 'Tipo de chuveiro'], ['p', 'Pressão'], ...((s.ctl || {}).m ? [['m', 'Trocar por uma bomba abaixo (vê o ponto na curva)']] : [])]
-    : s.tipo === 'G' || s.tipo === 'B' ? [...((s.ctl || {}).segue ? [] : [['b', 'Banhos ao mesmo tempo'], ['vz', 'Tipo de chuveiro']]), ...((s.ctl || {}).ex ? [['ex', `Usar o boiler que o cliente já tem (${String(s.ctl.ex.vol).replace('.', ',')} L)`]] : []), ...((s.ctl || {}).ap ? [['ap', 'Tirar o aquecimento a gás (só resistência elétrica)']] : [])]
+    : s.tipo === 'G' || s.tipo === 'B' ? [...((s.ctl || {}).segue ? [] : [['b', 'Banhos ao mesmo tempo'], ['vz', 'Tipo de chuveiro']]), ...((s.ctl || {}).ex ? [['ex', `Usar o boiler que o cliente já tem (${String(s.ctl.ex.vol).replace('.', ',')} L)`]] : []), ...((s.ctl || {}).ar ? [['ar', 'Aquecedor de alto rendimento (Rinnai C40)']] : []), ...((s.ctl || {}).ap ? [['ap', 'Tirar o aquecimento a gás (só resistência elétrica)']] : [])]
     : s.tipo === 'Pi' ? [['t', (s.ctl || {}).ps ? 'Prioridade, temperaturas e bomba de calor' : 'Temperatura e aquecimento'], ['op', 'Opcionais'], ...(((s.ctl || {}).op || []).some(o => o[0] === 'hidro') ? [['bi', 'Bicos da hidromassagem']] : [])] : [])];
   const propLib = (c, k) => c && k in c ? !!c[k] : (k in PROP_PAD ? PROP_PAD[k] : true);
   const propTrava = (m, C) => m.sis.forEach(x => { const c = (C || {})[x.k], tv = {}; propCtl(x).forEach(([k]) => { if(!propLib(c, k)) tv[k] = true; }); x.trava = tv;
-    if(x.v){ const ct = x.ctl || {}, nomes = x.tipo === 'P' ? ['b', 'vz', 'p', ...(ct.m ? ['m'] : [])] : ['b', 'vz', ...(ct.ex ? ['ex'] : []), ...(ct.ap ? ['ap'] : [])], POS = {}; nomes.forEach((n, j) => POS[n] = j);
-      const bp = String(x.base).split('|'), fx = Object.keys(tv).filter(k => k in POS && (k !== 'b' && k !== 'vz' || !ct.segue)), tira = fx.filter(k => k === 'ex' || k === 'ap' || k === 'm').map(k => POS[k]);
+    if(x.v){ const ct = x.ctl || {}, nomes = x.tipo === 'P' ? ['b', 'vz', 'p', ...(ct.m ? ['m'] : [])] : ['b', 'vz', ...(ct.ex ? ['ex'] : []), ...(ct.ap ? ['ap'] : []), ...(ct.ar ? ['ar'] : [])], POS = {}; nomes.forEach((n, j) => POS[n] = j);
+      const bp = String(x.base).split('|'), fx = Object.keys(tv).filter(k => k in POS && (k !== 'b' && k !== 'vz' || !ct.segue)), tira = fx.filter(k => k === 'ex' || k === 'ap' || k === 'ar' || k === 'm').map(k => POS[k]);
       const ok = k => fx.every(f => String(k).split('|')[POS[f]] === bp[POS[f]]), nk = k => String(k).split('|').filter((_, j) => !tira.includes(j)).join('|');
       const MP = ['v', 'tt', 'na', 'sp', 'cb'].filter(q => x[q]), nv = {}; MP.forEach(q => nv[q] = {});
       Object.keys(x.v).filter(ok).forEach(k => MP.forEach(q => { if(k in x[q]) nv[q][nk(k)] = x[q][k]; }));
-      MP.forEach(q => x[q] = nv[q]); x.base = nk(x.base); fx.filter(k => k === 'ex' || k === 'ap' || k === 'm').forEach(k => delete ct[k]); }
+      MP.forEach(q => x[q] = nv[q]); x.base = nk(x.base); fx.filter(k => k === 'ex' || k === 'ap' || k === 'ar' || k === 'm').forEach(k => delete ct[k]); }
     else if(x.pv && tv.t){ const [t, h] = String(x.base).split('|'), k0 = t.split('-')[0] + '|' + h;   // pool/spa: 1ª parte piscina-spa-prioridade Object.keys(x.pv).forEach(k => { if(k !== k0) delete x.pv[k]; });
       ['pd', 'ph'].forEach(q => Object.keys(x[q] || {}).forEach(hh => { if(hh !== h) delete x[q][hh]; })); } });
   const propCfgCard = async m => { const C0 = (X.aux || {}).propCfg || {};
@@ -8812,7 +8812,7 @@ async function telaExpress(){
       if(s.tipo === 'P'){ u.v.banhos = n[0]; u.v.vz = n[1]; u.v.p = n[2]; }
       else if(!(s.ctl || {}).segue){ u.v.banhos = n[0]; u.v.vz = n[1]; }
       if(s.tipo === 'B'){ let j = 2; const c = s.ctl || {}, bo = u.v.bo = Object.assign({}, u.v.bo || {});   // 09/12: boiler do cliente e só resistência
-        if(c.ex) bo.exist = n[j++] === 1; if(c.ap) bo.apoio = n[j++] === 1 ? 'eletr' : 'gas'; }
+        if(c.ex) bo.exist = n[j++] === 1; if(c.ap) bo.apoio = n[j++] === 1 ? 'eletr' : 'gas'; if(c.ar) bo.ar = n[j++] === 1; }   // 09/12: alto rendimento (C40)
       if(SL[s.tipo]) u.v[SL[s.tipo]] = s.tipo === 'P' && (s.ctl || {}).m && n[3] === 1 ? ((s.sp || {})[key] || null) : null; });   // uma bomba abaixo: a que o cliente viu
     ST._expAux = A; let out = null;
     try{ out = await expAuxiliado({ saida: true }); if(out) aplicaAux(out); }finally{ ST._expAux = null; }
@@ -9840,7 +9840,9 @@ function expAuxBoiler(C, B){
   }
   if(re && G.gE){ base.push({ g: G.gE, e: re, n: q }); sub0.push(`resistência ${expAuxFmt(re.kw, 1)} kW de reserva`); }
   const rsv = re && G.gE ? 'Não' : (B.resist || 'Não');   // sem o grupo novo na Configuração, vale a pergunta antiga (Sim = 4 kW junto do boiler)
-  GAS_FAM.filter(F => F.mec).forEach(F => { const real = auxCapReal(F.f, B.gas); if(!(real > 0) || !G.gA) return;
+  // 09/12 (Júlio: "na proposta e aquecimento boiler tem que ter mais uma variável, se o aquecedor vai ser de alto rendimento, se isso estiver
+  // selecionado quero que coloque o C40"): B.ar → o apoio a gás é só o Rinnai C40 (Sensei)
+  GAS_FAM.filter(F => F.mec && (!B.ar || F.f === 'c40')).forEach(F => { const real = auxCapReal(F.f, B.gas); if(!(real > 0) || !G.gA) return;
     const ap = (G.gA.equipamentos || []).find(x => x.codigo && famDe(x) === F && expSe(x.se, { gas: B.gas }) && expAuxTemPreco(x)); if(!ap) return;
     const n = Math.max(1, Math.ceil(K.kcalh / real - 1e-9)); if(n > gasMaxUn(F)) return;
     L.push({ id: 'b:' + F.f, semEq: ex, exV: ex ? exV : 0, sis: G.s, g: G.gR, e, n: q, l: vol, q, napoio: n, real, kcal: n * real, horas: K.recup(n * real),
@@ -10359,7 +10361,8 @@ async function expAuxiliado(opt){
         ${auxBoilerRes().length ? `<label class="campo">Resistência elétrica<select id="xaBRes">${A.bo.apoio === 'eletr' ? '' : '<option value="">Sem resistência</option>'}${auxBoilerRes().map(e => `<option value="${esc(e.id)}" ${e.id === A.bo.res ? 'selected' : ''}>${esc(e.nome)}</option>`).join('')}</select></label>`
           : `<label class="campo">Resistência adicional<select id="xaBRes">${['Não', 'Sim'].map(g => `<option ${g === A.bo.resist ? 'selected' : ''}>${g}</option>`).join('')}</select></label>`}</div>
       <div style="display:flex;gap:18px;flex-wrap:wrap;margin:2px 0 6px"><label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="xaBSol" style="width:auto" ${A.bo.solar ? 'checked' : ''}> Com aquecimento solar</label>
-        <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="xaBRec" style="width:auto" ${A.bo.recirc ? 'checked' : ''}> Com recirculação / conforto</label></div>
+        <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="xaBRec" style="width:auto" ${A.bo.recirc ? 'checked' : ''}> Com recirculação / conforto</label>
+        ${A.bo.apoio !== 'eletr' ? `<label style="display:flex;gap:6px;align-items:center" title="O apoio a gás passa a ser o Rinnai C40 (Sensei)"><input type="checkbox" id="xaBAr" style="width:auto" ${A.bo.ar ? 'checked' : ''}> Aquecedor de alto rendimento (Rinnai C40)</label>` : ''}</div>
       <div style="display:flex;gap:8px 16px;align-items:flex-end;flex-wrap:wrap;margin:4px 0 8px;padding:8px 10px;border:1px dashed #cbd5e1;border-radius:9px">
         <label style="display:flex;gap:6px;align-items:center;font-weight:600"><input type="checkbox" id="xaBEx" style="width:auto" ${A.bo.exist ? 'checked' : ''}> O cliente já tem o boiler</label>
         <label class="campo" style="margin:0;flex:0 1 220px">Volume do boiler dele (litros)<input id="xaBExV" inputmode="decimal" value="${A.bo.exVol || ''}" placeholder="ex.: 400"></label>
@@ -10449,10 +10452,11 @@ async function expAuxiliado(opt){
         // aparecer pra ele a mensagem dizendo que o boiler não atende"): mais uma parte, 0 = com gás, 1 = só resistência elétrica
         const exV = T === 'B' ? Number((base.bo || {}).exVol) || 0 : 0, exs = exV > 0 ? [0, 1] : [null], sx = x => x == null ? '' : '|' + x;
         const aps = T === 'B' && auxBoilerRes().length ? [0, 1] : [null];
-        if(exV > 0) sis.ctl.ex = { vol: exV }; if(aps[0] != null) sis.ctl.ap = 1;
-        V.forEach(vz => B.forEach(b => exs.forEach(x => aps.forEach(ap => poe(`${b}|${vz}${sx(x)}${sx(ap)}`, () => { A.banhos = b; A.vz = vz; if(x != null) A.bo.exist = x === 1;
-          if(ap != null){ A.bo.apoio = ap === 1 ? 'eletr' : 'gas'; if(ap === 1 && !A.bo.res) A.bo.res = auxBoilerResPad(); } })))));
-        sis.base = `${base.banhos}|${base.vz}${sx(exV > 0 ? (base.bo.exist ? 1 : 0) : null)}${sx(aps[0] != null ? (base.bo.apoio === 'eletr' ? 1 : 0) : null)}`; }
+        const GB = T === 'B' ? auxBoilerGrupos() : null, ars = GB && GB.gA && (GB.gA.equipamentos || []).some(x => x.codigo && /\bC\s*400?\b|sensei/i.test(x.nome || '')) ? [0, 1] : [null];   // 09/12: alto rendimento (C40)
+        if(exV > 0) sis.ctl.ex = { vol: exV }; if(aps[0] != null) sis.ctl.ap = 1; if(ars[0] != null) sis.ctl.ar = 1;
+        V.forEach(vz => B.forEach(b => exs.forEach(x => aps.forEach(ap => ars.forEach(ar => poe(`${b}|${vz}${sx(x)}${sx(ap)}${sx(ar)}`, () => { A.banhos = b; A.vz = vz; if(x != null) A.bo.exist = x === 1;
+          if(ap != null){ A.bo.apoio = ap === 1 ? 'eletr' : 'gas'; if(ap === 1 && !A.bo.res) A.bo.res = auxBoilerResPad(); } if(ar != null) A.bo.ar = ar === 1; }))))));
+        sis.base = `${base.banhos}|${base.vz}${sx(exV > 0 ? (base.bo.exist ? 1 : 0) : null)}${sx(aps[0] != null ? (base.bo.apoio === 'eletr' ? 1 : 0) : null)}${sx(ars[0] != null ? (base.bo.ar ? 1 : 0) : null)}`; }
       if(sis.base || T === 'C' || T === 'D' || T === 'S'){ poe(sis.base, () => {}, true);   // a opção orçada: com o modelo que foi escolhido
         if(sis.v[sis.base] != null) out.push(sis); } }));
     Object.keys(A).forEach(x => delete A[x]); Object.assign(A, cp(salvo));
@@ -10518,7 +10522,7 @@ async function expAuxiliado(opt){
     if($('#xaBPos')){ const mx = t && (t.id === 'xaBVol' || t.id === 'xaBQ');   // mexeu no volume → deixa de sugerir
       const nr = auxBoilerRes().length, ap = $('#xaBAp') ? $('#xaBAp').value : A.bo.apoio, rv = $('#xaBRes') ? $('#xaBRes').value : '', ap0 = A.bo.apoio, ex0 = !!A.bo.exist;
       A.bo = { pos: $('#xaBPos').value, solar: $('#xaBSol').checked, recirc: $('#xaBRec').checked, resist: nr ? (rv ? 'Sim' : 'Não') : rv, apoio: ap, res: nr ? (rv || (ap === 'eletr' ? auxBoilerResPad() : '')) : A.bo.res, exist: $('#xaBEx') ? $('#xaBEx').checked : !!A.bo.exist, exVol: $('#xaBExV') ? num($('#xaBExV').value) || 0 : A.bo.exVol || 0,   // mesma ordem do estado inicial (a comparação é por texto)
-        vol: Number($('#xaBVol').value) || A.bo.vol, q: Math.max(1, Math.min(10, Math.round(num($('#xaBQ').value) || 1))), volAuto: mx ? false : A.bo.volAuto }; if(ap !== ap0 || A.bo.exist !== ex0) setTimeout(monta, 0); }   // trocou gás ↔ só resistência: a lista de resistências muda
+        vol: Number($('#xaBVol').value) || A.bo.vol, q: Math.max(1, Math.min(10, Math.round(num($('#xaBQ').value) || 1))), volAuto: mx ? false : A.bo.volAuto, ar: $('#xaBAr') ? $('#xaBAr').checked : !!A.bo.ar }; if(ap !== ap0 || A.bo.exist !== ex0) setTimeout(monta, 0); }   // trocou gás ↔ só resistência: a lista de resistências muda
     /* 08/12: só a aba aberta está na tela — a marca "Incluir" das outras fica como está */
     [['#xaCP', 'press'], ['#xaCG', 'aquec'], ['#xaCS', 'sauna'], ['#xaCB', 'boiler'], ['#xaCC', 'recalque'], ['#xaCD', 'drenagem']].forEach(([id, k]) => { if($(id)) A[k] = $(id).checked; });
     { const u = uDe(A.aba); if(u && $('#xaObs')) u.obs = $('#xaObs').value.trim(); }
@@ -10557,7 +10561,7 @@ async function expAuxiliado(opt){
     if(t && t.dataset && (t.dataset.xas === 'vmodo' || t.dataset.xas === 'bmodo')) return refazLista(t.dataset.xas === 'vmodo' ? 'vidros' : 'bancos');   // campos do modo novo
     document.querySelectorAll('[data-xaln]').forEach(el => { const [k, i] = el.dataset.xaln.split(':'), x = sa[k][+i]; if(x) el.textContent = k === 'vidros' ? `${expAuxFmt(expAuxVidro(x, sa.vmodo))} m²` : `${expAuxFmt(expAuxBanco(x, sa.bmodo))} m³`; });
     desenha(); };
-  const liga = () => { document.querySelectorAll('#xaB,#xaPr,#xaCP,#xaCG,#xaCS,#xaCB,#xaBPos,#xaBAp,#xaBRes,#xaBEx,#xaBExV,#xaBSol,#xaBRec,#xaBVol,#xaBQ,#xaCC,#xaCD,#xaCPi,[data-xrc],[data-xdr],[data-xpi],[data-xpk],[data-xpo],#xaObs,#xaSegue,[data-xagas],[data-xav],[data-xat],[data-xab],[data-xas],[data-xai],[data-xac]').forEach(el => { el.oninput = le; el.onchange = le; });
+  const liga = () => { document.querySelectorAll('#xaB,#xaPr,#xaCP,#xaCG,#xaCS,#xaCB,#xaBPos,#xaBAp,#xaBRes,#xaBEx,#xaBExV,#xaBSol,#xaBRec,#xaBAr,#xaBVol,#xaBQ,#xaCC,#xaCD,#xaCPi,[data-xrc],[data-xdr],[data-xpi],[data-xpk],[data-xpo],#xaObs,#xaSegue,[data-xagas],[data-xav],[data-xat],[data-xab],[data-xas],[data-xai],[data-xac]').forEach(el => { el.oninput = le; el.onchange = le; });
     document.querySelectorAll('[data-xaaba]').forEach(b => b.onclick = () => { if(b.dataset.xaaba === A.aba) return; le(); guarda(); A.aba = b.dataset.xaaba;
       const u = uDe(A.aba); if(u) carrega(aT(), u); monta(); const m = $('#mTxt'); if(m) m.scrollTop = 0; });
     if($('#xaNovaAba')) $('#xaNovaAba').onchange = e => novaAba(e.target.value);
