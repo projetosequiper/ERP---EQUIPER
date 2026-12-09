@@ -10006,13 +10006,18 @@ function expAuxPisCorpo(c, cond, r){
   const mods = {}, avisos = {}, add = (m, cod, q, nome, gre) => (mods[m] = mods[m] || []).push({ cod, q, nome, gre });
   const custo = L => L && L.length ? expAuxSistema({ sis: S.s, inst: expPisInst(cfg, L, resp), resp }).tot : 0;
   // aquecimento: bomba de calor (1 abaixo da sugerida e até 3 acima), com o tempo para subir 10 °C
-  let c0 = null, bcL = [], bcRec = null, bc = null;
-  if(aq){ c0 = pisCarga(P, corpo);
-    if(c0 && c0.sug){ const L = pisLista(), j = L.findIndex(b => b.nome === c0.sug.nome), hMax = pisN(ehSpa ? P.hMaxSpa : P.hMaxPool);
+  /* 09/12 (Júlio: "quando é pool/spa tem que considerar o tempo para cada volume separadamente" e "tem que perguntar se a prioridade do
+     cliente é aquecer os 2 para dimensionar a bomba de calor que vai funcionar para o maior volume, mas mostra o tempo dos 2, ou se ele
+     quer só aquecer o spa, nesse caso leva em conta o tempo dele para o dimensionamento, mas também mostra como vai funcionar na piscina"):
+     o mesmo equipamento aquece um de cada vez → h = tempo da piscina, hO = tempo do spa. c.prio: 'ambos' (padrão) dimensiona pela piscina
+     (tempo máximo da piscina); 'spa' dimensiona pelo spa (tempo máximo do spa). Os dois tempos aparecem sempre. */
+  let c0 = null, cO = null, bcL = [], bcRec = null, bc = null; const soSpa = ps && c.prio === 'spa';
+  if(aq){ c0 = pisCarga(P, corpo, ps); cO = ps ? pisCarga(P, 'spa', true) : null; const cD = soSpa && cO ? cO : c0;   // cD: o que dimensiona
+    if(cD && cD.sug && c0){ const L = pisLista(), j = L.findIndex(b => b.nome === cD.sug.nome), hMax = pisN(ehSpa || soSpa ? P.hMaxSpa : P.hMaxPool);
       for(let k = Math.max(0, j - 1); k <= Math.min(L.length - 1, j + 3); k++){ const b = L[k], x = expPisEq(cfg, b.cod, resp, PIS_GR.aquec); if(!x || !expAuxTemPreco(x.e)) continue;
-        const h = pisHoras(c0.Q, b.q * b.btu);
+        const h = pisHoras(c0.Q, b.q * b.btu), hO = cO ? pisHoras(cO.Q, b.q * b.btu) : null, hD = soSpa ? hO : h;
         bcL.push({ id: b.nome, b, t: (b.q > 1 ? b.q + ' × ' : '') + 'Fromtherm ' + b.m.replace('-', ' '), sub: `${(b.q * b.btu).toLocaleString('pt-BR')} BTU/h${b.q > 1 ? ' no total' : ''}`, h,
-          ok: !(hMax > 0) || h <= hMax + 1e-9, sug: b.nome === c0.sug.nome, tot: custo([{ cod: b.cod, q: b.q, nome: b.nome, gre: PIS_GR.aquec }]) }); }
+          hO, ok: !(hMax > 0) || hD <= hMax + 1e-9, sug: b.nome === cD.sug.nome, tot: custo([{ cod: b.cod, q: b.q, nome: b.nome, gre: PIS_GR.aquec }]) }); }
       bcRec = bcL.find(o => o.sug) || bcL.find(o => o.ok) || null; bc = bcL.find(o => o.id === c.sel) || bcRec; }
     if(bc) add('aquec', bc.b.cod, bc.b.q, bc.t, PIS_GR.aquec); else avisos.aquec = 'Nenhuma bomba de calor com preço no cadastro para essa carga.'; }
   // filtração (obrigatória): volume ÷ tempo ou a vazão da bomba de calor, + 2 m³/h
@@ -10049,7 +10054,7 @@ function expAuxPisCorpo(c, cond, r){
   const its = [].concat(...['filtro', ...PIS_ADIC.map(a => a[0])].filter(m => mods[m]).map(m => mods[m]));
   const inst = expPisInst(cfg, its, resp), T = expAuxSistema({ sis: S.s, inst, resp }), cst = {}; Object.keys(mods).forEach(m => cst[m] = custo(mods[m]));
   const t = ['filtração', ...PIS_ADIC.filter(a => op[a[0]] && mods[a[0]]).map(a => a[0] === 'aquec' && bc ? bc.t : a[1].replace(/^\S+\s/, '').toLowerCase())].join(' + ');
-  return { V, V1, V2, aq, ps, ehSpa, c0, bcL, bcRec, bc, f, combo, mods, custo: cst, avisos, fin: { sis: S.s, inst, resp, its: T.its, tot: T.tot, id: 'pi:' + c.id, t } };
+  return { V, V1, V2, aq, ps, soSpa, ehSpa, c0, cO, bcL, bcRec, bc, f, combo, mods, custo: cst, avisos, fin: { sis: S.s, inst, resp, its: T.its, tot: T.tot, id: 'pi:' + c.id, t } };
 }
 
 /* abre o assistente; devolve [{ sis, g, e, n, resp, nota, extra? }] com o que acrescentar, ou null */
@@ -10211,8 +10216,8 @@ async function expAuxiliado(opt){
         const L = X.mods[m] || [], av = X.avisos[m];
         const eqs = L.map(x => `${x.q > 1 ? `<b>${String(x.q).replace('.', ',')} ×</b> ` : ''}${esc(x.nome)}`).join(' · ');
         let h = '';
-        if(m === 'aquec' && X.c0) h += `<div style="font-size:13px;margin:2px 0 4px">Carga térmica: ${X.ps ? `piscina ${expAuxFmt(X.V1)} m³ + spa ${expAuxFmt(X.V2)} m³ (pool-spa: o mesmo equipamento aquece os dois; vale o maior)` : `${expAuxFmt(X.V1)} m³ a ${expAuxFmt(X.c0.T, 0)} °C`} → <b>${expAuxFmtK(X.c0.Q)} kcal/h</b></div>`
-          + X.bcL.map(o => linha(o, X.bcRec && o.id === X.bcRec.id, X.bc && o.id === X.bc.id, 'xaPiB-' + c.id, o.ok, pisHorasTxt(o.h), 'para subir 10 °C')).join('');
+        if(m === 'aquec' && X.c0) h += `<div style="font-size:13px;margin:2px 0 4px">Carga térmica: ${X.ps && X.cO ? `piscina ${expAuxFmt(X.V1)} m³ → <b>${expAuxFmtK(X.c0.Q)} kcal/h</b> · spa ${expAuxFmt(X.V2)} m³ → <b>${expAuxFmtK(X.cO.Q)} kcal/h</b> <br><span class="muted">Pool-spa: o mesmo equipamento aquece um de cada vez; o tempo é de cada um. ${X.soSpa ? `Dimensionado pelo <b>spa</b> (até ${pisHorasTxt(pisN(A.pi.P.hMaxSpa))}); a piscina demora o tempo mostrado.` : `Dimensionado pela <b>piscina</b> (até ${pisHorasTxt(pisN(A.pi.P.hMaxPool))}).`}</span>` : `${expAuxFmt(X.V1)} m³ a ${expAuxFmt(X.c0.T, 0)} °C → <b>${expAuxFmtK(X.c0.Q)} kcal/h</b>`}</div>`
+          + X.bcL.map(o => linha(o, X.bcRec && o.id === X.bcRec.id, X.bc && o.id === X.bc.id, 'xaPiB-' + c.id, o.ok, o.hO != null ? `piscina ${pisHorasTxt(o.h)} · spa ${pisHorasTxt(o.hO)}` : pisHorasTxt(o.h), 'para subir 10 °C')).join('');
         if(m === 'filtro' && X.f) h += `<div class="muted" style="font-size:12px">Vazão adotada: ${expAuxFmt(Math.max(X.V / Math.max(0.5, pisN(c.filtroT) || 6), X.bc ? X.bc.b.vmin * X.bc.b.q : 0) + 2, 1)} m³/h (filtro até ${expAuxFmt(X.f.vaz, 0)} m³/h)</div>`;
         if(m === 'hidro' && X.combo) h += `<div class="muted" style="font-size:12px">${X.combo.bicos} bicos atendidos por ${esc(X.combo.txt)} (bombas: a combinação mais barata; ${esc((X.combo.ralo || PIS_RALOS[0])[1].toLowerCase())}: ${expAuxFmt(X.combo.vazao || 0, 0)} m³/h ÷ ${(X.combo.ralo || PIS_RALOS[0])[2]} m³/h${X.combo.semRalo ? ' — <b>ralo sem preço na Configuração do Express, não entrou no valor</b>' : ''})</div>`;
         h += av ? `<div style="color:#b45309;font-size:12.5px">${esc(av)}</div>` : '';
@@ -10254,7 +10259,7 @@ async function expAuxiliado(opt){
     pdfJanela({ titulo: 'Relatório de dimensionamento', sub: 'Orçamento auxiliado' + (cli ? ' · ' + esc(cli) : ''), faixa: pdfFaixa([['Cliente', esc(cli || '—'), ''], ['Sistemas', String(R.length), comValor ? 'Total ' + R$(tot) : '']]),
       corpo, arquivo: ['DIMENSIONAMENTO', limpo(cli)].filter(Boolean).join('_') + (comValor ? '' : '_SEM VALORES') }); };
   const piNota = (c, X) => `${pisNome(c).toLowerCase()} ${expAuxFmt(X.V1)} m³${X.ps ? ` + spa ${expAuxFmt(X.V2)} m³` : ''}: filtração ${X.f ? X.f.n + ' com ' + X.f.bn : ''}`
-    + PIS_ADIC.filter(a => c.op[a[0]] && X.mods[a[0]]).map(a => a[0] === 'aquec' && X.bc ? `; aquecimento ${expAuxFmtK(X.c0.Q)} kcal/h, ${X.bc.t} sobe 10 °C em ${pisHorasTxt(X.bc.h)}`
+    + PIS_ADIC.filter(a => c.op[a[0]] && X.mods[a[0]]).map(a => a[0] === 'aquec' && X.bc ? `; aquecimento ${expAuxFmtK(X.c0.Q)} kcal/h, ${X.bc.t} sobe 10 °C em ${pisHorasTxt(X.bc.h)}${X.bc.hO != null ? ` (piscina) e ${pisHorasTxt(X.bc.hO)} (spa)${X.soSpa ? ', dimensionado pelo spa' : ''}` : ''}`
       : a[0] === 'hidro' && X.combo ? `; hidromassagem ${X.combo.bicos} bicos (${X.combo.txt})` : a[0] === 'ilum' ? `; iluminação ${X.mods.ilum[0].q} LED` : '; ' + a[1].replace(/^\S+\s/, '').toLowerCase()).join('');
   const inp = (k, rot, ph) => `<label class="campo">${rot}<input data-xas="${k}" inputmode="decimal" value="${esc(sa[k] || '')}" placeholder="${ph || ''}"></label>`;
   const listaHtml = k => { const m = k === 'vidros' ? sa.vmodo : sa.bmodo, F = SAUNA_FLD[k][m], nm = k === 'vidros' ? 'Vidro' : 'Banco', w = 'width:110px;flex:none;font-size:13px;padding:5px 7px';
@@ -10302,7 +10307,7 @@ async function expAuxiliado(opt){
         <span style="flex:1"></span><span id="xaPcTot-${c.id}" style="font-size:13.5px"></span>
         ${A.pi.corpos.length > 1 ? `<button class="btn peq" type="button" data-xpdel="${c.id}" title="Tirar este corpo d'água">✕</button>` : ''}</div>
       ${!c.tipo ? '<p class="muted" style="font-size:13px;margin:8px 0 2px">Escolha o corpo d\'água para continuar.</p>' : `
-      <div class="grade" style="grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px;margin-top:8px">${pcIn(c, 'vol', rotV, 'ex.: 40')}${ps ? pcIn(c, 'volS', 'Volume do spa (m³)', 'ex.: 3') : ''}</div>
+      <div class="grade" style="grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px;margin-top:8px">${pcIn(c, 'vol', rotV, 'ex.: 40')}${ps ? pcIn(c, 'volS', 'Volume do spa (m³)', 'ex.: 3') + (op.aquec ? pcSel(c, 'prio', 'Prioridade do cliente no aquecimento', [['ambos', 'Aquecer os dois (dimensiona pela piscina)'], ['spa', 'Só aquecer o spa (dimensiona pelo spa)']]) : '') : ''}</div>
       <div style="display:flex;gap:6px 14px;flex-wrap:wrap;align-items:center;margin:10px 0 2px;font-size:13.5px"><span class="muted" style="font-size:12.5px">O que vai ter:</span>
         <label style="display:flex;gap:5px;align-items:center" title="Obrigatória"><input type="checkbox" checked disabled style="width:auto"> 🌀 Filtração</label>
         ${PIS_ADIC.map(([k, n]) => `<label style="display:flex;gap:5px;align-items:center;cursor:pointer"><input type="checkbox" data-xpo="${c.id}:${k}" ${op[k] ? 'checked' : ''} style="width:auto"> ${n}</label>`).join('')}</div>
@@ -10461,7 +10466,7 @@ async function expAuxiliado(opt){
       const TS = [...new Set([30, 31, 32, 33, 34, 35, 36, 37, 38, t0])].sort((a, b) => a - b), aq = {}, pv = {}, onde = {};
       TS.forEach(t => { const z = calc(t, 'sem', []); if(z){ pv[t + '|sem'] = z.fin.tot; if(!onde.sem) onde.sem = t; }
         if(!R0.aq) return; const Rt = expAuxPisCorpo(corpoDe(t, '?', []), A.pi.P, A.pi.r); if(!Rt || !Rt.bcL) return;
-        aq[t] = Rt.bcL.map(o => [o.id, o.t, o.h == null ? null : Math.round(o.h * 10) / 10, !!o.sug]);
+        aq[t] = Rt.bcL.map(o => [o.id, o.t, o.h == null ? null : Math.round(o.h * 10) / 10, !!o.sug, o.hO == null ? null : Math.round(o.hO * 10) / 10]);   // [4]: tempo do spa (pool-spa)
         Rt.bcL.forEach(o => { const R = calc(t, o.id, []); if(R){ pv[t + '|' + o.id] = R.fin.tot; if(!onde[o.id] || t === t0) onde[o.id] = t; } }); });
       const tem = m => { const R = calc(t0, 'sem', [m]); return !!(R && R.mods[m] && !R.avisos[m]); };
       const KS = PIS_ADIC.filter(a => a[0] !== 'aquec' && (op0[a[0]] || tem(a[0])));
