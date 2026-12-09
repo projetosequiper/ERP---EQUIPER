@@ -8332,7 +8332,7 @@ function expItens(cfg, inst){
   (cfg.grupos || []).forEach(g => [inst.esc[g.id], ...((inst.mais || {})[g.id] || [])].forEach(e => { if(!e || !e.eq || !(e.n > 0)) return;
     const eq = (g.equipamentos || []).find(x => x.id === e.eq); if(!eq || !expSe(eq.se, inst.resp)) return;
     const sec = String(g.nome || '').split(' · ')[0].trim() || 'Itens';
-    soma(sec, eq.codigo, eq.nome, e.n * (Number(eq.fator) || 1), null, !!eq.abrirKit);   // fator: unidades deste código para cada 1 escolhido (ex.: 3 coletores por conjunto)
+    if(!e.semEq) soma(sec, eq.codigo, eq.nome, e.n * (Number(eq.fator) || 1), null, !!eq.abrirKit);   // fator: unidades deste código para cada 1 escolhido (ex.: 3 coletores por conjunto)
     (eq.junto || []).forEach(j => { if(expSe(j.se, inst.resp) && e.n >= (Number(j.qmin) || 0)) soma((j.sec || '').trim() || sec, j.codigo, j.nome, expQtd(j.qtd, e.n), fixo(j.preco), !!j.abrirKit); }); }));
   (inst.extras || []).forEach(x => { const q = Number(x.quantidade) || 0; if(!(q > 0) || !x.codigo) return; if(!secs.includes(EXP_SEC_EXTRA)) secs.push(EXP_SEC_EXTRA);
     out.push({ sec: EXP_SEC_EXTRA, codigo: expCod(x.codigo), nome: x.nome || '', quantidade: q, precoFixo: null, doKit: null, ehKit: false, extra: x.id }); });
@@ -8465,7 +8465,7 @@ async function telaExpress(){
       <div style="display:flex;gap:8px;align-items:center;margin-bottom:10px;flex-wrap:wrap"><b class="muted" style="font-size:12px">SISTEMA ${k + 1}</b>${i.orc ? `<a href="#" data-xorc2="${i.orc.id}" class="tag ok" title="Abrir este orçamento">orçamento ${numOrc(i.orc.numero)}</a>` : ''}<input data-xt="${k}" value="${esc(i.titulo)}" style="font-weight:700;flex:1 1 200px;min-width:0" title="Título do pedido"><button class="btn peq" data-xrem="${k}" title="Tirar este sistema">✕</button></div>${i.aux ? `<div class="muted" style="font-size:12px;margin:-4px 0 8px">🧭 Indicado pelo orçamento auxiliado: ${esc(i.aux)}</div>` : ''}
       <div class="grade">${(cfg.perguntas || []).map(p => `<label class="campo">${esc(p.rotulo)}<select data-xp="${k}:${esc(p.id)}">${(p.opcoes || []).map(o => `<option ${i.resp[p.id] === o ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select></label>`).join('')}</div>
       ${(cfg.grupos || []).map(g => { const ops = (g.equipamentos || []).filter(e => expSe(e.se, i.resp)), e = i.esc[g.id] || {};
-        return `<div style="display:flex;gap:8px;align-items:flex-end;margin-top:8px;flex-wrap:wrap"><label class="campo" style="flex:1 1 260px;margin:0">${esc(g.rotulo || g.nome)}<select data-xg="${k}:${esc(g.id)}"><option value="">— não tem —</option>${ops.map(o => `<option value="${esc(o.id)}" ${e.eq === o.id ? 'selected' : ''}>${esc(o.nome)}${EXP.prod[o.codigo] ? '' : ' (código ' + esc(o.codigo) + ' não achado)'}</option>`).join('')}</select></label>
+        return `<div style="display:flex;gap:8px;align-items:flex-end;margin-top:8px;flex-wrap:wrap"><label class="campo" style="flex:1 1 260px;margin:0">${esc(g.rotulo || g.nome)}${e.semEq ? ' <span style="color:#b45309;font-weight:600">· o cliente já tem: entra só o que vem junto (sem o equipamento)</span>' : ''}<select data-xg="${k}:${esc(g.id)}"><option value="">— não tem —</option>${ops.map(o => `<option value="${esc(o.id)}" ${e.eq === o.id ? 'selected' : ''}>${esc(o.nome)}${EXP.prod[o.codigo] ? '' : ' (código ' + esc(o.codigo) + ' não achado)'}</option>`).join('')}</select></label>
           <label class="campo" style="width:110px;margin:0">Quantidade<input data-xn="${k}:${esc(g.id)}" type="number" min="1" step="1" value="${e.n || 1}"></label>
           <button class="btn peq" type="button" data-xmais="${k}:${esc(g.id)}" title="Acrescentar outro conjunto deste grupo neste sistema (outro modelo ou outra quantidade)" style="margin-bottom:4px">+ outro</button></div>
           ${((i.mais || {})[g.id] || []).map((m, mi) => `<div style="display:flex;gap:8px;align-items:flex-end;margin-top:6px;flex-wrap:wrap"><label class="campo" style="flex:1 1 260px;margin:0"><span class="muted">${esc(g.rotulo || g.nome)} · conjunto ${mi + 2}</span><select data-xgm="${k}:${esc(g.id)}:${mi}"><option value="">— escolha —</option>${ops.map(o => `<option value="${esc(o.id)}" ${m.eq === o.id ? 'selected' : ''}>${esc(o.nome)}</option>`).join('')}</select></label>
@@ -8537,7 +8537,7 @@ async function telaExpress(){
   const aplicaAux = r => { X.aux = JSON.parse(JSON.stringify(ST._expAux || {})); let novos = 0, trocados = 0;
     (r || []).forEach(a => { const i = novaInst(a.sis); Object.entries(a.resp || {}).forEach(([k, v]) => { if(k in i.resp) i.resp[k] = v; });
       if(a.inst){ i.esc = JSON.parse(JSON.stringify(a.inst.esc || {})); i.mais = JSON.parse(JSON.stringify(a.inst.mais || {})); i.extras = JSON.parse(JSON.stringify(a.inst.extras || [])); }
-      else { i.esc[a.g.id] = { eq: a.e.id, n: a.n }; (a.extra || []).forEach(x => i.esc[x.g.id] = { eq: x.e.id, n: x.n }); }
+      else { i.esc[a.g.id] = Object.assign({ eq: a.e.id, n: a.n }, a.semEq ? { semEq: true } : {}); (a.extra || []).forEach(x => i.esc[x.g.id] = { eq: x.e.id, n: x.n }); }
       if(a.dim) i.dim = a.dim; if(a.titulo) i.titulo = a.titulo; i.aux = a.nota; i.doAux = a.k || null;
       const ant = a.k ? X.inst.findIndex(x => x.doAux === a.k) : -1;
       if(ant < 0){ X.inst.push(i); novos++; return; }
@@ -8711,12 +8711,37 @@ async function telaExpress(){
         const pv = {}; Object.entries(s.pv).forEach(([k, x]) => pv[k] = c(x)); Object.assign(x0, { pv, pd: mapa(s.pd), ph: mapa(s.ph), ht: s.ht || {} });
         const v0 = auxPoValor(x0, s.base); if(v0 == null) return;
         const off = Math.round(b * 100) - v0; Object.keys(pv).forEach(k => pv[k] = Math.max(0, pv[k] + off)); }   // a opção orçada fecha com o orçamento
-      else { const vb = s.v[s.base]; x0.tt = s.tt || null; x0.v = {}; Object.entries(s.v).forEach(([k, x]) => x0.v[k] = Math.max(0, Math.round((b + (x - vb) * f) * 100))); }
+      else { const vb = s.v[s.base]; x0.tt = s.tt || null; ['na', 'sp', 'cb', 'cv'].forEach(q => { if(s[q]) x0[q] = s[q]; }); x0.v = {}; Object.entries(s.v).forEach(([k, x]) => x0.v[k] = Math.max(0, Math.round((b + (x - vb) * f) * 100))); }
       sis.push(x0); });
     const o1 = os.find(o => o.id === ids[0]) || os[0] || {};
     return { sis, validade: o1.validade || somaDias(hojeISO(), 15), dados: { cliente: (pessoa(X.cliente) || {}).nome || '', vendedor: ST.eu.nome, data: hojeISO(), sis,
       desc: DV ? (DP ? { tipo: 'percentual', v: Math.min(DV, 100) } : { tipo: 'valor', v: Math.round(DV * 100) }) : null,
       parcelas: (o1.parcelas || []).map(p => [p.nome, Number(p.percentual) || 0, p.quando || '']) } }; };
+  /* 09/12 (Júlio: "antes de publicar a proposta online e gerar o link podia abrir um card de configuração da proposta, para editar o que
+     vai ser editável nela, essa questão do boiler existente é uma delas e de padrão não deveria ser liberada, só quando a gente pedir").
+     X.aux.propCfg[sistema][controle] = true/false. O que fica travado aparece fixo na página e as opções que mudariam esse controle
+     saem da tabela publicada (o banco só aceita chaves que existem nela). Piscina: trava só na página (as partes são somadas). */
+  const PROP_PAD = { ex: false };   // ap (tirar o gás do boiler) e m (uma bomba abaixo) vêm liberados   // o que vem desligado; o resto vem liberado (como era)
+  const propCtl = s => [['on', 'Tirar o sistema'], ...(s.tipo === 'P' ? [['b', 'Banhos ao mesmo tempo'], ['vz', 'Tipo de chuveiro'], ['p', 'Pressão'], ...((s.ctl || {}).m ? [['m', 'Trocar por uma bomba abaixo (vê o ponto na curva)']] : [])]
+    : s.tipo === 'G' || s.tipo === 'B' ? [...((s.ctl || {}).segue ? [] : [['b', 'Banhos ao mesmo tempo'], ['vz', 'Tipo de chuveiro']]), ...((s.ctl || {}).ex ? [['ex', `Usar o boiler que o cliente já tem (${String(s.ctl.ex.vol).replace('.', ',')} L)`]] : []), ...((s.ctl || {}).ap ? [['ap', 'Tirar o aquecimento a gás (só resistência elétrica)']] : [])]
+    : s.tipo === 'Pi' ? [['t', 'Temperatura e aquecimento'], ['op', 'Opcionais'], ...(((s.ctl || {}).op || []).some(o => o[0] === 'hidro') ? [['bi', 'Bicos da hidromassagem']] : [])] : [])];
+  const propLib = (c, k) => c && k in c ? !!c[k] : (k in PROP_PAD ? PROP_PAD[k] : true);
+  const propTrava = (m, C) => m.sis.forEach(x => { const c = (C || {})[x.k], tv = {}; propCtl(x).forEach(([k]) => { if(!propLib(c, k)) tv[k] = true; }); x.trava = tv;
+    if(x.v){ const ct = x.ctl || {}, nomes = x.tipo === 'P' ? ['b', 'vz', 'p', ...(ct.m ? ['m'] : [])] : ['b', 'vz', ...(ct.ex ? ['ex'] : []), ...(ct.ap ? ['ap'] : [])], POS = {}; nomes.forEach((n, j) => POS[n] = j);
+      const bp = String(x.base).split('|'), fx = Object.keys(tv).filter(k => k in POS && (k !== 'b' && k !== 'vz' || !ct.segue)), tira = fx.filter(k => k === 'ex' || k === 'ap' || k === 'm').map(k => POS[k]);
+      const ok = k => fx.every(f => String(k).split('|')[POS[f]] === bp[POS[f]]), nk = k => String(k).split('|').filter((_, j) => !tira.includes(j)).join('|');
+      const MP = ['v', 'tt', 'na', 'sp', 'cb'].filter(q => x[q]), nv = {}; MP.forEach(q => nv[q] = {});
+      Object.keys(x.v).filter(ok).forEach(k => MP.forEach(q => { if(k in x[q]) nv[q][nk(k)] = x[q][k]; }));
+      MP.forEach(q => x[q] = nv[q]); x.base = nk(x.base); fx.filter(k => k === 'ex' || k === 'ap' || k === 'm').forEach(k => delete ct[k]); }
+    else if(x.pv && tv.t){ const [t, h] = String(x.base).split('|'), k0 = t + '|' + h; Object.keys(x.pv).forEach(k => { if(k !== k0) delete x.pv[k]; });
+      ['pd', 'ph'].forEach(q => Object.keys(x[q] || {}).forEach(hh => { if(hh !== h) delete x[q][hh]; })); } });
+  const propCfgCard = async m => { const C0 = (X.aux || {}).propCfg || {};
+    const html = `<p class="muted" style="margin:0 0 8px">Marque o que o cliente pode mudar na página da proposta. O que ficar desmarcado aparece fixo, como foi orçado.</p>`
+      + m.sis.map(s => `<div style="border:1px solid #e5e7eb;border-radius:10px;padding:8px 10px;margin:6px 0"><b>${esc(s.t)}</b> <span class="muted">· orçamento ${esc(s.num)}</span>
+        <div style="display:flex;flex-wrap:wrap;gap:4px 16px;margin-top:6px">${propCtl(s).map(([c, n]) => `<label style="display:flex;gap:6px;align-items:center;font-size:13.5px"><input type="checkbox" data-pcfg="${esc(s.k)}|${c}" style="width:auto" ${propLib(C0[s.k], c) ? 'checked' : ''}> ${esc(n)}</label>`).join('')}</div></div>`).join('');
+    if(!await modal('⚙️ Configuração da proposta online', html, [['Cancelar', false], ['🌐 Publicar', true, 'pri']])) return null;
+    const C = {}; document.querySelectorAll('[data-pcfg]').forEach(x => { const i = x.dataset.pcfg.lastIndexOf('|'); (C[x.dataset.pcfg.slice(0, i)] = C[x.dataset.pcfg.slice(0, i)] || {})[x.dataset.pcfg.slice(i + 1)] = x.checked; });
+    return C; };
   const propAuxNome = (s, k) => s.tipo === 'Pi' && !s.pv ? (() => { const [h, b] = String(k).split('|'), aq = (Array.isArray((s.ctl || {}).aq) ? s.ctl.aq : []).find(x => x[0] === h);   // formato antigo (publicada antes da versão 08-20)
         return ['filtração', aq && h !== 'sem' ? aq[1] : '', ...((s.ctl || {}).op || []).filter((o, j) => (b || '')[j] === '1').map(o => o[1].toLowerCase())].filter(Boolean).join(' + '); })()
       : s.tipo === 'Pi' ? (() => { const [t, h, b, bi] = k.split('|'), aq = ((s.ctl.aq || {})[t] || []).find(x => x[0] === h);
@@ -8733,6 +8758,9 @@ async function telaExpress(){
     if(q.error) return aviso('Proposta online', 'Falta rodar o script 128 no banco.<br><span class="muted">' + esc(erroBanco(q.error)) + '</span>');
     const P = q.data, sit = { publicada: '🌐 Publicada · aguardando o cliente', alteracao_pedida: '✏️ O cliente pediu alteração', aprovada_cliente: '✅ O cliente aprovou', aplicada: '✔️ Aprovação conferida' };
     const publicar = async () => { const m = await propAuxDados(); if(!m.sis.length) return aviso('Proposta online', 'Nenhum sistema do auxiliado tem orçamento gerado. Gere os orçamentos primeiro.');
+      const C = await propCfgCard(m); if(!C) return;
+      if(JSON.stringify(C) !== JSON.stringify((X.aux || {}).propCfg || null)){ X.aux = Object.assign({}, X.aux, { propCfg: C }); X.sujo = true; if(!await salvar(false)) return; }
+      propTrava(m, C);
       if(P && ['aprovada_cliente', 'alteracao_pedida'].includes(P.situacao) && !await modal('Publicar de novo', 'O cliente já respondeu esta proposta. Publicar de novo apaga a resposta dele (fica no histórico) e o link passa a mostrar os valores de hoje.', [['Cancelar', false], ['Publicar de novo', true, 'pri']])) return;
       const reg = { rascunho_id: X.id, dados: m.dados, validade: m.validade, ativa: true, situacao: 'publicada', escolha: null, mudou: null, aprovacao: null, pedido: null, publicada_em: new Date().toISOString(), publicada_por: ST.eu.id };
       const w = await sb.from('propostas_aux').upsert(reg).select('token').single(); if(w.error) return aviso('Erro', esc(erroBanco(w.error)));
@@ -8782,7 +8810,9 @@ async function telaExpress(){
       if(key === s.base) return; const n = key.split('|').map(Number);
       if(s.tipo === 'P'){ u.v.banhos = n[0]; u.v.vz = n[1]; u.v.p = n[2]; }
       else if(!(s.ctl || {}).segue){ u.v.banhos = n[0]; u.v.vz = n[1]; }
-      if(SL[s.tipo]) u.v[SL[s.tipo]] = null; });
+      if(s.tipo === 'B'){ let j = 2; const c = s.ctl || {}, bo = u.v.bo = Object.assign({}, u.v.bo || {});   // 09/12: boiler do cliente e só resistência
+        if(c.ex) bo.exist = n[j++] === 1; if(c.ap) bo.apoio = n[j++] === 1 ? 'eletr' : 'gas'; }
+      if(SL[s.tipo]) u.v[SL[s.tipo]] = s.tipo === 'P' && (s.ctl || {}).m && n[3] === 1 ? ((s.sp || {})[key] || null) : null; });   // uma bomba abaixo: a que o cliente viu
     ST._expAux = A; let out = null;
     try{ out = await expAuxiliado({ saida: true }); if(out) aplicaAux(out); }finally{ ST._expAux = null; }
     if(!out) return null;
@@ -9652,7 +9682,7 @@ async function expAuxRelePrecos(){
 function expAuxSistema(o){
   const cfg = o.sis.config || {}, resp = {}; (cfg.perguntas || []).forEach(p => resp[p.id] = p.padrao || (p.opcoes || [])[0] || '');
   Object.entries(o.resp || {}).forEach(([k, v]) => { if(k in resp) resp[k] = v; });
-  const inst = o.inst ? { resp, esc: o.inst.esc || {}, mais: o.inst.mais || {}, extras: o.inst.extras || [] } : { resp, esc: { [o.g.id]: { eq: o.e.id, n: o.n } } };
+  const inst = o.inst ? { resp, esc: o.inst.esc || {}, mais: o.inst.mais || {}, extras: o.inst.extras || [] } : { resp, esc: { [o.g.id]: Object.assign({ eq: o.e.id, n: o.n }, o.semEq ? { semEq: true } : {}) } };
   if(!o.inst) (o.extra || []).forEach(x => inst.esc[x.g.id] = { eq: x.e.id, n: x.n });
   const its = expItens(cfg, inst).filter(x => x.p);
   return { resp, its, tot: its.reduce((t, x) => t + x.quantidade * x.preco, 0) };
@@ -9783,11 +9813,17 @@ const auxBoilerVols = pos => { const B = auxBoilerGrupos(); if(!B || !B.gR) retu
 /* volume sugerido: o menor boiler que guarda a água quente dos banhos; se nenhum guarda, o maior repetido */
 function auxBoilerSugere(C, pos){ const V = auxBoilerVols(pos); if(!V.length) return { vol: null, q: 1 };
   const v = V.find(x => x >= C.aqTot); if(v) return { vol: v, q: 1 }; const m = V[V.length - 1]; return { vol: m, q: Math.max(1, Math.ceil(C.aqTot / m)) }; }
+/* 09/12 (Júlio: "deixa um local para eu indicar que o cliente já tem o boiler, para colocar só o restante necessário… calcula só o
+   restante, coloca todos os equipamentos"): B.exist + B.exVol (litros do boiler do cliente). A conta usa o volume dele; o pedido leva
+   tudo (kit boiler, vaso de expansão, material, apoio, resistência, solar, recirculação) MENOS o reservatório — esc.semEq (mod/41
+   expItens). Os acessórios são os do boiler do cadastro de volume mais próximo (o menor que guarda o dele; senão o maior). */
 function expAuxBoiler(C, B){
   const G = auxBoilerGrupos(); if(!G || !G.gR) return { L: [], K: null };
-  const vol = Number(B.vol) || 0, q = Math.max(1, Math.round(Number(B.q) || 1)), pos = B.pos || 'Vertical';
+  const pos = B.pos || 'Vertical', exV = Number(B.exVol) || 0, ex = !!B.exist && exV > 0, VS = ex ? auxBoilerVols(pos) : [];
+  const vol = ex ? (VS.find(v => v >= exV) || VS[VS.length - 1] || 0) : Number(B.vol) || 0, q = ex ? 1 : Math.max(1, Math.round(Number(B.q) || 1));
+  const nomeB = ex ? `Boiler existente ${expAuxFmt(exV, 0)} L (do cliente)` : `${q > 1 ? q + ' × ' : ''}Boiler ${vol} L ${pos.toLowerCase()}`;
   const e = (G.gR.equipamentos || []).find(x => x.codigo && new RegExp('^\\s*' + vol + '\\s*l', 'i').test(x.nome || '') && new RegExp(pos, 'i').test(x.nome || ''));
-  const K = auxBoilerCalc(C, vol * q); if(!e || !expAuxTemPreco(e)) return { L: [], K };
+  const K = auxBoilerCalc(C, ex ? exV : vol * q); if(!e || (!ex && !expAuxTemPreco(e))) return { L: [], K };
   const famDe = x => gasFam(((EXP.prod || {})[expCod(x.codigo)] || {}).descricao) || GAS_FAM.find(F => new RegExp('\\b' + F.f + '\\d?\\b', 'i').test(x.nome || ''));
   const base = [], sub0 = [];
   if(B.solar && G.gS){ const so = (G.gS.equipamentos || []).find(x => x.codigo && new RegExp('\\b' + vol + '\\b').test(x.nome || ''));
@@ -9796,8 +9832,8 @@ function expAuxBoiler(C, B){
   const L = [], RS = auxBoilerRes(), re = RS.find(x => x.id === B.res) || (B.apoio === 'eletr' ? RS.find(x => x.id === auxBoilerResPad()) : null);
   if(B.apoio === 'eletr'){   // só resistência: ela é o aquecimento; recupera o boiler com kW × 860 kcal/h (uma por boiler)
     if(re && G.gE && expAuxTemPreco(re)){ const kcal = q * re.kw * 860;
-      L.push({ id: 'b:R', eletr: true, sis: G.s, g: G.gR, e, n: q, l: vol, q, napoio: 0, real: re.kw * 860, kcal, horas: K.recup(kcal),
-        t: `${q > 1 ? q + ' × ' : ''}Boiler ${vol} L ${pos.toLowerCase()} + resistência ${expAuxFmt(re.kw, 1)} kW${q > 1 ? ' (uma por boiler)' : ''}`,
+      L.push({ id: 'b:R', eletr: true, semEq: ex, exV: ex ? exV : 0, sis: G.s, g: G.gR, e, n: q, l: vol, q, napoio: 0, real: re.kw * 860, kcal, horas: K.recup(kcal),
+        t: `${nomeB} + resistência ${expAuxFmt(re.kw, 1)} kW${q > 1 ? ' (uma por boiler)' : ''}`,
         sub: [`só resistência elétrica ${q > 1 ? q + ' × ' : ''}${re.nome} (sem gás)`, ...sub0].join(' · '), resp: { gas: B.gas, resist: 'Não' }, extra: [{ g: G.gE, e: re, n: q }, ...base] }); }
     return { L: expAuxComTotal(L), K };
   }
@@ -9806,8 +9842,8 @@ function expAuxBoiler(C, B){
   GAS_FAM.filter(F => F.mec).forEach(F => { const real = auxCapReal(F.f, B.gas); if(!(real > 0) || !G.gA) return;
     const ap = (G.gA.equipamentos || []).find(x => x.codigo && famDe(x) === F && expSe(x.se, { gas: B.gas }) && expAuxTemPreco(x)); if(!ap) return;
     const n = Math.max(1, Math.ceil(K.kcalh / real - 1e-9)); if(n > gasMaxUn(F)) return;
-    L.push({ id: 'b:' + F.f, sis: G.s, g: G.gR, e, n: q, l: vol, q, napoio: n, real, kcal: n * real, horas: K.recup(n * real),
-      t: `${q > 1 ? q + ' × ' : ''}Boiler ${vol} L ${pos.toLowerCase()} + ${n > 1 ? n + ' × ' : ''}${F.n.replace(/^Rinnai /, '')}`,
+    L.push({ id: 'b:' + F.f, semEq: ex, exV: ex ? exV : 0, sis: G.s, g: G.gR, e, n: q, l: vol, q, napoio: n, real, kcal: n * real, horas: K.recup(n * real),
+      t: `${nomeB} + ${n > 1 ? n + ' × ' : ''}${F.n.replace(/^Rinnai /, '')}`,
       sub: [`apoio ${n > 1 ? n + ' × ' : ''}${ap.nome} ${B.gas}`, ...sub0].join(' · '), resp: { gas: B.gas, resist: rsv }, extra: [{ g: G.gA, e: ap, n }, ...base] }); });
   return { L: expAuxComTotal(L), K };
 }
@@ -10023,7 +10059,7 @@ async function expAuxiliado(opt){
   if(!temP && !temG && !temS && !temB && !temC && !temD && !temPi){ await aviso('Orçamento auxiliado', 'Os sistemas PRESSURIZAÇÃO, AQUECIMENTO, AQUECIMENTO COM BOILER, RECALQUE, DRENAGEM, PISCINA e SAUNA não estão na Configuração do Express.'); return null; }
   const pS = auxPar('sauna'), pB = auxPar('boiler');   // 04/12: padrões da Configuração do orçamento auxiliado (mod/44d)
   const A = ST._expAux = Object.assign({ banhos: Math.max(1, Math.round(Number(auxPar('press').banhos) || 3)), vz: PRESS_VZ, p: PRESS_P, gas: auxPar('gas').gas || 'GN', press: temP, aquec: temG, sauna: false, boiler: false, recalque: false, drenagem: false, piscina: false, selC: null, selD: null, selP: null, selG: null, selS: null, selB: null }, ST._expAux || {});
-  A.bo = Object.assign({ pos: pB.pos, solar: !!pB.solar, recirc: !!pB.recirc, resist: pB.resist || 'Não', apoio: pB.apoio || 'gas', res: ((A.bo || {}).resist || pB.resist) === 'Sim' ? auxBoilerResPad() : '', vol: null, q: 1, volAuto: true }, A.bo || {});
+  A.bo = Object.assign({ pos: pB.pos, solar: !!pB.solar, recirc: !!pB.recirc, resist: pB.resist || 'Não', apoio: pB.apoio || 'gas', res: ((A.bo || {}).resist || pB.resist) === 'Sim' ? auxBoilerResPad() : '', exist: false, exVol: 0, vol: null, q: 1, volAuto: true }, A.bo || {});
   if(A.bo.apoio === 'eletr' && !A.bo.res) A.bo.res = auxBoilerResPad();
   const pG = auxPar('gas'); A.d = Object.assign({}, pG.banho, A.d || {}); const modo = pG.modo;   // tempo de banho e temperaturas (planilha da Equiper)
   const n2t = (v, d) => v == null || v === '' ? d : String(v).replace('.', ',');
@@ -10133,7 +10169,7 @@ async function expAuxiliado(opt){
       + (L.length ? L.map(o => linha(o, rec && o.id === rec.id, o.id === A.selG, 'xaG', o.kcal >= C.kcalh - 0.5, `${expAuxFmtK(o.kcal)} kcal/h`, `${o.n} aparelho${o.n > 1 ? 's em cascata (MEC)' : ''} de ${expAuxFmtK(o.real)} kcal/h reais`)).join('') : `<p class="muted">Nenhum aquecedor dá ${expAuxFmtK(C.kcalh)} kcal/h com até ${GAS_MAX_UN} aparelhos.</p>`)
       + `<p class="muted" style="font-size:12px;margin:2px 0">Só os modelos que vão em cascata (sistema MEC). Aparelhos = potência ÷ (kcal/h do aparelho × rendimento), da Configuração do orçamento auxiliado. O valor é o do sistema inteiro: instalação, engate, exaustão e, com mais de um aparelho, as peças da cascata do modelo (placa master / cabos).</p>`; }
     if(E.B){ const { L, K, rec } = E.B; const sobra = K ? -K.def : 0;
-      $('#xaResB').innerHTML = contaTxt + (K ? `<div style="margin:4px 0 6px;font-size:13.5px;line-height:1.6">Boiler: <b>${A.bo.q > 1 ? A.bo.q + ' × ' + A.bo.vol + ' = ' : ''}${expAuxFmt(K.V, 0)} L</b> → atende <b id="xaBAt">${expAuxFmt(K.atende, 1)} banhos</b>
+      $('#xaResB').innerHTML = contaTxt + (K ? `<div style="margin:4px 0 6px;font-size:13.5px;line-height:1.6">Boiler${A.bo.exist && A.bo.exVol > 0 ? ' existente do cliente' : ''}: <b>${!(A.bo.exist && A.bo.exVol > 0) && A.bo.q > 1 ? A.bo.q + ' × ' + A.bo.vol + ' = ' : ''}${expAuxFmt(K.V, 0)} L</b> → atende <b id="xaBAt">${expAuxFmt(K.atende, 1)} banhos</b>
           · ${sobra >= 0 ? `sobram ${expAuxFmt(sobra, 0)} L` : `<b style="color:#b45309">faltam ${expAuxFmt(-sobra, 0)} L</b>`} para os ${A.banhos} banhos ·
           no tempo do banho o boiler dá ${expAuxFmt(K.vb, 1)} L/min${A.bo.apoio === 'eletr' ? '' : `<br>Potência de apoio necessária: <b id="xaBKcal">${expAuxFmtK(K.kcalh)} kcal/h</b>${K.kcalh <= 0 ? ' <span class="muted">(o boiler cobre os banhos; o apoio só recupera)</span>' : ''}`}</div>` : '')
       + (!A.bo.vol ? '<p class="muted">Nenhum boiler na Configuração do Express.</p>' : L.length ? L.map(o => linha(o, rec && o.id === rec.id, o.id === A.selB, 'xaBo', o.eletr ? K.def <= 0 : o.kcal >= K.kcalh - 0.5, `${expAuxFmtK(o.kcal)} kcal/h`, `recupera em ${expAuxFmt(o.horas * 60, 0)} min`)).join('')
@@ -10306,8 +10342,8 @@ async function expAuxiliado(opt){
       <div id="xaResG"></div></div>` : ''}
     ${temB && aT() === 'B' ? `<div id="xaTB">${inclui('xaCB', 'boiler', 'o aquecimento com boiler')}${obsBox('B')}${segueBox()}
       <div class="grade">${banhosIn(temP || temG ? '' : 'xaB')}${vzSel(temP || temG ? '' : 'xaV')}${dadosIn()}
-        <label class="campo">Volume do boiler<select id="xaBVol">${auxBoilerVols('').map(v => `<option value="${v}" ${v === A.bo.vol ? 'selected' : ''}>${v} litros</option>`).join('')}</select></label>
-        <label class="campo">Quantos boilers<input id="xaBQ" type="number" min="1" max="10" step="1" value="${A.bo.q}"></label>
+        <label class="campo">Volume do boiler<select id="xaBVol" ${A.bo.exist ? 'disabled' : ''}>${auxBoilerVols('').map(v => `<option value="${v}" ${v === A.bo.vol ? 'selected' : ''}>${v} litros</option>`).join('')}</select></label>
+        <label class="campo">Quantos boilers<input id="xaBQ" type="number" min="1" max="10" step="1" value="${A.bo.q}" ${A.bo.exist ? 'disabled' : ''}></label>
         <label class="campo">Tipo de gás<select data-xagas>${['GN', 'GLP'].map(g => `<option ${g === A.gas ? 'selected' : ''}>${g}</option>`).join('')}</select></label>
         <label class="campo">Posição do boiler<select id="xaBPos">${['Vertical', 'Horizontal'].map(g => `<option ${g === A.bo.pos ? 'selected' : ''}>${g}</option>`).join('')}</select></label>
         <label class="campo">Aquecimento<select id="xaBAp"><option value="gas" ${A.bo.apoio !== 'eletr' ? 'selected' : ''}>Gás (resistência só de reserva)</option><option value="eletr" ${A.bo.apoio === 'eletr' ? 'selected' : ''}>Só resistência elétrica (sem gás)</option></select></label>
@@ -10315,6 +10351,10 @@ async function expAuxiliado(opt){
           : `<label class="campo">Resistência adicional<select id="xaBRes">${['Não', 'Sim'].map(g => `<option ${g === A.bo.resist ? 'selected' : ''}>${g}</option>`).join('')}</select></label>`}</div>
       <div style="display:flex;gap:18px;flex-wrap:wrap;margin:2px 0 6px"><label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="xaBSol" style="width:auto" ${A.bo.solar ? 'checked' : ''}> Com aquecimento solar</label>
         <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="xaBRec" style="width:auto" ${A.bo.recirc ? 'checked' : ''}> Com recirculação / conforto</label></div>
+      <div style="display:flex;gap:8px 16px;align-items:flex-end;flex-wrap:wrap;margin:4px 0 8px;padding:8px 10px;border:1px dashed #cbd5e1;border-radius:9px">
+        <label style="display:flex;gap:6px;align-items:center;font-weight:600"><input type="checkbox" id="xaBEx" style="width:auto" ${A.bo.exist ? 'checked' : ''}> O cliente já tem o boiler</label>
+        <label class="campo" style="margin:0;flex:0 1 220px">Volume do boiler dele (litros)<input id="xaBExV" inputmode="decimal" value="${A.bo.exVol || ''}" placeholder="ex.: 400"></label>
+        <span class="muted" style="font-size:12px;flex:1 1 220px">Marcado: a conta usa esse volume e o pedido leva todo o resto, sem o reservatório. Com o volume preenchido, a proposta online pode oferecer as duas opções (liberar na Configuração da proposta).</span></div>
       <p class="muted" style="font-size:12px;margin:0 0 4px">O volume já vem com o menor boiler que guarda a água quente dos banhos; troque para o volume que for usar e o ERP refaz as contas. Banhos, vazão, gás, tempo e temperaturas valem só para este boiler; marcado "Acompanhar a pressurização", os banhos e a vazão são os da pressurização.</p>
       <div id="xaResB"></div></div>` : ''}
     ${temC && aT() === 'C' ? `<div id="xaTC">${inclui('xaCC', 'recalque', 'o recalque')}${obsBox('C')}
@@ -10381,14 +10421,29 @@ async function expAuxiliado(opt){
       if(!E0 || !E0.sel) return;
       const sis = { k, tipo: T, t: ABAS.find(a => a[0] === T)[1].replace(/^\S+\s/, '') + (u.obs ? ' · ' + u.obs : ''), base: '', v: {}, tt: {}, ctl: {} };
       const poe = (key, ajusta, mantem) => { Object.keys(A).forEach(x => delete A[x]); Object.assign(A, cp(base)); ajusta(); if(!mantem) A[SELK[T]] = null;
-        const E = escolhas(T)[EK[T]]; if(E && E.sel){ sis.v[key] = E.sel.tot; sis.tt[key] = E.sel.t; } };
+        const E = escolhas(T)[EK[T]]; if(E && E.sel){ sis.v[key] = E.sel.tot; sis.tt[key] = E.sel.t; if(E.sel.eletr && E.K && E.K.def > 0) (sis.na = sis.na || {})[key] = 1;
+          if(T === 'P'){ const fam = E.sel.id.slice(2), C = PRESS_CURVAS[fam]; (sis.sp = sis.sp || {})[key] = E.sel.id;   // curva da bomba na proposta
+            if(C){ (sis.cb = sis.cb || {})[key] = [fam, Math.round(pressVazao(fam, A.p))]; (sis.cv = sis.cv || {})[fam] = sis.cv[fam] || { n: C.n, q: C.Q.map(q => Math.round(q * 1000 / 60 * 10) / 10), h: C.H }; } } } };   // na: só resistência e o boiler não guarda a água dos banhos
       if(T === 'P'){ const B = faixaB(base.banhos), V = vzs(base.vz), Pr = pres(base.p); sis.ctl = { b: B, vz: V.map(v => [v, vzNome(v)]), p: Pr };
-        V.forEach(vz => Pr.forEach(p => B.forEach(b => poe(`${b}|${vz}|${p}`, () => { A.banhos = b; A.vz = vz; A.p = p; }))));
-        sis.base = `${base.banhos}|${base.vz}|${base.p}`; }
+        /* 09/12 (Júlio: "quero que apareça a curva da bomba na proposta online também, deixa trocar para uma bomba abaixo para poder ver onde
+           está o ponto de operação dentro da curva"): 4ª parte da chave, 0 = bomba indicada, 1 = uma bomba abaixo (a anterior da lista) */
+        sis.ctl.m = 1;
+        V.forEach(vz => Pr.forEach(p => { const L = expAuxBombas(p, vz); B.forEach(b => { poe(`${b}|${vz}|${p}|0`, () => { A.banhos = b; A.vz = vz; A.p = p; });
+          const r = expAuxRecBomba(L, b), lo = r && L.indexOf(r) > 0 ? L[L.indexOf(r) - 1] : null;
+          if(lo) poe(`${b}|${vz}|${p}|1`, () => { A.banhos = b; A.vz = vz; A.p = p; A.selP = lo.id; }, true); }); }));
+        const Lb = expAuxBombas(base.p, base.vz), rb = expAuxRecBomba(Lb, base.banhos), ib = rb ? Lb.indexOf(rb) : -1;
+        sis.base = `${base.banhos}|${base.vz}|${base.p}|${ib > 0 && base.selP && Lb[ib - 1].id === base.selP ? 1 : 0}`; }
       else if(T === 'G' || T === 'B'){ const segue = !!(base.segue && tPress), P = segue ? P0() : base, B = faixaB(P.banhos), V = vzs(P.vz);
         sis.ctl = segue ? { segue: tPress } : { b: B, vz: V.map(v => [v, vzNome(v)]) };
-        V.forEach(vz => B.forEach(b => poe(`${b}|${vz}`, () => { A.banhos = b; A.vz = vz; })));
-        sis.base = `${base.banhos}|${base.vz}`; }
+        // 09/12: boiler com o volume do boiler do cliente preenchido → 3ª parte da chave: 0 = boiler novo, 1 = usar o do cliente
+        // 09/12 (Júlio: "cliente tem que poder desativar o apoio a gás do boiler também… caso não atenda só com a resistência, tem que
+        // aparecer pra ele a mensagem dizendo que o boiler não atende"): mais uma parte, 0 = com gás, 1 = só resistência elétrica
+        const exV = T === 'B' ? Number((base.bo || {}).exVol) || 0 : 0, exs = exV > 0 ? [0, 1] : [null], sx = x => x == null ? '' : '|' + x;
+        const aps = T === 'B' && auxBoilerRes().length ? [0, 1] : [null];
+        if(exV > 0) sis.ctl.ex = { vol: exV }; if(aps[0] != null) sis.ctl.ap = 1;
+        V.forEach(vz => B.forEach(b => exs.forEach(x => aps.forEach(ap => poe(`${b}|${vz}${sx(x)}${sx(ap)}`, () => { A.banhos = b; A.vz = vz; if(x != null) A.bo.exist = x === 1;
+          if(ap != null){ A.bo.apoio = ap === 1 ? 'eletr' : 'gas'; if(ap === 1 && !A.bo.res) A.bo.res = auxBoilerResPad(); } })))));
+        sis.base = `${base.banhos}|${base.vz}${sx(exV > 0 ? (base.bo.exist ? 1 : 0) : null)}${sx(aps[0] != null ? (base.bo.apoio === 'eletr' ? 1 : 0) : null)}`; }
       if(sis.base || T === 'C' || T === 'D' || T === 'S'){ poe(sis.base, () => {}, true);   // a opção orçada: com o modelo que foi escolhido
         if(sis.v[sis.base] != null) out.push(sis); } }));
     Object.keys(A).forEach(x => delete A[x]); Object.assign(A, cp(salvo));
@@ -10432,9 +10487,9 @@ async function expAuxiliado(opt){
     if(t && t.dataset && t.dataset.xat && t.value.trim() !== '' && !isNaN(num(t.value))) A.d[t.dataset.xat] = num(t.value);
     if($('#xaPr')) A.p = Math.max(0.5, Math.min(6, num($('#xaPr').value) || PRESS_P)); const gEl = t && t.dataset && 'xagas' in t.dataset ? t : document.querySelector('[data-xagas]'); if(gEl) A.gas = gEl.value;
     if($('#xaBPos')){ const mx = t && (t.id === 'xaBVol' || t.id === 'xaBQ');   // mexeu no volume → deixa de sugerir
-      const nr = auxBoilerRes().length, ap = $('#xaBAp') ? $('#xaBAp').value : A.bo.apoio, rv = $('#xaBRes') ? $('#xaBRes').value : '', ap0 = A.bo.apoio;
-      A.bo = { pos: $('#xaBPos').value, solar: $('#xaBSol').checked, recirc: $('#xaBRec').checked, resist: nr ? (rv ? 'Sim' : 'Não') : rv, apoio: ap, res: nr ? (rv || (ap === 'eletr' ? auxBoilerResPad() : '')) : A.bo.res,   // mesma ordem do estado inicial (a comparação é por texto)
-        vol: Number($('#xaBVol').value) || A.bo.vol, q: Math.max(1, Math.min(10, Math.round(num($('#xaBQ').value) || 1))), volAuto: mx ? false : A.bo.volAuto }; if(ap !== ap0) setTimeout(monta, 0); }   // trocou gás ↔ só resistência: a lista de resistências muda
+      const nr = auxBoilerRes().length, ap = $('#xaBAp') ? $('#xaBAp').value : A.bo.apoio, rv = $('#xaBRes') ? $('#xaBRes').value : '', ap0 = A.bo.apoio, ex0 = !!A.bo.exist;
+      A.bo = { pos: $('#xaBPos').value, solar: $('#xaBSol').checked, recirc: $('#xaBRec').checked, resist: nr ? (rv ? 'Sim' : 'Não') : rv, apoio: ap, res: nr ? (rv || (ap === 'eletr' ? auxBoilerResPad() : '')) : A.bo.res, exist: $('#xaBEx') ? $('#xaBEx').checked : !!A.bo.exist, exVol: $('#xaBExV') ? num($('#xaBExV').value) || 0 : A.bo.exVol || 0,   // mesma ordem do estado inicial (a comparação é por texto)
+        vol: Number($('#xaBVol').value) || A.bo.vol, q: Math.max(1, Math.min(10, Math.round(num($('#xaBQ').value) || 1))), volAuto: mx ? false : A.bo.volAuto }; if(ap !== ap0 || A.bo.exist !== ex0) setTimeout(monta, 0); }   // trocou gás ↔ só resistência: a lista de resistências muda
     /* 08/12: só a aba aberta está na tela — a marca "Incluir" das outras fica como está */
     [['#xaCP', 'press'], ['#xaCG', 'aquec'], ['#xaCS', 'sauna'], ['#xaCB', 'boiler'], ['#xaCC', 'recalque'], ['#xaCD', 'drenagem']].forEach(([id, k]) => { if($(id)) A[k] = $(id).checked; });
     { const u = uDe(A.aba); if(u && $('#xaObs')) u.obs = $('#xaObs').value.trim(); }
@@ -10473,7 +10528,7 @@ async function expAuxiliado(opt){
     if(t && t.dataset && (t.dataset.xas === 'vmodo' || t.dataset.xas === 'bmodo')) return refazLista(t.dataset.xas === 'vmodo' ? 'vidros' : 'bancos');   // campos do modo novo
     document.querySelectorAll('[data-xaln]').forEach(el => { const [k, i] = el.dataset.xaln.split(':'), x = sa[k][+i]; if(x) el.textContent = k === 'vidros' ? `${expAuxFmt(expAuxVidro(x, sa.vmodo))} m²` : `${expAuxFmt(expAuxBanco(x, sa.bmodo))} m³`; });
     desenha(); };
-  const liga = () => { document.querySelectorAll('#xaB,#xaPr,#xaCP,#xaCG,#xaCS,#xaCB,#xaBPos,#xaBAp,#xaBRes,#xaBSol,#xaBRec,#xaBVol,#xaBQ,#xaCC,#xaCD,#xaCPi,[data-xrc],[data-xdr],[data-xpi],[data-xpk],[data-xpo],#xaObs,#xaSegue,[data-xagas],[data-xav],[data-xat],[data-xab],[data-xas],[data-xai],[data-xac]').forEach(el => { el.oninput = le; el.onchange = le; });
+  const liga = () => { document.querySelectorAll('#xaB,#xaPr,#xaCP,#xaCG,#xaCS,#xaCB,#xaBPos,#xaBAp,#xaBRes,#xaBEx,#xaBExV,#xaBSol,#xaBRec,#xaBVol,#xaBQ,#xaCC,#xaCD,#xaCPi,[data-xrc],[data-xdr],[data-xpi],[data-xpk],[data-xpo],#xaObs,#xaSegue,[data-xagas],[data-xav],[data-xat],[data-xab],[data-xas],[data-xai],[data-xac]').forEach(el => { el.oninput = le; el.onchange = le; });
     document.querySelectorAll('[data-xaaba]').forEach(b => b.onclick = () => { if(b.dataset.xaaba === A.aba) return; le(); guarda(); A.aba = b.dataset.xaaba;
       const u = uDe(A.aba); if(u) carrega(aT(), u); monta(); const m = $('#mTxt'); if(m) m.scrollTop = 0; });
     if($('#xaNovaAba')) $('#xaNovaAba').onchange = e => novaAba(e.target.value);
@@ -10519,7 +10574,7 @@ async function expAuxiliado(opt){
   todas((T, u, i, e, E) => { const n0 = out.length;
   if(A.press && E.P && E.P.sel){ const o = E.P.sel; out.push({ k: 'press', sis: o.sis, g: o.g, e: o.e, n: o.n, nota: `${A.banhos} banho(s) de ${A.vz} L/min a ${String(A.p).replace('.', ',')} bar` }); }
   if(A.aquec && E.G && E.G.sel){ const o = E.G.sel; out.push({ k: 'aquec', sis: o.sis, g: o.g, e: o.e, n: o.n, resp: o.resp, nota: `${A.banhos} banho(s) de ${A.vz} L/min a ${expAuxFmt(E.C.tmix, 1)} °C (fria ${expAuxFmt(E.C.taf, 1)} °C): ${expAuxFmtK(E.C.kcalh)} kcal/h${o.n > 1 ? ', cascata MEC' : ''}` }); }
-  if(A.boiler && E.B && E.B.sel){ const o = E.B.sel; out.push({ k: 'boiler', sis: o.sis, g: o.g, e: o.e, n: o.q, resp: o.resp, extra: o.extra, nota: `${A.banhos} banho(s) de ${A.vz} L/min, ${expAuxFmt(E.C.tempo, 1)} min a ${expAuxFmt(E.C.tmix, 1)} °C; boiler ${o.q > 1 ? o.q + ' × ' : ''}${o.l} L ${String(A.bo.pos).toLowerCase()} atende ${expAuxFmt(E.B.K.atende, 1)} banhos; ${o.eletr ? `recupera em ${expAuxFmt(o.horas * 60, 0)} min` : `apoio ${expAuxFmtK(E.B.K.kcalh)} kcal/h`} (${o.sub})` }); }
+  if(A.boiler && E.B && E.B.sel){ const o = E.B.sel; out.push({ k: 'boiler', sis: o.sis, g: o.g, e: o.e, n: o.q, semEq: o.semEq, resp: o.resp, extra: o.extra, nota: `${A.banhos} banho(s) de ${A.vz} L/min, ${expAuxFmt(E.C.tempo, 1)} min a ${expAuxFmt(E.C.tmix, 1)} °C; ${o.semEq ? `boiler existente do cliente ${expAuxFmt(o.exV, 0)} L (sem o reservatório no pedido)` : `boiler ${o.q > 1 ? o.q + ' × ' : ''}${o.l} L ${String(A.bo.pos).toLowerCase()}`} atende ${expAuxFmt(E.B.K.atende, 1)} banhos; ${o.eletr ? `recupera em ${expAuxFmt(o.horas * 60, 0)} min` : `apoio ${expAuxFmtK(E.B.K.kcalh)} kcal/h`} (${o.sub})` }); }
   if(A.recalque && E.Rc && E.Rc.sel){ const o = E.Rc.sel, rc = A.rc; out.push({ k: 'recalque', sis: o.sis, g: o.g, e: o.e, n: o.n, resp: o.resp, nota: `recalque ${expAuxFmt(expAuxN(rc.q))} m³/h a ${expAuxFmt(expAuxN(rc.h), 1)} m (a bomba dá ${expAuxFmt(o.qa, 1)} m³/h)${rc.temCx && expAuxN(rc.cx) > 0 ? `; caixa de ${expAuxFmt(expAuxN(rc.cx), 0)} L enche em ${recTempo(expAuxN(rc.cx), o.qa)}` : ''}` }); }
   if(A.drenagem && E.Dr && E.Dr.sel){ const o = E.Dr.sel; out.push({ k: 'drenagem', sis: o.sis, g: o.g, e: o.e, n: o.n, resp: o.resp, nota: `drenagem ${expAuxFmt(expAuxN(A.dr.q))} m³/h a ${expAuxFmt(expAuxN(A.dr.h), 1)} m (a bomba dá ${expAuxFmt(o.qa, 1)} m³/h)` }); }
   if(A.sauna && E.S && E.S.sel){ const o = E.S.sel; out.push({ k: 'sauna', sis: o.sis, g: o.g, e: o.e, n: 1, extra: o.extra, nota: `sauna ${sa.tipo.toLowerCase()}, região ${sa.regiao.toLowerCase()}, ${expAuxFmt(E.S.V.v)} m³ (${E.S.V.txt})` }); }

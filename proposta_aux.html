@@ -220,6 +220,12 @@ footer b{color:var(--band-ink)}
 .aq{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end;width:100%}
 .aqinfo{flex:1 1 220px;display:grid;align-content:center;gap:2px;border-left:3px solid var(--red);background:var(--surface);border-radius:8px;padding:8px 12px;font-size:13.5px;color:var(--muted)}
 .aqinfo b{color:var(--ink);font-family:var(--f-display)}
+.curva{flex:1 1 100%;border:1px solid var(--line);border-radius:10px;padding:8px 10px;background:var(--surface)}
+.curva .ct{display:flex;gap:6px 10px;flex-wrap:wrap;align-items:baseline;font-size:13px;color:var(--muted)}
+.curva .ct b{color:var(--ink)}
+.curva .ct .falta{color:#b91c1c;font-weight:700}
+.curva{min-width:0;max-width:100%;box-sizing:border-box}.curva svg{width:100%;height:auto;display:block}
+.curva p{margin:2px 0 0;font-size:12px;color:var(--muted)}
 .aqinfo .big{font-size:15px;color:var(--ink)}
 .sis .card-head h3{font-size:18px}
 .sis .mod{font-family:var(--f-display);font-weight:700;font-size:15px;color:var(--ink);margin-top:2px}
@@ -324,9 +330,9 @@ const nf = v => String(v).replace('.', ',');
 const horas = h => h == null ? '' : h >= 48 ? `${Math.floor(h / 24)} dia${Math.floor(h / 24) > 1 ? 's' : ''} e ${Math.round(h % 24)} h` : h >= 10 ? Math.round(h) + ' horas' : nf(Math.round(h * 10) / 10) + ' horas';
 
 let R, D, SYS = [], E = {}, travada = false;
-/* estado de cada sistema: on (incluído) e a chave da opção (b|vz|p, b|vz, aquecedor|opcionais) */
-const chave = s => { const e = E[s.k]; if(s.tipo === 'P') return `${e.b}|${e.vz}|${e.p}`;
-  if(s.tipo === 'G' || s.tipo === 'B'){ if(s.ctl.segue){ const p = E[s.ctl.segue]; return p ? `${p.b}|${p.vz}` : s.base; } return `${e.b}|${e.vz}`; }
+/* estado de cada sistema: on (incluído) e a chave da opção (b|vz|p, b|vz[|boiler do cliente 0/1], piscina: temperatura|aquecedor|opcionais|bicos) */
+const chave = s => { const e = E[s.k]; if(s.tipo === 'P') return `${e.b}|${e.vz}|${e.p}${s.ctl.m ? '|' + e.m : ''}`;
+  if(s.tipo === 'G' || s.tipo === 'B'){ const x = (s.ctl.ex ? '|' + e.ex : '') + (s.ctl.ap ? '|' + e.ap : ''); if(s.ctl.segue){ const p = E[s.ctl.segue]; return p ? `${p.b}|${p.vz}${x}` : s.base; } return `${e.b}|${e.vz}${x}`; }
   if(s.tipo === 'Pi'){ const b = s.base.split('|'); return `${e.h === 'sem' ? b[0] : e.t}|${e.h}|${(s.ctl.op || []).map(o => e.op[o[0]] ? '1' : '0').join('')}|${e.op.hidro ? e.bi : b[3]}`; }
   return s.base; };
 /* piscina: soma as partes publicadas (a mesma conta que o banco refaz na aprovação) */
@@ -335,9 +341,33 @@ const valorDe = (s, k) => { if(!s.pv) return s.v[k];
   for(let j = 0; j < ops.length; j++){ if(bits[j] !== '1') continue; const m = ops[j][0], x = m === 'hidro' ? ((s.ph || {})[h] || {})[bi] : ((s.pd || {})[h] || {})[m]; if(x == null) return null; v += x; }
   return v; };
 const valor = s => valorDe(s, chave(s));
+/* 09/12: curva da bomba (uma bomba, do fabricante) com a pressão (tracejada), o ponto pedido (●) e o que a bomba dá nessa pressão (○) */
+const curvaSvg = s => { const e = E[s.k], cb = (s.cb || {})[chave(s)], C = cb && (s.cv || {})[cb[0]]; if(!C) return '<p>Curva desta bomba não disponível.</p>';
+  const W = 420, H = 230, ml = 40, mr = 10, mt = 12, mb = 36, pw = W - ml - mr, ph = H - mt - mb, hT = e.p * 10.2, qB = cb[1], qP = e.b * e.vz, ok = qB >= qP;
+  const xMax = Math.max(C.q[C.q.length - 1], qP, qB) * 1.08, yMax = Math.max(...C.h, hT) * 1.12, X = v => ml + v / xMax * pw, Y = v => mt + ph - v / yMax * ph, f = v => Math.round(v).toLocaleString('pt-BR');
+  const passo = (m, n) => { const r = m / n, k = 10 ** Math.floor(Math.log10(r)); return [1, 2, 5, 10].find(x => x * k >= r) * k; }, sx = passo(xMax, 6), sy = passo(yMax, 5), gx = [], gy = [];
+  for(let v = 0; v <= xMax; v += sx) gx.push(v); for(let v = 0; v <= yMax; v += sy) gy.push(v);
+  const ink = 'var(--ink)', mut = 'var(--muted)', cor = '#2563eb', lado = x => x > ml + pw * 0.6 ? 'end' : 'start', dx = x => lado(x) === 'end' ? -10 : 10;
+  return `<div class="ct"><b>Curva da bomba ${esc(C.n)}</b><span>· ${ok ? '✓ atende' : '<span class="falta">✕ não atende</span>'}: pedido ${f(qP)} L/min, a bomba dá ${f(qB)} L/min a ${nf(e.p)} bar</span></div>
+    <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Curva da bomba ${esc(C.n)} com o ponto de operação">
+      ${gy.map(v => `<line x1="${ml}" x2="${ml + pw}" y1="${Y(v)}" y2="${Y(v)}" stroke="#e5e7eb"/><text x="${ml - 6}" y="${Y(v) + 4}" text-anchor="end" font-size="11" fill="${mut}">${f(v)}</text>`).join('')}
+      ${gx.map(v => `<text x="${X(v)}" y="${mt + ph + 15}" text-anchor="middle" font-size="11" fill="${mut}">${f(v)}</text>`).join('')}
+      <line x1="${ml}" x2="${ml + pw}" y1="${mt + ph}" y2="${mt + ph}" stroke="#9ca3af"/>
+      <text x="${ml + pw / 2}" y="${H - 4}" text-anchor="middle" font-size="11" fill="${mut}">Vazão (L/min)</text>
+      <text x="12" y="${mt + ph / 2}" text-anchor="middle" font-size="11" fill="${mut}" transform="rotate(-90 12 ${mt + ph / 2})">Altura (m)</text>
+      <line x1="${ml}" x2="${ml + pw}" y1="${Y(hT)}" y2="${Y(hT)}" stroke="#6b7280" stroke-width="1.5" stroke-dasharray="5 4"/>
+      <text x="${ml + 6}" y="${Y(hT) + 15}" font-size="11" fill="${ink}">${nf(e.p)} bar</text>
+      <polyline points="${C.q.map((q, j) => X(q) + ',' + Y(C.h[j])).join(' ')}" fill="none" stroke="${cor}" stroke-width="2" stroke-linejoin="round"/>
+      <line x1="${X(qP)}" x2="${X(qP)}" y1="${Y(hT)}" y2="${mt + ph}" stroke="${ink}" stroke-dasharray="2 3"/>
+      ${qB > 0 ? `<circle cx="${X(qB)}" cy="${Y(hT)}" r="5" fill="#fff" stroke="${cor}" stroke-width="2"/><text x="${X(qB) + dx(X(qB))}" y="${Y(hT) + 18}" text-anchor="${lado(X(qB))}" font-size="11" fill="${ink}">○ bomba: ${f(qB)} L/min</text>` : ''}
+      <circle cx="${X(qP)}" cy="${Y(hT)}" r="6" fill="${ok ? ink : '#b91c1c'}" stroke="#fff" stroke-width="2"/>
+      <text x="${X(qP) + dx(X(qP))}" y="${Y(hT) - 10}" text-anchor="${lado(X(qP))}" font-size="12" font-weight="700" fill="${ok ? ink : '#b91c1c'}">● pedido: ${e.b} × ${e.vz} = ${f(qP)} L/min</text></svg>
+    <p>${ok ? 'O ponto pedido fica embaixo da curva: a bomba atende.' : 'O ponto pedido fica fora da curva: nessa pressão esta bomba não entrega essa vazão.'}</p>`; };
 const doBase = s => { const k = s.base.split('|'), e = { on: true };
   if(s.tipo === 'P'){ e.b = +k[0]; e.vz = +k[1]; e.p = +k[2]; }
   else if((s.tipo === 'G' || s.tipo === 'B') && !s.ctl.segue){ e.b = +k[0]; e.vz = +k[1]; }
+  if(s.tipo === 'P' && s.ctl.m) e.m = +k[3];   // 09/12: 0 = bomba indicada, 1 = uma bomba abaixo
+  if(s.tipo === 'G' || s.tipo === 'B'){ let j = 2; if(s.ctl.ex) e.ex = +k[j++]; if(s.ctl.ap) e.ap = +k[j++]; }   // 09/12: boiler do cliente (0/1) e só resistência (0/1)
   else if(s.tipo === 'Pi'){ e.t = +k[0]; e.h = k[1]; e.op = {}; (s.ctl.op || []).forEach((o, j) => e.op[o[0]] = k[2][j] === '1'); e.bi = +k[3]; }
   return e; };
 const daChave = (s, k, on) => { const e = doBase(Object.assign({}, s, { base: k || s.base })); e.on = on !== false; return e; };
@@ -376,26 +406,29 @@ function montar(){
   $('#hData').textContent = D.data ? dataBR(D.data) : '';
   $('#hCli').innerHTML = `<small>Cliente</small><strong>${esc(D.cliente)}</strong>${R.validade ? `<span>Válida até ${dataBR(R.validade)}</span>` : ''}${D.vendedor ? `<span>Consultor: ${esc(D.vendedor)}</span>` : ''}`;
   $('#fNum').textContent = D.cliente;
-  const sel = (k, val, ops, rot) => `<label>${rot}<select data-k="${esc(k)}" ${travada ? 'disabled' : ''}>${ops.map(([v, n]) => `<option value="${esc(v)}" ${String(v) === String(val) ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>`;
-  $('#groups').innerHTML = SYS.map((s, i) => { const e = E[s.k], c = s.ctl || {};
+  const sel = (k, val, ops, rot, fx) => `<label>${rot}<select data-k="${esc(k)}" ${travada || fx ? 'disabled' : ''}>${ops.map(([v, n]) => `<option value="${esc(v)}" ${String(v) === String(val) ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>`;
+  $('#groups').innerHTML = SYS.map((s, i) => { const e = E[s.k], c = s.ctl || {}, tv = s.trava || {};   // trava: o que o consultor deixou fixo (Configuração da proposta)
     let aj = '';
-    if(s.tipo === 'P') aj = sel(s.k + ':b', e.b, c.b.map(b => [b, b + (b === 1 ? ' banho' : ' banhos')]), 'Banhos ao mesmo tempo') + sel(s.k + ':vz', e.vz, c.vz, 'Tipo de chuveiro') + sel(s.k + ':p', e.p, c.p.map(p => [p, nf(p) + ' bar']), 'Pressão');
-    else if((s.tipo === 'G' || s.tipo === 'B') && !c.segue) aj = sel(s.k + ':b', e.b, c.b.map(b => [b, b + (b === 1 ? ' banho' : ' banhos')]), 'Banhos ao mesmo tempo') + sel(s.k + ':vz', e.vz, c.vz, 'Tipo de chuveiro');
+    if(s.tipo === 'P') aj = sel(s.k + ':b', e.b, c.b.map(b => [b, b + (b === 1 ? ' banho' : ' banhos')]), 'Banhos ao mesmo tempo', tv.b) + sel(s.k + ':vz', e.vz, c.vz, 'Tipo de chuveiro', tv.vz) + sel(s.k + ':p', e.p, c.p.map(p => [p, nf(p) + ' bar']), 'Pressão', tv.p)
+      + (c.m ? sel(s.k + ':m', e.m, [[0, 'Indicada'], [1, 'Uma bomba abaixo']], 'Bomba', tv.m) : '') + (s.cb ? `<div class="curva" data-cv="${i}"></div>` : '');
+    else if((s.tipo === 'G' || s.tipo === 'B') && !c.segue) aj = sel(s.k + ':b', e.b, c.b.map(b => [b, b + (b === 1 ? ' banho' : ' banhos')]), 'Banhos ao mesmo tempo', tv.b) + sel(s.k + ':vz', e.vz, c.vz, 'Tipo de chuveiro', tv.vz);
     else if(c.segue) aj = `<span class="info" data-segue="${esc(s.k)}"></span>`;
+    if((s.tipo === 'G' || s.tipo === 'B') && c.ex) aj += sel(s.k + ':ex', e.ex, [[0, 'Boiler novo (incluso)'], [1, `Usar o boiler que já tenho (${nf(c.ex.vol)} L)`]], 'Boiler', tv.ex);
+    if(s.tipo === 'B' && c.ap) aj += sel(s.k + ':ap', e.ap, [[0, 'A gás (resistência elétrica de reserva)'], [1, 'Só resistência elétrica (sem gás)']], 'Aquecimento', tv.ap);
     else if(s.tipo === 'Pi'){
       if(Object.keys(c.aq || {}).length){ const L = (c.aq[e.t] || []), a = aqDe(s, e.h, e.t), [n, mod] = bombas(a && a[1]);
-        aj += `<div class="aq">${e.h !== 'sem' ? sel(s.k + ':t', e.t, c.temps.filter(t => (c.aq[t] || []).length).map(t => [t, t + ' °C' + (t === c.rec ? ' (recomendado)' : '')]), 'Temperatura desejada') : ''}
-          ${sel(s.k + ':h', e.h, [...L.map(x => [x[0], x[1] + (x[3] ? ' (indicada)' : '')]), ['sem', 'Sem aquecimento']], 'Bomba de calor')}
+        aj += `<div class="aq">${e.h !== 'sem' ? sel(s.k + ':t', e.t, c.temps.filter(t => (c.aq[t] || []).length).map(t => [t, t + ' °C' + (t === c.rec ? ' (recomendado)' : '')]), 'Temperatura desejada', tv.t) : ''}
+          ${sel(s.k + ':h', e.h, [...L.map(x => [x[0], x[1] + (x[3] ? ' (indicada)' : '')]), ['sem', 'Sem aquecimento']], 'Bomba de calor', tv.t)}
           <div class="aqinfo">${e.h === 'sem' ? '<span class="big">Sem aquecimento</span><span>A água fica na temperatura do ambiente.</span>'
             : `<span class="big"><b>${n} bomba${n > 1 ? 's' : ''} de calor</b> · ${esc(mod)}</span><span>Mantém a água a <b>${e.t} °C</b>${a && a[2] != null ? ` · aquece 10 °C em cerca de <b>${horas(a[2])}</b>` : ''}</span>`}</div></div>`; }
-      if((c.op || []).length) aj += `<div class="grp"><span>Opcionais</span><div class="ops">${c.op.map(o => `<label class="chk"><input type="checkbox" data-op="${esc(s.k)}:${esc(o[0])}" ${e.op[o[0]] ? 'checked' : ''} ${travada ? 'disabled' : ''}>${esc(o[1])}</label>`).join('')}</div></div>`;
+      if((c.op || []).length) aj += `<div class="grp"><span>Opcionais</span><div class="ops">${c.op.map(o => `<label class="chk"><input type="checkbox" data-op="${esc(s.k)}:${esc(o[0])}" ${e.op[o[0]] ? 'checked' : ''} ${travada || tv.op ? 'disabled' : ''}>${esc(o[1])}</label>`).join('')}</div></div>`;
       if(e.op.hidro){ const B = (c.bicos || []).filter(b => ((s.ph || {})[e.h] || {})[b] != null);
-        aj += `<div class="aq">${sel(s.k + ':bi', e.bi, B.map(b => [b, b + ' bicos']), 'Bicos de hidromassagem')}<div class="aqinfo"><span class="big"><b>Bombas da hidromassagem</b></span><span>${esc((s.ht || {})[e.bi] || 'escolha a quantidade de bicos')}</span></div></div>`; } }
+        aj += `<div class="aq">${sel(s.k + ':bi', e.bi, B.map(b => [b, b + ' bicos']), 'Bicos de hidromassagem', tv.bi)}<div class="aqinfo"><span class="big"><b>Bombas da hidromassagem</b></span><span>${esc((s.ht || {})[e.bi] || 'escolha a quantidade de bicos')}</span></div></div>`; } }
     return `<article class="card sis" data-s="${i}"><div class="card-main">
       <div class="card-body"><div class="card-head"><div><h3>${esc(s.t)}</h3><div class="mod" data-mod="${i}"></div><div class="ped">Orçamento nº ${esc(s.num)}</div></div>
         <div class="val"><b data-val="${i}"></b><small data-dif="${i}"></small></div>
-        <label class="sw-label"><span class="sw"><input type="checkbox" data-on="${i}" ${travada ? 'disabled' : ''} aria-label="Incluir ${esc(s.t)}"><i></i></span></label></div>
-        <p>${esc(s.d)}</p><div class="aviso-op" data-av="${i}" hidden>Essa combinação não foi calculada. Escolha outra ou peça a alteração.</div></div></div>
+        <label class="sw-label"><span class="sw"><input type="checkbox" data-on="${i}" ${travada || tv.on ? 'disabled' : ''} aria-label="Incluir ${esc(s.t)}"><i></i></span></label></div>
+        <p>${esc(s.d)}</p><div class="aviso-op" data-na="${i}" hidden>Só com a resistência elétrica este boiler não atende os banhos ao mesmo tempo escolhidos: a água quente acaba antes. Mantenha o aquecimento a gás ou fale com o consultor.</div><div class="aviso-op" data-av="${i}" hidden>Essa combinação não foi calculada. Escolha outra ou peça a alteração.</div></div></div>
       ${aj ? `<div class="ajustes">${aj}</div>` : ''}</article>`; }).join('');
   document.querySelectorAll('[data-on]').forEach(x => x.onchange = () => { E[SYS[+x.dataset.on].k].on = x.checked; render(); });
   document.querySelectorAll('select[data-k]').forEach(x => x.onchange = () => { const [k, c] = [x.dataset.k.slice(0, x.dataset.k.lastIndexOf(':')), x.dataset.k.split(':').pop()];
@@ -423,6 +456,8 @@ function render(){
     document.querySelector(`[data-mod="${i}"]`).textContent = modelo(s);
     const d = v != null && v !== b ? v - b : 0; document.querySelector(`[data-dif="${i}"]`).textContent = d ? (d > 0 ? '+ ' : '− ') + brl(Math.abs(d)) + ' do orçado' : 'como orçado';
     const sem = on && v == null; document.querySelector(`[data-av="${i}"]`).hidden = !sem; if(sem) falta = true;
+    const cvx = card.querySelector('[data-cv]'); if(cvx) cvx.innerHTML = curvaSvg(s);
+    document.querySelector(`[data-na="${i}"]`).hidden = !(on && s.na && s.na[chave(s)]);
     const sg = card.querySelector('[data-segue]'); if(sg){ const p = E[s.ctl.segue]; sg.textContent = p ? `Acompanha a pressurização: ${p.b} banho${p.b === 1 ? '' : 's'} ao mesmo tempo.` : ''; } });
   const L = SYS.filter(s => E[s.k].on), bruto = totalBruto(), dsc = desconto(bruto), tot = bruto - dsc;
   $('#count').textContent = `${L.length} de ${SYS.length} sistema${SYS.length === 1 ? '' : 's'}`;
