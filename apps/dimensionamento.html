@@ -7911,9 +7911,123 @@ async function rvAcao(a){
 // app → Revit: {formato:"equiper-dimensionamento", versao:1, cliente, revisao, aprovado, aprovadoPor, dataAprovacao, gerado,
 //   quadros:[{nome, alimentadoPor, correnteDemanda, ok, avisos, alimentador:{fase, neutro, terra, paralelos, polos, disjuntor, eletroduto, texto, comprimento, quedaTrecho, quedaAcumulada, autotrafo}}]}
 function alExportarRevit(){ const r = alDadosRevit(); if(!r) return;
-  const url = URL.createObjectURL(new Blob([r.texto], {type:"application/json"}));
-  const a = document.createElement("a"); a.href = url; a.download = r.nome; document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(url), 1000);
-  aviso(`${r.nome} baixado${r.aprov ? "" : " · atenção: o cálculo dos alimentadores não está aprovado"}. No Revit: aba Equiper EL → Receber do Dimensionamento.`, !r.aprov);
+  const baixar = (nome, texto, tipo) => { const url = URL.createObjectURL(new Blob([texto], {type:tipo}));
+    const a = document.createElement("a"); a.href = url; a.download = nome; document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(url), 1500); };
+  baixar(r.nome, r.texto, "application/json");
+  let dx = null; try{ dx = alDiagramaDxf(); }catch(e){ console.error(e); }      // o desenho do diagrama vai junto, para pôr na folha do Revit
+  if(dx) setTimeout(()=>baixar(dx.nome, dx.texto, "application/dxf"), 400);
+  aviso(`${r.nome}${dx ? ` e ${dx.nome}` : ""} baixado${dx ? "s" : ""}${r.aprov ? "" : " · atenção: o cálculo dos alimentadores não está aprovado"}. No Revit: aba Equiper EL → Receber do Dimensionamento${dx ? "; o diagrama vai na folha por Inserir → Importar CAD (unidades: milímetro)" : ""}.`, !r.aprov);
+}
+/* ---------- Diagrama dos alimentadores em DXF, para pôr na folha do Revit (Inserir → Importar CAD) ---------- */
+// O mesmo desenho da tela (sem as partes de arrastar) vira linhas e textos de CAD. DXF R12 só com letras ASCII
+// (acentos como \U+00E7), em milímetros de papel: 1 px do desenho = 0,25 mm (textos de 2 a 3 mm de altura).
+// Arial com 88 % da largura: a letra da tela (Barlow) é mais estreita, e assim os textos cabem nos mesmos lugares.
+const DXF_MM = 0.25, DXF_LARG = 0.88;
+function alDiagramaDxf(){
+  const its = alItens(); if(!its.length) return null;
+  const R = Object.fromEntries(S.dem.quadros.map(q=>[q.id, calcDemQ(q.id)]));
+  const texto = svgParaDxf(dmDiagrama(R, false, alRotulosDe(its)), "DIAGRAMA DE ALIMENTAÇÃO DOS QUADROS", "Esquema sem escala");
+  if(!texto) return null;
+  return {nome: `${((S.obra.cliente||"").trim() || "Sem cliente")} - diagrama dos alimentadores para o Revit.dxf`.replace(/[\\/:*?"<>|]+/g, "-"), texto};
+}
+function svgParaDxf(svgTxt, titulo, sub){
+  const cx = document.createElement("div");
+  cx.style.cssText = "position:fixed;left:-100000px;top:0;visibility:hidden;pointer-events:none";
+  cx.innerHTML = svgTxt; document.body.appendChild(cx);
+  try{
+    const svg = cx.querySelector("svg"); if(!svg) return null;
+    const vb = String(svg.getAttribute("viewBox")||"").trim().split(/[\s,]+/).map(Number);
+    if(vb.length < 4 || vb.some(v=>!isFinite(v))) return null;
+    const k = DXF_MM, X = x => (x - vb[0]) * k, Y = y => (vb[1] + vb[3] - y) * k;   // SVG (y para baixo, px) → DXF (y para cima, mm)
+    const nf = v => { const r = Math.round(v*1000)/1000; return Object.is(r, -0) ? "0" : String(r); };
+    const asc = s => Array.from(String(s)).map(ch=>{ const c = ch.codePointAt(0); return c < 32 ? " " : c < 127 ? ch : c > 0xFFFF ? "?" : "\\U+" + c.toString(16).toUpperCase().padStart(4, "0"); }).join("");
+    const rgb = v => { const m = String(v||"").match(/rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:[,\s/]+([\d.]+%?))?/); return m && (m[4]==null || parseFloat(m[4]) > 0) ? [+m[1], +m[2], +m[3]] : null; };
+    const claro = c => !!c && Math.min(...c) > 225;
+    const aci = c => { if(!c) return 7; const [r,g,b] = c, mx = Math.max(r,g,b), mn = Math.min(r,g,b);   // cor do AutoCAD
+      if(mx - mn < 24) return mx < 70 || mn > 225 ? 7 : mx < 170 ? 8 : 9;   // preto (o branco também: no papel fica preto) · cinza escuro · cinza claro
+      if(r >= g && r >= b) return g > 120 ? 40 : 1;                         // laranja · vermelho
+      return b >= g ? 5 : 3; };                                             // azul · verde
+    const CAM = {cx:"DIAGRAMA-CAIXAS", lg:"DIAGRAMA-LIGACOES", tx:"DIAGRAMA-TEXTOS", ps:"DIAGRAMA-PISOS", pr:"DIAGRAMA-PREENCHIMENTO"};
+    const ent = []; let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    const lim = (x, y) => { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); };
+    const add = (...pares) => { for(let i = 0; i < pares.length; i += 2) ent.push(pares[i], pares[i+1]); };
+    const lin = (ax, ay, bx, by, cor, cam) => { if(Math.hypot(bx-ax, by-ay) < 1e-6) return; lim(ax, ay); lim(bx, by);
+      add(0,"LINE", 8,cam, 62,cor, 10,nf(ax), 20,nf(ay), 30,0, 11,nf(bx), 21,nf(by), 31,0); };
+    const seg = (ax, ay, bx, by, cor, cam, tr) => {          // em px do SVG; tr = [traço, vão] para linha tracejada
+      ax = X(ax); ay = Y(ay); bx = X(bx); by = Y(by);
+      if(!tr){ lin(ax, ay, bx, by, cor, cam); return; }
+      const L = Math.hypot(bx-ax, by-ay); if(!L) return; const ux = (bx-ax)/L, uy = (by-ay)/L, t = tr[0]*k, v = tr[1]*k;
+      for(let s = 0; s < L; s += t + v){ const e = Math.min(L, s + t); lin(ax+ux*s, ay+uy*s, ax+ux*e, ay+uy*e, cor, cam); } };
+    const txt = (x, y, h, s, estilo, alin, cor, cam) => { s = asc(s).trim(); if(!s) return;    // x, y em mm; alin 0 esquerda · 1 centro · 2 direita
+      const w = s.replace(/\\U\+[0-9A-F]{4}/g, "x").length * h * 0.75 * DXF_LARG, xa = alin===1 ? x - w/2 : alin===2 ? x - w : x; lim(xa, y); lim(xa + w, y + h);
+      add(0,"TEXT", 8,cam, 62,cor, 7,estilo, 10,nf(x), 20,nf(y), 30,0, 40,nf(h), 1,s, 41,DXF_LARG);
+      if(alin) add(72,alin, 11,nf(x), 21,nf(y), 31,0); };
+    const desloc = el => { let dx = 0, dy = 0;                 // translate() dos grupos (o resto das transformações não é usado no diagrama)
+      for(let p = el.parentNode; p && p !== svg; p = p.parentNode){ const m = String(p.getAttribute && p.getAttribute("transform") || "").match(/translate\(\s*(-?[\d.]+(?:e-?\d+)?)(?:[\s,]+(-?[\d.]+(?:e-?\d+)?))?/); if(m){ dx += +m[1]; dy += +(m[2]||0); } }
+      return [dx, dy]; };
+    const tracos = cs => { const v = String(cs.strokeDasharray||"none"); if(v==="none") return null; const n = (v.match(/[\d.]+/g)||[]).map(Number).filter(x=>x > 0); return n.length ? [n[0], n[1] ?? n[0]] : null; };
+    const pts = (el, cs, d, fechar) => { const cor = aci(rgb(cs.stroke)), tr = tracos(cs), cam = /\bpiso\b/.test(el.getAttribute("class")||"") ? CAM.ps : CAM.lg;
+      for(let i = 1; i < d.length; i++) seg(d[i-1][0], d[i-1][1], d[i][0], d[i][1], cor, cam, tr);
+      if(fechar && d.length > 2) seg(d[d.length-1][0], d[d.length-1][1], d[0][0], d[0][1], cor, cam, tr); };
+    const caminho = (dTxt, dx, dy) => {                     // M L H V Z (curvas viram reta até o ponto final)
+      const tk = String(dTxt||"").match(/[a-zA-Z]|-?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?/g) || [], NARG = {M:2,L:2,H:1,V:1,C:6,S:4,Q:4,T:2,A:7,Z:0};
+      const partes = []; let atual = null, x = 0, y = 0, sx = 0, sy = 0, cmd = "", i = 0;
+      while(i < tk.length){
+        if(/[a-zA-Z]/.test(tk[i])){ cmd = tk[i++]; if(/z/i.test(cmd)){ if(atual){ atual.push([sx+dx, sy+dy]); } x = sx; y = sy; continue; } }
+        const C = cmd.toUpperCase(), rel = cmd !== C, n = NARG[C]; if(!n){ i++; continue; }
+        const a = tk.slice(i, i + n).map(Number); i += n; if(a.length < n || a.some(v=>!isFinite(v))) break;
+        if(C==="H"){ x = (rel ? x : 0) + a[0]; } else if(C==="V"){ y = (rel ? y : 0) + a[0]; } else { x = (rel ? x : 0) + a[n-2]; y = (rel ? y : 0) + a[n-1]; }
+        if(C==="M"){ atual = [[x+dx, y+dy]]; partes.push(atual); sx = x; sy = y; cmd = rel ? "l" : "L"; }
+        else { if(!atual){ atual = [[x+dx, y+dy]]; partes.push(atual); } else atual.push([x+dx, y+dy]); }
+      }
+      return partes; };
+    const A = (el, nome) => parseFloat(el.getAttribute(nome)) || 0;
+    svg.querySelectorAll("rect,path,line,polyline,polygon,circle,text").forEach(el=>{
+      if(el.closest("defs,clipPath,mask,pattern,marker,symbol")) return;
+      const cs = getComputedStyle(el); if(cs.display==="none") return;
+      const [dx, dy] = desloc(el), tag = el.tagName.toLowerCase();
+      if(tag==="text"){
+        const s = (el.textContent||"").replace(/\s+/g, " ").trim(); if(!s) return;
+        const px = parseFloat(cs.fontSize) || 12, peso = parseInt(cs.fontWeight) || (cs.fontWeight==="bold" ? 700 : 400);
+        const est = peso >= 600 ? "EQ_NEGRITO" : cs.fontStyle==="italic" ? "EQ_ITALICO" : "EQ_NORMAL";
+        const al = cs.textAnchor==="middle" ? 1 : cs.textAnchor==="end" ? 2 : 0, cor = rgb(cs.fill);
+        txt(X(A(el,"x") + dx), Y(A(el,"y") + dy), px * 0.7 * k, cs.textTransform==="uppercase" ? s.toUpperCase() : s, est, al, claro(cor) ? 7 : aci(cor), CAM.tx);
+      } else if(tag==="rect"){
+        const x = A(el,"x") + dx, y = A(el,"y") + dy, w = A(el,"width"), h = A(el,"height"); if(!(w > 0 && h > 0)) return;
+        const st = rgb(cs.stroke), fi = rgb(cs.fill), tr = tracos(cs);
+        const caixa = cor => { seg(x, y, x+w, y, cor, CAM.cx, tr); seg(x+w, y, x+w, y+h, cor, CAM.cx, tr); seg(x+w, y+h, x, y+h, cor, CAM.cx, tr); seg(x, y+h, x, y, cor, CAM.cx, tr); };
+        if(st && parseFloat(cs.strokeWidth) !== 0) caixa(aci(st));
+        else if(fi && !claro(fi)){
+          if(Math.min(w, h) <= 8){ const c = aci(fi); lim(X(x), Y(y)); lim(X(x+w), Y(y+h));   // faixa fina (marca de alerta): preenchida
+            add(0,"SOLID", 8,CAM.pr, 62,c, 10,nf(X(x)), 20,nf(Y(y)), 30,0, 11,nf(X(x+w)), 21,nf(Y(y)), 31,0, 12,nf(X(x)), 22,nf(Y(y+h)), 32,0, 13,nf(X(x+w)), 23,nf(Y(y+h)), 33,0); }
+          else caixa(aci(fi));                                // caixa cheia (entrada, ×N): no CAD só o contorno, com o texto por dentro
+        }
+      } else if(tag==="circle"){
+        const r = A(el,"r"), st = rgb(cs.stroke) || rgb(cs.fill); if(!(r > 0) || !st) return; const c = [X(A(el,"cx") + dx), Y(A(el,"cy") + dy)];
+        lim(c[0]-r*k, c[1]-r*k); lim(c[0]+r*k, c[1]+r*k); add(0,"CIRCLE", 8,CAM.cx, 62,aci(st), 10,nf(c[0]), 20,nf(c[1]), 30,0, 40,nf(r*k));
+      } else {
+        if(!rgb(cs.stroke) || parseFloat(cs.strokeWidth) === 0) return;
+        if(tag==="line") pts(el, cs, [[A(el,"x1")+dx, A(el,"y1")+dy], [A(el,"x2")+dx, A(el,"y2")+dy]], false);
+        else if(tag==="path") caminho(el.getAttribute("d"), dx, dy).forEach(p=>pts(el, cs, p, false));
+        else { const n = (el.getAttribute("points")||"").trim().split(/[\s,]+/).map(Number), p = []; for(let i = 0; i + 1 < n.length; i += 2) p.push([n[i]+dx, n[i+1]+dy]); pts(el, cs, p, tag==="polygon"); }
+      }
+    });
+    if(!ent.length) return null;
+    const topo = vb[3] * k;                                   // título acima do desenho, à esquerda
+    if(sub) txt(0, topo + 3, 2, sub, "EQ_NORMAL", 0, 8, CAM.tx);
+    if(titulo) txt(0, topo + (sub ? 7.5 : 3), 3.5, titulo, "EQ_NEGRITO", 0, 7, CAM.tx);
+    const L = [], par = (c, v) => L.push(String(c).padStart(3, " "), String(v));
+    const pares = a => { for(let i = 0; i < a.length; i += 2) par(a[i], a[i+1]); };
+    pares([0,"SECTION", 2,"HEADER", 9,"$ACADVER", 1,"AC1009", 9,"$INSBASE", 10,0, 20,0, 30,0, 9,"$EXTMIN", 10,nf(x0), 20,nf(y0), 30,0, 9,"$EXTMAX", 10,nf(x1), 20,nf(y1), 30,0,
+      9,"$LUNITS", 70,2, 9,"$INSUNITS", 70,4, 9,"$MEASUREMENT", 70,1, 9,"$TEXTSTYLE", 7,"EQ_NORMAL", 0,"ENDSEC"]);
+    pares([0,"SECTION", 2,"TABLES", 0,"TABLE", 2,"LTYPE", 70,1, 0,"LTYPE", 2,"CONTINUOUS", 70,0, 3,"Solid line", 72,65, 73,0, 40,"0.0", 0,"ENDTAB"]);
+    const camadas = [["0",7], [CAM.cx,7], [CAM.lg,7], [CAM.tx,7], [CAM.ps,8], [CAM.pr,1]];
+    pares([0,"TABLE", 2,"LAYER", 70,camadas.length]); camadas.forEach(([n,c])=>pares([0,"LAYER", 2,n, 70,0, 62,c, 6,"CONTINUOUS"])); pares([0,"ENDTAB"]);
+    const estilos = [["STANDARD","arial.ttf"], ["EQ_NORMAL","arial.ttf"], ["EQ_NEGRITO","arialbd.ttf"], ["EQ_ITALICO","ariali.ttf"]];
+    pares([0,"TABLE", 2,"STYLE", 70,estilos.length]); estilos.forEach(([n,f])=>pares([0,"STYLE", 2,n, 70,0, 40,"0.0", 41,DXF_LARG, 50,"0.0", 71,0, 42,"2.5", 3,f, 4,""])); pares([0,"ENDTAB", 0,"ENDSEC"]);
+    pares([0,"SECTION", 2,"BLOCKS", 0,"ENDSEC", 0,"SECTION", 2,"ENTITIES"]); pares(ent); pares([0,"ENDSEC", 0,"EOF"]);
+    return L.join("\r\n") + "\r\n";
+  } finally { cx.remove(); }
 }
 // ---- origem: JSON aberto a partir de uma tarefa do quadro (painel) → o resultado volta como anexo novo na mesma tarefa ----
 let TAREFA_ORIGEM = null;
