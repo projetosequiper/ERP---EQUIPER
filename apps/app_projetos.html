@@ -1274,6 +1274,22 @@ window.__ponteCfg={tabela:'app_projetos_nos',prefixo:'ERPTESTE::',nome:'app de P
   function linhaDe(p){ var ps=partes(p); if(!ps.length) return null; var d=profundidade(ps); return ps.length>=d ? ps.slice(0,d).join('/') : null; }
 
   var pendentes = {}, timer = null, gravando = Promise.resolve();
+  /* ERP (08/12): versão (atualizado_em do banco) em que cada linha da tela se baseia — a lida do banco ou a da última gravação desta tela.
+     A linha dos dimensionamentos (~1 MB) chega no tempo real sem o valor e era baixada de novo a CADA gravação; pela internet a cópia
+     chegava atrasada, mais velha do que a tela, e o app avisava "outra pessoa salvou o dimensionamento" sem ninguém mais ter mexido.
+     Agora, se a versão do banco é a que a tela já tem (ou uma que ela mesma gravou), nada é baixado, e uma cópia lida enquanto a tela
+     gravava algo mais novo é jogada fora. trocasDeFora conta as vezes que a tela recebeu dado de fora (outra pessoa): se isso acontece
+     com uma gravação a caminho, a versão dela não vale para a tela, que então relê. meusTs = versões gravadas por esta tela;
+     emVoo = gravações a caminho; seqEnvio = quantas gravações já saíram (por linha). */
+  var versaoTela = {}, trocasDeFora = {}, meusTs = {}, emVoo = {}, seqEnvio = {};
+  function tsN(s){   // '2026-12-08T23:01:07.274885+00:00' (ou com espaço / +00) → microssegundos, para comparar
+    var m = /^(\d{4}-\d\d-\d\d)[T ](\d\d:\d\d:\d\d)(?:\.(\d+))?\s*(Z|[+-]\d\d(?::?\d\d)?)?$/.exec(String(s || '').trim()); if(!m) return null;
+    var z = m[4] || 'Z'; if(/^[+-]\d\d$/.test(z)) z += ':00'; else if(/^[+-]\d{4}$/.test(z)) z = z.slice(0, 3) + ':' + z.slice(3);
+    var seg = Date.parse(m[1] + 'T' + m[2] + z); if(isNaN(seg)) return null;
+    return seg * 1000 + parseInt(((m[3] || '') + '000000').slice(0, 6), 10);
+  }
+  function versaoJaNaTela(k, ts){ var n = tsN(ts); return n != null && (versaoTela[k] === n || (meusTs[k] || []).indexOf(n) !== -1); }
+  function recebeuDeFora(k, ts){ trocasDeFora[k] = (trocasDeFora[k] || 0) + 1; var n = tsN(ts); if(n != null) versaoTela[k] = n; else delete versaoTela[k]; }
   /* 24/11: se a leitura inicial do banco falhar, o aplicativo abre SEM gravar nada (em 23/11 uma leitura que falhou virou "banco vazio"
      e os dados de exemplo foram gravados por cima dos clientes). As cópias diárias "clm-backup-auto-AAAA-MM-DD" não vão para o banco do ERP
      (5 MB cada; o ERP tem o próprio backup). */
@@ -1285,15 +1301,20 @@ window.__ponteCfg={tabela:'app_projetos_nos',prefixo:'ERPTESTE::',nome:'app de P
     ks = ks.filter(function(k){ return !COPIA_DIARIA.test(k); }); if(!ks.length) return;
     /* ERP (04/12): trava — as listas principais nunca são gravadas vazias (em 04/12 as tarefas foram gravadas "[]" por cima de tudo) */
     ks = ks.filter(function(k){ if(!LISTAS_VITAIS.test(k)) return true; var v = ler(k), s = typeof v === 'string' ? v.trim() : JSON.stringify(v);
-      if(v == null || s === '[]' || s === '{}' || s === '' || s === '""'){ console.error('[ERP] gravação de lista vazia bloqueada:', k); faixa('ERP TESTE · uma gravação vazia de ' + k.replace('storage/', '') + ' foi bloqueada. Recarregue a página.', '#d0151b'); window.__ponteRecarregar && window.__ponteRecarregar(k); return false; }
+      if(v == null || s === '[]' || s === '{}' || s === '' || s === '""'){ console.error('[ERP] gravação de lista vazia bloqueada:', k); faixa('ERP TESTE · uma gravação vazia de ' + k.replace('storage/', '') + ' foi bloqueada. Recarregue a página.', '#d0151b'); window.__ponteRecarregar && window.__ponteRecarregar(k, true); return false; }
       return true; }); if(!ks.length) return;
-    var up=[], del=[];
-    ks.forEach(function(k){ var v=ler(k); if(v==null) del.push(k); else up.push({ caminho:k, valor:v }); });
+    var up=[], del=[], fora={};
+    ks.forEach(function(k){ var v=ler(k); fora[k]=trocasDeFora[k]||0; emVoo[k]=(emVoo[k]||0)+1; seqEnvio[k]=(seqEnvio[k]||0)+1; if(v==null) del.push(k); else up.push({ caminho:k, valor:v }); });
     gravando = gravando.then(async function(){
       try{
-        for(var i=0;i<up.length;i+=200){ var r=await sb.from(TABELA).upsert(up.slice(i,i+200)); if(r.error) throw r.error; }
-        if(del.length){ var r2=await sb.from(TABELA).delete().in('caminho', del); if(r2.error) throw r2.error; }
+        for(var i=0;i<up.length;i+=200){ var r=await sb.from(TABELA).upsert(up.slice(i,i+200)).select('caminho,atualizado_em'); if(r.error) throw r.error;
+          /* ERP (08/12): a tela passa a se basear na versão que acabou de gravar — salvo se recebeu dado de fora nesse meio-tempo */
+          (r.data||[]).forEach(function(l){ var n=tsN(l.atualizado_em); if(n==null) return;
+            var lst = meusTs[l.caminho] = (meusTs[l.caminho] || []); lst.push(n); if(lst.length > 100) lst.shift();
+            if((trocasDeFora[l.caminho]||0)===fora[l.caminho]) versaoTela[l.caminho]=n; }); }
+        if(del.length){ var r2=await sb.from(TABELA).delete().in('caminho', del); if(r2.error) throw r2.error; del.forEach(function(k){ delete versaoTela[k]; }); }
       }catch(e){ console.error('[ERP] erro ao gravar', e); aviso('Não foi possível salvar no ERP: '+(e.message||e)); faixa('ERP TESTE · ERRO ao salvar — veja o aviso', '#d0151b'); }
+      finally{ ks.forEach(function(k){ if(emVoo[k] > 0) emVoo[k]--; }); }
     });
   }
   function mudar(p, fn){
@@ -1404,15 +1425,29 @@ window.__ponteCfg={tabela:'app_projetos_nos',prefixo:'ERPTESTE::',nome:'app de P
   var db = { ref:function(p){ return new Ref(p||''); }, goOnline:function(){}, goOffline:function(){} };
   /* ERP (script 71): relê uma linha do banco e avisa quem está ouvindo — o ERP chama isto logo depois de alterar um dado do aplicativo
      (ex.: baixa de parcela pelo A receber), sem depender do tempo real. */
-  window.__ponteRecarregar = async function(caminho){
+  window.__ponteRecarregar = async function(caminho, forcar){
     try{
       if(!sb || pendentes[caminho]) return false;
-      var r = await sb.from(TABELA).select('valor').eq('caminho', caminho).maybeSingle();
+      /* ERP (08/12): pergunta primeiro só a versão do banco: se é uma que esta tela já tem ou gravou, não baixa a linha de novo. E uma cópia
+         baixada que seja uma versão gravada por esta tela nunca vai por cima da tela (que tem igual ou mais novo). Com gravação desta tela
+         a caminho, espera ela terminar para saber a versão. forcar = relê de qualquer jeito (ex.: gravação vazia bloqueada). */
+      if(!forcar){
+        if(emVoo[caminho]) await gravando;
+        if(versaoTela[caminho] != null){
+          var h = await sb.from(TABELA).select('atualizado_em').eq('caminho', caminho).maybeSingle();
+          if(!h.error && h.data && versaoJaNaTela(caminho, h.data.atualizado_em)) return false;
+        }
+      }
+      var r = await sb.from(TABELA).select('valor,atualizado_em').eq('caminho', caminho).maybeSingle();
       if(r.error) return false;
-      var novo = r.data ? r.data.valor : null;
-      if(JSON.stringify(ler(caminho)) === JSON.stringify(novo)) return false;
+      var novo = r.data ? r.data.valor : null, tsNovo = r.data ? r.data.atualizado_em : null;
+      if(!forcar && r.data){
+        if(emVoo[caminho]) await gravando;
+        if(versaoJaNaTela(caminho, tsNovo)) return false;
+      }
+      if(JSON.stringify(ler(caminho)) === JSON.stringify(novo)){ var n0 = tsN(tsNovo); if(n0 != null) versaoTela[caminho] = n0; return false; }
       var antes = {}; ouvintes.forEach(function(o){ if(o.ev!=='value') antes[o.path]=clone(ler(o.path)); });
-      porNaArvore(caminho, novo); notificar(caminho, antes); return true;
+      porNaArvore(caminho, novo); recebeuDeFora(caminho, tsNovo); notificar(caminho, antes); return true;
     }catch(e){ return false; }
   };
 
@@ -1421,25 +1456,35 @@ window.__ponteCfg={tabela:'app_projetos_nos',prefixo:'ERPTESTE::',nome:'app de P
     if(!sb){ faixa('ERP TESTE · sem conexão com o banco do ERP', '#d0151b'); prontoOk(); return; }
     var de=0, passo=15, tent=0;   // páginas pequenas: há linhas de vários MB e o banco corta consultas longas
     for(;;){
-      var r = await sb.from(TABELA).select('caminho,valor').not('caminho', 'like', 'storage/clm-backup-auto-2%').order('caminho').range(de, de+passo-1);
+      var r = await sb.from(TABELA).select('caminho,valor,atualizado_em').not('caminho', 'like', 'storage/clm-backup-auto-2%').order('caminho').range(de, de+passo-1);
       if(r.error && ++tent <= 3){ await new Promise(function(ok){ setTimeout(ok, 1500 * tent); }); continue; }
       if(r.error){ console.error(r.error); cargaFalhou = true; faixa('ERP TESTE · erro ao ler o banco do ERP — nada será salvo. Recarregue a página. ('+r.error.message+')', '#d0151b'); break; }
       tent = 0;
-      (r.data||[]).forEach(function(l){ porNaArvore(l.caminho, l.valor); });
+      (r.data||[]).forEach(function(l){ porNaArvore(l.caminho, l.valor); var n=tsN(l.atualizado_em); if(n!=null) versaoTela[l.caminho]=n; });
       if(!r.data || r.data.length<passo) break; de+=passo;
     }
     prontoOk();
     try{
-      sb.channel('ch-'+TABELA).on('postgres_changes', { event:'*', schema:'public', table:TABELA }, function(m){
-        var k = (m.new && m.new.caminho) || (m.old && m.old.caminho); if(!k || pendentes[k]) return;
-        /* ERP (04/12): linha grande (ex.: tarefas, 1,8 MB) chega no tempo real SEM o valor — relê do banco em vez de apagar na memória */
-        if(m.eventType!=='DELETE' && (!m.new || m.new.valor===undefined || (m.errors && m.errors.length))){ window.__ponteRecarregar(k); return; }
-        var novo = m.eventType==='DELETE' ? null : m.new.valor;
-        if(JSON.stringify(ler(k))===JSON.stringify(novo)) return;
-        var antes = {}; ouvintes.forEach(function(o){ if(o.ev!=='value') antes[o.path]=clone(ler(o.path)); });
-        porNaArvore(k, novo); notificar(k, antes);
-      }).subscribe();
+      sb.channel('ch-'+TABELA).on('postgres_changes', { event:'*', schema:'public', table:TABELA }, aoMudarNoBanco).subscribe();
     }catch(e){ console.warn('[ERP] tempo real indisponível', e); }
+  }
+  function aoMudarNoBanco(m){
+    var k = (m.new && m.new.caminho) || (m.old && m.old.caminho); if(!k || pendentes[k]) return;
+    /* ERP (08/12): eco de uma gravação desta tela (ela já tem igual ou mais novo): nada a fazer. Com gravação a caminho, espera
+       ela terminar para saber se é eco. */
+    var tsEv = m.eventType!=='DELETE' && m.new ? m.new.atualizado_em : null;
+    if(tsEv && versaoJaNaTela(k, tsEv)) return;
+    if(tsEv && emVoo[k]){ gravando.then(function(){ if(!pendentes[k] && !versaoJaNaTela(k, tsEv)) aplicarEvento(m, k); }); return; }
+    aplicarEvento(m, k);
+  }
+  window.__ponteTempoReal = aoMudarNoBanco;   // testes: simula um aviso do tempo real (o banco de teste local não tem tempo real)
+  function aplicarEvento(m, k){
+    /* ERP (04/12): linha grande (ex.: tarefas, 1,8 MB) chega no tempo real SEM o valor — relê do banco em vez de apagar na memória */
+    if(m.eventType!=='DELETE' && (!m.new || m.new.valor===undefined || (m.errors && m.errors.length))){ window.__ponteRecarregar(k); return; }
+    var novo = m.eventType==='DELETE' ? null : m.new.valor;
+    if(JSON.stringify(ler(k))===JSON.stringify(novo)){ var n0 = m.new ? tsN(m.new.atualizado_em) : null; if(n0 != null) versaoTela[k] = n0; return; }
+    var antes = {}; ouvintes.forEach(function(o){ if(o.ev!=='value') antes[o.path]=clone(ler(o.path)); });
+    porNaArvore(k, novo); recebeuDeFora(k, m.new && m.new.atualizado_em); notificar(k, antes);
   }
 
   /* ---------- 7. Login = login do ERP ---------- */
@@ -5505,20 +5550,25 @@ function semAcento(t){ return String(t==null?'':t).normalize('NFD').replace(/[\u
   // um computador com a cópia velha apagava o que outra pessoa tinha acabado de salvar.
   // Se outra pessoa salvou este mesmo cliente depois que ele foi aberto aqui, não grava por cima: pergunta.
   var dimBase = {}, dimMeus = {}, dimConflito = {}, dimForcar = {}, dimPendente = {};
+  /* ERP (08/12): as versões são comparadas pelo CONTEÚDO, com os campos em ordem fixa — o banco (script 117, quando o cálculo é salvo
+     pela tela Dimensionamento do ERP) regrava a lista com os campos em outra ordem, e isso virava "outra pessoa salvou". E a tela
+     lembra todas as versões que ela mesma gravou (antes só as 8 últimas: uma cópia atrasada de uma versão mais antiga virava conflito). */
+  function textoCanonico(v){ return JSON.stringify(v, function(k, x){ if(x && typeof x === 'object' && !Array.isArray(x)){ var o = {}; Object.keys(x).sort().forEach(function(c){ o[c] = x[c]; }); return o; } return x; }); }
+  function hashTexto(s){ if(s == null) return 'nulo'; var h1 = 0xdeadbeef ^ s.length, h2 = 0x41c6ce57 ^ s.length; for(var i = 0, c; i < s.length; i++){ c = s.charCodeAt(i); h1 = Math.imul(h1 ^ c, 2654435761); h2 = Math.imul(h2 ^ c, 1597334677); } h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909); h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909); return 4294967296 * (2097151 & h2) + (h1 >>> 0); }
   async function salvarDimensionamentoCliente(cid, dados){
     if(!dadosOk.dim){ avisarSalvamentoBloqueado(); return false; }
     dimPendente[cid] = dados;
     if(dimConflito[cid]) return false;                        // esperando a pessoa decidir o conflito
-    var novo = JSON.stringify(dados), base = dimBase[cid], forcar = !!dimForcar[cid], conflito = false, res, erro = null;
-    var meus = dimMeus[cid] = (dimMeus[cid] || []); meus.push(novo); if(meus.length > 8) meus.shift();
+    var novo = textoCanonico(dados), base = dimBase[cid], forcar = !!dimForcar[cid], conflito = false, res, erro = null;
+    var meus = dimMeus[cid] = (dimMeus[cid] || []); meus.push(hashTexto(novo)); if(meus.length > 500) meus.shift();
     try{
       res = await _fbDb.ref('storage/clm-dimensionamentos').transaction(function(valorAtual){
         conflito = false;
         var mapa = {};
         if(valorAtual === null || valorAtual === undefined || valorAtual === ''){ mapa[cid] = dados; return JSON.stringify(mapa); }   // cache vazio: o SDK confere com o servidor e repete
         try{ mapa = JSON.parse(valorAtual) || {}; }catch(err){ return; }
-        var atual = (mapa[cid] === undefined || mapa[cid] === null) ? null : JSON.stringify(mapa[cid]);
-        if(!forcar && base !== undefined && atual !== base && atual !== novo && meus.indexOf(atual) === -1){ conflito = true; return; }
+        var atual = (mapa[cid] === undefined || mapa[cid] === null) ? null : textoCanonico(mapa[cid]);
+        if(!forcar && base !== undefined && atual !== base && atual !== novo && meus.indexOf(hashTexto(atual)) === -1){ conflito = true; return; }
         mapa[cid] = dados;
         return JSON.stringify(mapa);
       });
@@ -5547,6 +5597,8 @@ function semAcento(t){ return String(t==null?'':t).normalize('NFD').replace(/[\u
     dimForcar[cid] = true;
     if(dimPendente[cid]) salvarDimensionamentoCliente(cid, dimPendente[cid]);
   }
+  window.__projDim = { abrir: function(cid, nome){ abrirDimensionamentoCliente(cid, nome); }, topico: function(id){ return ativarTopicoProjetos(id); },
+    pronto: function(){ return dadosOk.dim === true; } };   // testes (t181): abrir o Dimensionamento de um cliente
   // ---- JSON do Revit anexado na tarefa → Cálculo de demanda do cliente (e o resultado volta para a mesma tarefa) ----
   var dimImportarPendente = null;
   function textoDeDataUrl(u){
@@ -5592,7 +5644,7 @@ function semAcento(t){ return String(t==null?'':t).normalize('NFD').replace(/[\u
             if(r && r.ok && r.valor){ try{ var mapa = JSON.parse(r.valor); if(mapa && typeof mapa === 'object') state.dimensionamentos = mapa; }catch(err){} }
             if(dimensionamentoClienteAberto !== cidAbrir) return;
             var dadosC = state.dimensionamentos[cidAbrir] || null;
-            dimBase[cidAbrir] = dadosC ? JSON.stringify(dadosC) : null; dimMeus[cidAbrir] = []; dimConflito[cidAbrir] = false;
+            dimBase[cidAbrir] = dadosC ? textoCanonico(dadosC) : null; dimMeus[cidAbrir] = []; dimConflito[cidAbrir] = false;
             var fAtual = state.financeiro.find(function(x){ return x.id === cidAbrir; });
             if(!fAtual){ var pjDim = state.projetos.find(function(x){ return x.id === cidAbrir || x.finIdPendente === cidAbrir; }); if(pjDim) fAtual = { id: cidAbrir, cliente: pjDim.nome, enderecoCompleto: pjDim.endereco || '' }; }
             iframe.contentWindow.postMessage({
