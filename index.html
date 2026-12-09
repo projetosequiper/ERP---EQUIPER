@@ -4224,6 +4224,12 @@ async function telaDimensionamento(){
   document.querySelectorAll('[data-dim]').forEach(d => d.onclick = ev => { const nv = ev.target.closest('[data-dimnovo]'); ST.dimObra = { obra: d.dataset.dim, id: nv ? null : (d.dataset.dimid || null) }; abrirDimensionamento(ST.dimObra.obra, ST.dimObra.id); });
 }
 window.EQUIPER_PAINEL_HOST = true;   // o motor de cálculo reconhece que está embutido e conversa com o ERP
+// 09/12 (Marcelo): controle de revisões com status (script 133). O Dimensionamento (aqui ou dentro do app de Projetos) só chama estas duas
+// funções; quem faz cada passo o banco tira do login.
+window.__erpRev = async (tipo, args) => {
+  if(!ST.eu || ST.eu.perfil === 'agente') return { data: null, error: { message: 'Sem acesso às revisões.' } };
+  try{ return await sb.rpc(tipo === 'lista' ? 'rev_lista' : 'rev_acao', args); }catch(e){ return { data: null, error: { message: String(e && e.message || e) } }; }
+};
 let _dimOuvinte = null, _dimFila = Promise.resolve();
 async function abrirDimensionamento(obraId, dimId){
   const o = obra(obraId); if(!o){ ST.dimObra = null; return telaDimensionamento(); }
@@ -4237,15 +4243,16 @@ async function abrirDimensionamento(obraId, dimId){
   _dimOuvinte = async e => {
     const msg = e.data; if(!msg || !fr.contentWindow || e.source !== fr.contentWindow) return;
     if(msg.tipo === 'dimensionamento-pronto'){
-      const [d, end] = await Promise.all([ dimId ? sb.from('dimensionamentos').select('dados').eq('id', dimId).maybeSingle() : Promise.resolve({ data: null }),
+      const [d, end] = await Promise.all([ dimId ? sb.from('dimensionamentos').select('dados,origem_app_id').eq('id', dimId).maybeSingle() : Promise.resolve({ data: null }),
         ST.eu.perfil === 'agente' ? Promise.resolve({ data:null }) : sb.schema('privado').from('obras_endereco').select('*').eq('obra_id', obraId).maybeSingle() ]);
       const e2 = end.data || {}, endTxt = [e2.logradouro, e2.numero, e2.complemento, o.bairro, o.municipio, o.uf].filter(Boolean).join(', ');
-      fr.contentWindow.postMessage({ tipo:'carregar-dimensionamento', clienteId: obraId, clienteNome: o.nome, enderecoCliente: endTxt, dados: d.data ? d.data.dados : null }, '*');
+      fr.contentWindow.postMessage({ tipo:'carregar-dimensionamento', clienteId: obraId, clienteNome: o.nome, enderecoCliente: endTxt, dados: d.data ? d.data.dados : null,
+        revChave: dimId ? ((d.data && d.data.origem_app_id) || 'dim:' + dimId) : null }, '*');   // mesma chave que o app de Projetos usa (script 133)
       $('#dEstado').textContent = d.data ? 'cálculo carregado' : 'cálculo novo';
     } else if(msg.tipo === 'dimensionamento-salvo'){ _dimFila = _dimFila.then(async () => {   // um salvamento de cada vez (o primeiro cria o registro)
       let ok = false;
       if(podeProj()){ const r = dimId ? await sb.from('dimensionamentos').update({ dados: msg.dados, atualizado_em: new Date().toISOString() }).eq('id', dimId) : await sb.from('dimensionamentos').insert({ obra_id: obraId, dados: msg.dados }).select('id').single();
-        ok = !r.error; if(r.error) toast('Não salvou: ' + erroBanco(r.error)); else if(!dimId){ dimId = r.data.id; if(ST.dimObra) ST.dimObra.id = dimId; } }
+        ok = !r.error; if(r.error) toast('Não salvou: ' + erroBanco(r.error)); else if(!dimId){ dimId = r.data.id; if(ST.dimObra) ST.dimObra.id = dimId; try{ fr.contentWindow.postMessage({ tipo:'rev-chave', revChave:'dim:' + dimId }, '*'); }catch(x){} } }
       $('#dEstado').textContent = ok ? 'salvo ' + new Date().toLocaleTimeString('pt-BR') : 'não salvo (sem permissão)';
       // script 117: o banco repassa o cálculo para os dados da aba de Projetos; se ela estiver aberta, relê
       if(ok) document.querySelectorAll('#appWrap iframe').forEach(f => { try{ if(f.dataset.app === 'app_projetos' && f.contentWindow.__ponteRecarregar) f.contentWindow.__ponteRecarregar('storage/clm-dimensionamentos'); }catch(e){} });

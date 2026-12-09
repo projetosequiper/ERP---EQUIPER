@@ -11240,6 +11240,7 @@ let APV_T = null;
 function apvAgendar(){ clearTimeout(APV_T); APV_T = setTimeout(apvRender, 500); }
 function apvRender(){
   const m = S.modulo, sec = apvSecao(m), box = sec?.querySelector(".apv-box"); if(!box) return;
+  if(revAtivo(m)){ revRender(); return; }     // 09/12: Cálculo de demanda dentro do ERP usa o controle de revisões com status
   if(box.contains(document.activeElement) && document.activeElement.matches("input:not([type=checkbox]), textarea")) return;   // não atrapalha quem está digitando
   let st; try{ st = apvSituacao(m); }catch(e){ box.innerHTML = ""; return; }
   if(!st) { box.innerHTML = ""; return; }
@@ -11293,6 +11294,7 @@ document.addEventListener("change", ev=>{ const t = ev.target; if(t.dataset?.apv
     aviso(t.checked ? "O controle de revisões volta a sair no relatório." : "O relatório vai sair sem o controle de revisões, só com a versão atual."); } });
 // ---- relatório: revisão e data no carimbo + histórico antes da assinatura ----
 function relComAprov(m, html){
+  if(revAtivo(m) && REV[m]?.revs) return revRel(m, html);
   let st; try{ st = apvSituacao(m, html); }catch(e){ return html; }
   if(!st || (!st.A.revs.length && !st.A.aberta)) return html;
   const {A, u} = st, n = st.n, d = document.createElement("div"); d.innerHTML = html;
@@ -11312,6 +11314,203 @@ function apvIniciar(){
   const r = $("resumo"); if(r) new MutationObserver(apvAgendar).observe(r, {childList:true, subtree:true, characterData:true});
   apvAgendar();
 }
+
+/* =====================================================================
+   CONTROLE DE REVISÕES COM STATUS (09/12 · Marcelo) — por enquanto só no Cálculo de demanda (assunto "demanda")
+   Decisões: Em execução · Aguardando informações · Pronto para envio · Aprovado para execução · Enviado · Com exigências.
+   Fora de "Em execução" os campos do módulo ficam travados (Retomar = mesma revisão); o que saiu da empresa só muda com revisão nova.
+   Só engenheiro aprova para execução, sempre com o nome de quem está logado; sem aprovação o PDF sai como ANTEPROJETO.
+   Banco (script 133): revisoes/revisoes_eventos + rev_lista/rev_acao (quem fez sai do login). A chave vem do ERP/app de Projetos
+   (REV_CHAVE = chave do cliente no app = dimensionamentos.origem_app_id, ou 'dim:<id>'). Sem ela (arquivo solto) fica a caixa antiga (apv*).
+   ===================================================================== */
+const REV_ASSUNTO = {dem: "demanda"};
+const REV_NOM = {exec:"Em execução", agu:"Aguardando informações", pro:"Pronto para envio", apr:"Aprovado para execução", exi:"Com exigências"};
+let REV_CHAVE = null;
+const REV = {}, REV_UI = {form:null, erro:"", ocupado:false, motivo:""};
+const revPad = n => String(n).padStart(2, "0");
+const revData = t => { if(!t) return "—"; const d = new Date(t); return isNaN(d) ? String(t) : d.toLocaleDateString("pt-BR"); };
+const revHora = t => { const d = new Date(t); return isNaN(d) ? "" : d.toLocaleString("pt-BR", {day:"2-digit", month:"2-digit", hour:"2-digit", minute:"2-digit"}); };
+function revApi(){ try{ return window.top.__erpRev || null; }catch(e){ return null; } }
+function revAtivo(m){ return !!(REV_ASSUNTO[m] && REV_CHAVE && revApi()); }
+function revCur(m){ const L = REV[m]?.revs; return L && L.length ? L[0] : null; }
+function revTravado(m){ const c = revCur(m); return revAtivo(m) && !!c && c.status !== "exec"; }
+function revChip(r){
+  if(!r || r.status==="exec") return `<span class="rev-chip s-exec">Em execução</span>`;
+  if(r.status==="env") return r.emissao==="exec" ? `<span class="rev-chip s-ok">Enviado para execução</span>` : `<span class="rev-chip s-agu">Enviado como anteprojeto</span>`;
+  return `<span class="rev-chip s-${r.status}">${REV_NOM[r.status] || esc(r.status)}</span>`;
+}
+// o que o assunto trava: Alimentadores, Icc e SPDA moram dentro de S.dem, mas não fazem parte do cálculo de demanda
+function revDados(m){ const k = HIST_CHAVE[m] || m, o = clone(S[k] || {}); delete o.al; delete o.icc; delete o.rsk; delete o.aprov; return o; }
+function revRetratoAtual(m){ return {linhas: apvLinhas(relDeBase(m)), dados: revDados(m)}; }
+function revMudou(m){ const c = revCur(m); if(!c || c.status==="exec" || !c.retrato?.linhas) return []; try{ return apvDiff(apvSemFora(c.retrato.linhas), apvLinhas(relDeBase(m))); }catch(e){ return []; } }
+async function revCarregar(m){
+  if(!revAtivo(m) || REV_UI.lendo) return; REV_UI.lendo = true;
+  try{ const r = await revApi()("lista", {p_chave: REV_CHAVE, p_assunto: REV_ASSUNTO[m]}); if(r.error) throw r.error; REV[m] = r.data; }
+  catch(e){ REV[m] = {erro: String(e?.message || e)}; }
+  finally{ REV_UI.lendo = false; }
+  revDepois(m);
+}
+async function revFazer(m, acao, dados){
+  if(REV_UI.ocupado) return; REV_UI.ocupado = true; REV_UI.erro = "";
+  try{ const r = await revApi()("acao", {p_chave: REV_CHAVE, p_assunto: REV_ASSUNTO[m], p_acao: acao, p_dados: dados || {}}); if(r.error) throw r.error; REV[m] = r.data; REV_UI.form = null; }
+  catch(e){ REV_UI.erro = String(e?.message || e); }
+  finally{ REV_UI.ocupado = false; }
+  revDepois(m);
+}
+function revDepois(m){ revTravar(m); if(S.modulo===m) revRender(); try{ resumo(); }catch(e){} }
+// ---- trava dos campos (o painel de revisões, as abas dos quadros e a tela cheia continuam livres) ----
+const REV_LIVRE = "[data-dmq], #dm-cheio, summary, .pl-ferr button:not(#dm-reorg), [data-ir-tecnicos]";
+let REV_AVISO_T = 0;
+function revTravar(m){
+  const sec = apvSecao(m); if(!sec || !REV_ASSUNTO[m]) return;
+  revGuardas(m, sec);
+  const trav = revTravado(m);
+  sec.classList.toggle("rev-travado", trav);
+  sec.querySelectorAll("input, select, textarea, button").forEach(el=>{
+    if(el.closest(".rev-box") || el.matches(REV_LIVRE)) return;
+    if(trav){ if(el.dataset.revDis===undefined){ el.dataset.revDis = el.disabled ? "1" : "0"; el.disabled = true; } }
+    else if(el.dataset.revDis!==undefined){ el.disabled = el.dataset.revDis==="1"; delete el.dataset.revDis; }
+  });
+}
+function revGuardas(m, sec){
+  if(sec.dataset.revGuarda) return; sec.dataset.revGuarda = "1";
+  let fila = 0; new MutationObserver(()=>{ if(!revTravado(m) || fila) return; fila = requestAnimationFrame(()=>{ fila = 0; revTravar(m); }); }).observe(sec, {childList:true, subtree:true});
+  const bloqueia = e => {
+    if(!revTravado(m)) return;
+    const t = e.target instanceof Element ? e.target : e.target?.parentElement; if(!t || t.closest(".rev-box")) return;
+    if(e.type==="pointerdown"){ if(t.closest("#dm-diag")) e.stopImmediatePropagation(); return; }   // sem arrastar os quadros do diagrama
+    if(t.closest(REV_LIVRE)) return;
+    e.stopImmediatePropagation(); e.preventDefault();
+    if(e.type==="click" && t.closest("input, select, textarea, button, label") && Date.now() - REV_AVISO_T > 2500){ REV_AVISO_T = Date.now();
+      aviso("Revisão travada: para mudar o cálculo, use “Retomar” ou crie uma revisão nova no Controle de revisões (seção Documento).", true); }
+  };
+  ["click", "input", "change", "pointerdown"].forEach(tp => sec.addEventListener(tp, bloqueia, true));
+}
+// ---- painel na seção Documento ----
+function revRender(){
+  const m = S.modulo; if(!REV_ASSUNTO[m]) return;
+  const sec = apvSecao(m), box = sec?.querySelector(".apv-box"); if(!box) return;
+  box.classList.add("rev-box");
+  if(box.contains(document.activeElement) && document.activeElement.matches("input:not([type=checkbox]), textarea")) return;   // não atrapalha quem está digitando
+  const E = REV[m];
+  if(!E){ box.innerHTML = `<div class="apv rev"><div class="apv-cab"><b>Controle de revisões</b><span class="apv-sub">carregando…</span></div></div>`; revCarregar(m); return; }
+  if(E.erro){ box.innerHTML = `<div class="apv rev"><div class="apv-cab"><b>Controle de revisões</b><span class="apv-st alt">Não deu para ler as revisões</span><span class="apv-sub">${esc(E.erro)}</span></div><div class="apv-bts"><button type="button" class="apv-bt sec" data-rev-acao="recarregar">Tentar de novo</button></div></div>`; return; }
+  const L = E.revs || [], c = L[0] || null, st = c ? c.status : "exec", eu = E.eu || {}, eng = !!eu.engenheiro, pode = eu.pode !== false, trav = st !== "exec", n = c ? c.rev : 0;
+  const ri = sec.querySelector("#d-rev"); if(ri){ ri.readOnly = true; ri.value = revPad(n); ri.title = "Controlada pelo Controle de revisões (abaixo)"; }
+  const mud = trav ? revMudou(m) : [];
+  const bt = (a, txt, cls) => `<button type="button" class="apv-bt${cls ? " " + cls : ""}" data-rev-acao="${a}"${REV_UI.ocupado ? " disabled" : ""}>${txt}</button>`;
+  const nv = bt("f-nova", `Criar revisão ${revPad(n + 1)}`, "sec");
+  const apr = a => mud.length ? "" : eng ? bt(a, `Aprovar para execução (como ${esc(eu.nome)})`) : `<span class="apv-sub rev-so">🔒 Aprovar para execução: só Marcelo, Júlio, Douglas ou Bernardo, cada um com o próprio login</span>`;
+  let acoes = "";
+  if(!pode) acoes = `<span class="apv-sub">Você pode ver as revisões, mas não mudar o status.</span>`;
+  else if(st==="exec") acoes = bt("pronto", "Salvar como pronto para envio") + bt("f-aguardar", "Salvar como aguardando informações", "sec");
+  else if(st==="agu") acoes = bt("retomar", "Retomar (mesma revisão)", "sec");
+  else if(st==="pro") acoes = apr("aprovar") + (mud.length ? "" : bt("f-ante", "Enviar como anteprojeto", "sec")) + bt("retomar", "Retomar (mesma revisão)", "sec");
+  else if(st==="apr") acoes = (mud.length ? "" : bt("f-enviar", "Marcar como enviado")) + bt("retomar", "Retomar (tira a aprovação)", "sec") + (c.importado ? nv : "");
+  else if(st==="env") acoes = (c.emissao==="ante" ? apr("aprovar_nova") : "") + bt("f-exig", "Registrar exigências", "sec") + nv;
+  else acoes = nv;
+  const avisoTxt = st==="agu" ? `Aguardando: ${esc(c.falta || "")}. Campos travados. Use “Retomar” para voltar a editar na mesma revisão.`
+    : st==="pro" ? "Pronta, ainda não aprovada nem enviada. Campos travados. Use “Retomar” para corrigir na mesma revisão."
+    : st==="apr" ? `Aprovada para execução por ${esc(c.aprovado_nome || "")}${c.importado ? " (registro antigo)" : ""}. Campos travados. “Retomar” tira a aprovação, e isso fica registrado.`
+    : (st==="env" || st==="exi") ? `A revisão ${revPad(n)} já saiu da empresa e está congelada. Qualquer mudança cria a revisão ${revPad(n + 1)}.` : "";
+  const mudH = mud.length ? `<div class="apv-bloco rev-mudou"><small>⚠ O cálculo está diferente do que foi travado na revisão ${revPad(n)} (${mud.length} diferença${mud.length > 1 ? "s" : ""}). Enquanto isso, não dá para aprovar nem enviar.</small>${apvMudHtml(mud, 20)}
+      <div class="apv-bts">${c.retrato?.dados ? bt("voltar", "Voltar ao que foi travado", "sec") : `<span class="apv-sub">Este registro antigo não guardou os dados; use “Retomar” para conferir e travar de novo.</span>`}</div></div>` : "";
+  const f = REV_UI.form; let form = "";
+  if(f){
+    const caixa = corpo => `<div class="rev-form">${corpo}<p class="rev-err" id="rev-err">${esc(REV_UI.erro || "")}</p><div class="apv-bts">${bt("ok", "Confirmar")}<button type="button" class="lnk" data-rev-acao="cancelar">cancelar</button></div></div>`;
+    const envio = `<div class="grade"><label class="campo c2">Enviado para<select data-rev="para"><option>Cliente</option><option>Concessionária</option><option>Prefeitura</option><option>Outro</option></select></label><label class="campo c4">Por onde<input data-rev="meio" placeholder="e-mail, WhatsApp ou nº do protocolo" autocomplete="off"></label></div>`;
+    if(f==="aguardar") form = caixa(`<label class="campo c6">O que falta e de quem<input data-rev="falta" placeholder="Ex.: planta de cargas do QD2, com o arquiteto" autocomplete="off"></label>`);
+    else if(f==="ante") form = caixa(`<p class="rev-ante">⚠ Vai com a ressalva no PDF: anteprojeto, não aprovado para execução.</p>` + envio);
+    else if(f==="enviar") form = caixa(envio);
+    else if(f==="exig") form = caixa(`<label class="campo c6">Quais exigências (opcional)<input data-rev="detalhe" placeholder="Ex.: a concessionária pediu outro disjuntor geral" autocomplete="off"></label>`);
+    else if(f==="nova") form = caixa(`<label class="campo c6">O que muda na revisão ${revPad(n + 1)} (vai para o quadro e o carimbo)<input data-rev="motivo" value="${esc(REV_UI.motivo || "")}" placeholder="Ex.: troca do disjuntor geral" autocomplete="off"></label>`);
+  }
+  const linhas = L.length ? L : [{rev:0, status:"exec", motivo:"Emissão inicial", elaborado_nome: eu.nome || "", virtual:true}];
+  const dt = r => r.virtual ? "—" : revData(r.enviado_em || r.aprovado_em || r.criado_em);
+  const nota = (r, i) => { const px = L[i - 1], sub = px && (px.status==="env" || px.status==="exi");
+    return (r.falta ? `<div class="apv-sub">falta: ${esc(r.falta)}</div>` : "") + (r.enviado_para ? `<div class="apv-sub">enviado para: ${esc(r.enviado_para)} · ${esc(r.enviado_meio || "")}</div>` : "")
+      + (r.importado ? `<div class="apv-sub">registro antigo (aprovação escolhida numa lista, sem login)</div>` : "") + (sub ? `<div class="apv-sub">substituída pela ${revPad(px.rev)}</div>` : ""); };
+  const tab = `<table class="quadro rev-tb"><thead><tr><th>Rev.</th><th>Data</th><th>Status</th><th>O que mudou</th><th>Elab. / aprov.</th></tr></thead><tbody>${linhas.map((r, i) =>
+    `<tr${i ? ' class="rev-velha"' : ""}><td>${revPad(r.rev)}</td><td class="rev-nw">${dt(r)}</td><td>${revChip(r)}</td><td>${esc(r.motivo || "")}${nota(r, i)}</td><td class="rev-nw">${esc(r.elaborado_nome || "—")}<div class="apv-sub">aprov.: ${esc(r.aprovado_nome || "—")}</div></td></tr>`).join("")}</tbody></table>`;
+  const lst = `<div class="rev-ls">${linhas.map((r, i) => `<div class="rev-ln${i ? " rev-velha" : ""}"><div class="rev-ln-cab"><span><b>Rev. ${revPad(r.rev)}</b> <span class="apv-sub">· ${dt(r)}</span></span>${revChip(r)}</div><div>${esc(r.motivo || "")}</div>${nota(r, i)}<div class="apv-sub">elaborado: ${esc(r.elaborado_nome || "—")} · aprovado: ${esc(r.aprovado_nome || "—")}</div></div>`).join("")}</div>`;
+  box.innerHTML = `<div class="apv rev">
+    <div class="apv-cab"><b>Controle de revisões</b>${revChip(c)}<span class="apv-sub">Revisão ${revPad(n)}${!trav && pode && eu.nome ? ` · editando: ${esc(eu.nome)}` : ""}</span></div>
+    ${avisoTxt ? `<p class="rev-trava">🔒 ${avisoTxt}</p>` : ""}${mudH}
+    <div class="apv-bts rev-acoes">${acoes}</div>
+    ${!f && REV_UI.erro ? `<p class="rev-err">${esc(REV_UI.erro)}</p>` : ""}${form}
+    <div class="apv-bloco rev-q"><small>Quadro de revisões · a mais recente em cima</small>${tab}${lst}</div>
+    ${c?.eventos?.length ? `<div class="apv-bloco"><small>Histórico da revisão ${revPad(n)} (nada se apaga)</small><ul class="rev-ev">${c.eventos.slice().reverse().map(e => `<li>${revHora(e.quando)} · ${esc(e.quem || "—")} ${esc(e.detalhe || e.acao)}</li>`).join("")}</ul></div>` : ""}
+  </div>`;
+}
+async function revVoltar(m){
+  const c = revCur(m); if(!c?.retrato?.dados) return;
+  if(!(await caixaConfirmar(`Voltar o cálculo ao que estava travado na revisão ${revPad(c.rev)}? O que foi mudado depois deixa de valer (fica no histórico de desfazer).`, {ok:"Voltar"}))) return;
+  const k = HIST_CHAVE[m] || m, fica = {};
+  ["al", "icc", "rsk", "aprov"].forEach(x => { if(S[k] && S[k][x] !== undefined) fica[x] = S[k][x]; });
+  S[k] = Object.assign(clone(c.retrato.dados), fica);
+  try{ preencherTudo(); trocarModulo(S.modulo); }catch(e){}
+  salvar(); revFazer(m, "voltou", {});
+}
+document.addEventListener("click", ev=>{
+  const b = ev.target.closest("[data-rev-acao]"); if(!b) return;
+  const m = S.modulo; if(!revAtivo(m)) return;
+  const a = b.dataset.revAcao;
+  if(a==="recarregar"){ REV[m] = null; revRender(); return; }
+  if(a.startsWith("f-")){ REV_UI.form = a.slice(2); REV_UI.erro = ""; if(REV_UI.form==="nova") REV_UI.motivo = REV_UI.motivo || ""; revRender(); setTimeout(()=>document.querySelector(".rev-form input:not([type=hidden]), .rev-form select")?.focus(), 30); return; }
+  if(a==="cancelar"){ REV_UI.form = null; REV_UI.erro = ""; REV_UI.motivo = ""; revRender(); return; }
+  if(a==="voltar"){ revVoltar(m); return; }
+  if(a==="ok"){
+    const f = REV_UI.form, v = k => (document.querySelector(`.rev-form [data-rev="${k}"]`)?.value || "").trim();
+    const erro = txt => { REV_UI.erro = txt; const el = $("rev-err"); if(el) el.textContent = txt; };
+    if(f==="aguardar"){ if(!v("falta")) return erro("Escreva o que falta e de quem."); revFazer(m, "aguardar", {falta: v("falta")}); }
+    else if(f==="ante" || f==="enviar"){ if(!v("meio")) return erro("Informe por onde foi enviado."); revFazer(m, "enviar", {para: v("para"), meio: v("meio"), retrato: revRetratoAtual(m)}); }
+    else if(f==="exig"){ const det = v("detalhe"); revFazer(m, "exigencias", {detalhe: det}).then(()=>{ if(!REV_UI.erro){ REV_UI.form = "nova"; REV_UI.motivo = "Atender exigências" + (det ? ": " + det : ""); revRender(); } }); }
+    else if(f==="nova"){ if(!v("motivo")) return erro("Escreva o que muda nesta revisão."); REV_UI.motivo = ""; revFazer(m, "nova", {motivo: v("motivo")}); }
+    return;
+  }
+  revFazer(m, a, a==="pronto" ? {retrato: revRetratoAtual(m)} : {});
+});
+document.addEventListener("input", ev=>{ if(ev.target.closest?.(".rev-form")){ REV_UI.erro = ""; const el = $("rev-err"); if(el) el.textContent = ""; } });
+// ---- relatório: tarja (anteprojeto / aprovado para execução), revisão no carimbo e o quadro de revisões antes da assinatura ----
+function revTarjaHtml(m){
+  if(!revAtivo(m) || !REV[m]?.revs) return "";
+  const c = revCur(m);
+  return c && c.aprovado_nome ? `<div class="rev-tarja ok">Aprovado para execução · Eng. ${esc(c.aprovado_nome)} · ${revData(c.aprovado_em)}</div>`
+                              : `<div class="rev-tarja">Anteprojeto · não aprovado para execução</div>`;
+}
+function revRel(m, html){
+  const E = REV[m], L = E.revs || [], c = L[0] || null, n = c ? c.rev : 0, d = document.createElement("div"); d.innerHTML = html;
+  d.querySelectorAll(".r-carimbo .r-meta > div").forEach(x=>{ const sp = x.querySelector("span")?.textContent || "", b = x.querySelector("b"); if(b && /Revisão/.test(sp)) b.textContent = revPad(n); });
+  (d.querySelector(".r") || d).insertAdjacentHTML("afterbegin", revTarjaHtml(m));
+  const nSec = d.querySelectorAll("section.r-sec").length + 1;
+  const linhas = L.length ? L : [{rev:0, motivo:"Emissão inicial", elaborado_nome: E.eu?.nome || ""}];
+  const rows = linhas.map(r => `<tr><td>${revPad(r.rev)}</td><td>${r.criado_em || r.aprovado_em || r.enviado_em ? revData(r.enviado_em || r.aprovado_em || r.criado_em) : "—"}</td><td>${esc(r.motivo || "")}</td><td>${esc(r.elaborado_nome || "—")}</td><td>${esc(r.aprovado_nome || "—")}</td><td>${r.aprovado_nome ? "Para execução" : "Anteprojeto"}</td></tr>`).join("");
+  const secH = `<section class="r-sec apv-rel"><h2><i>${nSec}</i>Controle de revisões</h2><table class="r-t apv-hist"><thead><tr><th>Rev.</th><th>Data</th><th>Descrição</th><th>Elab.</th><th>Aprov.</th><th>Emissão</th></tr></thead><tbody>${rows}</tbody></table></section>`;
+  const ass = d.querySelector(".r-ass"); if(ass) ass.insertAdjacentHTML("beforebegin", secH); else (d.querySelector(".r") || d).insertAdjacentHTML("beforeend", secH);
+  return d.innerHTML;
+}
+const revSo = (m, html) => revAtivo(m) && REV[m]?.revs ? revRel(m, html) : html;
+(function(){
+  const est = document.createElement("style");
+  est.textContent = `.rev-chip{display:inline-block;font-size:12px;padding:2px 8px;border-radius:3px;line-height:1.4;font-weight:600}
+.rev-chip.s-exec{background:#e6f1fb;color:#185fa5}.rev-chip.s-agu{background:#faeeda;color:#854f0b}.rev-chip.s-pro{background:#eeedfe;color:#534ab7}.rev-chip.s-apr,.rev-chip.s-ok{background:#eaf3de;color:#3b6d11}.rev-chip.s-exi{background:#fcebeb;color:#a32d2d}
+.rev .apv-cab{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}
+.rev-trava{background:#f1efe8;border-radius:3px;padding:8px 12px;font-size:13px;margin:8px 0}
+.rev-err{color:var(--vermelho,#c00);font-size:13px;margin:4px 0;min-height:0}
+.rev-form{border:1px solid #ccc;border-radius:3px;padding:10px 12px;margin-top:10px}
+.rev-ante{background:#faeeda;color:#854f0b;padding:6px 10px;border-radius:3px;font-size:13px;margin:0 0 8px}
+.rev-so{align-self:center}
+.rev-q{container-type:inline-size}
+.rev-tb{display:none;width:100%}.rev-tb td{vertical-align:top}.rev-nw{white-space:nowrap}
+.rev-ln{padding:8px 0;border-bottom:1px solid #e5e5e5;font-size:13px}.rev-ln-cab{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:6px}
+.rev-velha{color:#777}
+@container (min-width:560px){.rev-tb{display:table}.rev-ls{display:none}}
+.rev-ev{margin:4px 0 0;padding-left:18px;font-size:12.5px;color:#555}
+.rev-mudou small{color:#a32d2d}
+.rev-tarja{border:1.5px dashed #c00;color:#c00;text-align:center;font-weight:700;padding:5px 8px;margin:0 0 4mm;font-size:10pt;letter-spacing:.02em;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.rev-tarja.ok{border-color:#2e7d32;color:#2e7d32}`;
+  document.head.appendChild(est);
+})();
 
 /* =====================================================================
    ELÉTRICA · Icc PRESUMIDA (método da fonte de tensão equivalente, IEC 60909-0)
@@ -12023,7 +12222,7 @@ function dmImprimirCargas(q){
   const linhaAr = x => { const p = potAr(x), qn = num(x.qtd);
     return `<tr><td>${esc(x.n||"Ar-condicionado")}${x.prev ? " <i>(previsão)</i>" : ""}</td><td class="c">${fmt(qn)}</td><td class="c">${esc(x.alim || (x.tipo==="cond" ? "3F" : "·"))}</td>${temI ? `<td class="n">${num(x.imax) > 0 ? A2(num(x.imax)) : "n/i"}</td><td class="n">${num(x.imax) > 0 ? A2(num(x.imax)*qn) : "·"}</td>` : `<td class="n">${p ? W(p) : "n/i"}</td>`}<td class="n tot">${p ? W(p*qn) : "não informado"}</td></tr>`; };
   const dt = new Date().toLocaleDateString("pt-BR");
-  $("memoria").innerHTML = `<div class="qc">
+  $("memoria").innerHTML = `<div class="qc">${revTarjaHtml("dem")}
     <style>
       .qc{font-family:Helvetica,Arial,sans-serif;color:#111;font-size:9pt}
       .qc-cab{display:flex;justify-content:space-between;align-items:flex-end;margin:0 0 4mm}
@@ -12275,7 +12474,7 @@ function dmImprimirQuadro(q){
     if(e.target===f || e.target.closest('[data-cx="nao"]')){ fechar(); return; }
     if(!e.target.closest('[data-cx="sim"]')) return;
     const filhos = f.querySelector("#dmiq-f").checked, discriminar = f.querySelector("#dmiq-d").checked; fechar();
-    $("memoria").innerHTML = relDem({q: q.id, ids: filhos ? desc : [q.id], filhos, discriminar});
+    $("memoria").innerHTML = revSo("dem", relDem({q: q.id, ids: filhos ? desc : [q.id], filhos, discriminar}));
     atualizarTitulo(); setTimeout(()=>window.print(), 60);
   });
   document.addEventListener("keydown", tecla, true); document.body.appendChild(f); f.querySelector('[data-cx="sim"]').focus();
@@ -12911,12 +13110,14 @@ if(EMBUTIDO){
     if(imediato){ return ponteEnviar(); }
     _ponteTimer = setTimeout(ponteEnviar, 400); }
   addEventListener("pagehide", function(){ if(_ponteTimer) ponteEnviar(); });      // fechou/voltou antes dos 400 ms: não perde
+  window.addEventListener("message", function(e){ var m = e.data; if(m && m.tipo === "rev-chave"){ REV_CHAVE = m.revChave || null; for(var _k in REV) delete REV[_k]; apvAgendar(); } });   // 1º salvamento de um cálculo novo pelo ERP
   window.addEventListener("message", function(e){ var m = e.data; if(!m || m.tipo !== "dimensionamento-salvo-ok") return;
     _ponteAckVisto = true; _ponteAckSeq = Math.max(_ponteAckSeq, m.seq||0); if(typeof salvoAck === "function") salvoAck(m); });
   var _salvarOriginal = salvar; salvar = function(){ _salvarOriginal(); ponteAvisarSalvo(); };
   window.addEventListener("message", function(e){ var msg=e.data; if(!msg||msg.tipo!=="carregar-dimensionamento") return;
     var modNaTela = S.modulo;   // a planilha que está aberta na tela continua sendo a ativa (antes, a impressão saía da última planilha salva)
     S = migrar(msg.dados || estadoNovo()); S.obra.cliente = msg.clienteNome||""; S.obra.clienteIdExterno = msg.clienteId||"";
+    REV_CHAVE = ("revChave" in msg) ? (msg.revChave || null) : (msg.clienteId || null); for(var _k in REV) delete REV[_k];   // 09/12: controle de revisões
     if(modNaTela) S.modulo = modNaTela;
     if(!S.obra.endereco && msg.enderecoCliente){ S.obra.endereco = msg.enderecoCliente; }
     preencherTudo(); try{ trocarModulo(S.modulo); resumo(); }catch(er){} renderLateralObra(); _pontePronta = true; mMostrarDisciplinas(); try{ tarefaOrigemBarra(); }catch(er){} });

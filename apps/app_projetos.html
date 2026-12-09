@@ -2209,9 +2209,14 @@ function semAcento(t){ return String(t==null?'':t).normalize('NFD').replace(/[\u
   var NOME_GERENTE = 'Júlio Soares';
   function nomeCanon(n){ return n === 'Gerente' ? NOME_GERENTE : n; }
   function mesmaPessoa(a, b){ return !!a && !!b && nomeCanon(a) === nomeCanon(b); }
-  function nomeLogado(){ return nomeProjetistaAtual || NOME_GERENTE; }
+  // 09/12 (Marcelo): "ninguém pode aprovar no nome de outra pessoa" — na visão da diretoria, o que se faz (histórico, criado por, fechamento,
+  // chat…) fica com o nome de quem entrou no ERP, achado pelo e-mail do login no cadastro dos projetistas (o mesmo nome usado no app:
+  // o Júlio continua "Júlio Soares" e não perde as conversas). Sem e-mail ligado, continua o gerente, como antes.
+  function nomeDiretoriaErp(){ try{ var s = window.__erpSSO && window.__erpSSO(); if(!s || !s.email) return null; var em = String(s.email).toLowerCase(), m = state.emailsProjetistas || {};
+    return Object.keys(m).filter(function(k){ return String(m[k]||'').toLowerCase() === em; })[0] || null; }catch(e){ return null; } }
+  function nomeLogado(){ return nomeProjetistaAtual || nomeDiretoriaErp() || NOME_GERENTE; }
   // 08/12 (Marcelo): na tela (saudação e nome na lateral) aparece quem entrou no ERP; antes a visão da diretoria mostrava sempre o Júlio
-  function nomeNaTela(){ if(nomeProjetistaAtual) return nomeProjetistaAtual; try{ var s = window.__erpSSO && window.__erpSSO(); if(s && s.nome) return s.nome; }catch(e){} return NOME_GERENTE; }
+  function nomeNaTela(){ if(nomeProjetistaAtual) return nomeProjetistaAtual; var d = nomeDiretoriaErp(); if(d) return d; try{ var s = window.__erpSSO && window.__erpSSO(); if(s && s.nome) return s.nome; }catch(e){} return NOME_GERENTE; }
   function nomeAtor(){ return nomeLogado(); }
   function registrarMudanca(t, campo, de, para){
     if(!t.historico) t.historico = [];
