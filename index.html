@@ -4228,7 +4228,7 @@ window.EQUIPER_PAINEL_HOST = true;   // o motor de cálculo reconhece que está 
 // funções; quem faz cada passo o banco tira do login.
 window.__erpRev = async (tipo, args) => {
   if(!ST.eu || ST.eu.perfil === 'agente') return { data: null, error: { message: 'Sem acesso às revisões.' } };
-  try{ return await sb.rpc(tipo === 'lista' ? 'rev_lista' : 'rev_acao', args); }catch(e){ return { data: null, error: { message: String(e && e.message || e) } }; }
+  try{ return await sb.rpc(tipo === 'lista' ? 'rev_lista' : tipo === 'registro' ? 'rev_meu_registro' : 'rev_acao', args); }catch(e){ return { data: null, error: { message: String(e && e.message || e) } }; }
 };
 let _dimOuvinte = null, _dimFila = Promise.resolve();
 async function abrirDimensionamento(obraId, dimId){

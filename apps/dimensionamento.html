@@ -11333,6 +11333,11 @@ const revHora = t => { const d = new Date(t); return isNaN(d) ? "" : d.toLocaleS
 function revApi(){ try{ return window.top.__erpRev || null; }catch(e){ return null; } }
 function revAtivo(m){ return !!(REV_ASSUNTO[m] && REV_CHAVE && revApi()); }
 function revCur(m){ const L = REV[m]?.revs; return L && L.length ? L[0] : null; }
+// 09/12 (Marcelo): CREA/CAU de quem aprova (script 134). Douglas é arquiteto: CAU e "Arq." no lugar de "Eng.".
+// Registro antigo (caixa antiga) já traz o CREA no nome, então sai como está.
+function revReg(r){ return String(r?.aprovado_registro || "").trim(); }
+function revAprov(r){ return r?.aprovado_nome ? r.aprovado_nome + (revReg(r) ? " · " + revReg(r) : "") : ""; }
+function revTitulo(r){ return /^CAU\b/i.test(revReg(r)) ? "Arq." : "Eng."; }
 function revTravado(m){ const c = revCur(m); return revAtivo(m) && !!c && c.status !== "exec"; }
 function revChip(r){
   if(!r || r.status==="exec") return `<span class="rev-chip s-exec">Em execução</span>`;
@@ -11355,6 +11360,14 @@ async function revFazer(m, acao, dados){
   try{ const r = await revApi()("acao", {p_chave: REV_CHAVE, p_assunto: REV_ASSUNTO[m], p_acao: acao, p_dados: dados || {}}); if(r.error) throw r.error; REV[m] = r.data; REV_UI.form = null; }
   catch(e){ REV_UI.erro = String(e?.message || e); }
   finally{ REV_UI.ocupado = false; }
+  revDepois(m);
+}
+async function revRegistro(m, num){
+  if(REV_UI.ocupado) return; REV_UI.ocupado = true; REV_UI.erro = ""; const depois = REV_UI.depois; let ok = false;
+  try{ const r = await revApi()("registro", {p_registro: num}); if(r.error) throw r.error; if(REV[m]?.eu) Object.assign(REV[m].eu, r.data || {}); REV_UI.form = null; REV_UI.depois = null; ok = true; }
+  catch(e){ REV_UI.erro = String(e?.message || e); }
+  finally{ REV_UI.ocupado = false; }
+  if(ok && depois) return revFazer(m, depois, {});
   revDepois(m);
 }
 function revDepois(m){ revTravar(m); if(S.modulo===m) revRender(); try{ resumo(); }catch(e){} }
@@ -11400,7 +11413,10 @@ function revRender(){
   const mud = trav ? revMudou(m) : [];
   const bt = (a, txt, cls) => `<button type="button" class="apv-bt${cls ? " " + cls : ""}" data-rev-acao="${a}"${REV_UI.ocupado ? " disabled" : ""}>${txt}</button>`;
   const nv = bt("f-nova", `Criar revisão ${revPad(n + 1)}`, "sec");
-  const apr = a => mud.length ? "" : eng ? bt(a, `Aprovar para execução (como ${esc(eu.nome)})`) : `<span class="apv-sub rev-so">🔒 Aprovar para execução: só Marcelo, Júlio, Douglas ou Bernardo, cada um com o próprio login</span>`;
+  const cons = eu.conselho || "CREA", meuReg = String(eu.registro || "").trim();
+  const apr = a => mud.length ? "" : !eng ? `<span class="apv-sub rev-so">🔒 Aprovar para execução: só Marcelo, Júlio, Douglas ou Bernardo, cada um com o próprio login</span>`
+    : meuReg ? bt(a, `Aprovar para execução (como ${esc(eu.nome)} · ${esc(cons)} ${esc(meuReg)})`) + `<button type="button" class="lnk" data-rev-acao="f-registro">corrigir meu ${esc(cons)}</button>`
+    : `<button type="button" class="apv-bt" data-rev-acao="f-registro" data-rev-depois="${a}"${REV_UI.ocupado ? " disabled" : ""}>Aprovar para execução (como ${esc(eu.nome)})</button>`;
   let acoes = "";
   if(!pode) acoes = `<span class="apv-sub">Você pode ver as revisões, mas não mudar o status.</span>`;
   else if(st==="exec") acoes = bt("pronto", "Salvar como pronto para envio") + bt("f-aguardar", "Salvar como aguardando informações", "sec");
@@ -11411,7 +11427,7 @@ function revRender(){
   else acoes = nv;
   const avisoTxt = st==="agu" ? `Aguardando: ${esc(c.falta || "")}. Campos travados. Use “Retomar” para voltar a editar na mesma revisão.`
     : st==="pro" ? "Pronta, ainda não aprovada nem enviada. Campos travados. Use “Retomar” para corrigir na mesma revisão."
-    : st==="apr" ? `Aprovada para execução por ${esc(c.aprovado_nome || "")}${c.importado ? " (registro antigo)" : ""}. Campos travados. “Retomar” tira a aprovação, e isso fica registrado.`
+    : st==="apr" ? `Aprovada para execução por ${esc(revAprov(c))}${c.importado ? " (registro antigo)" : ""}. Campos travados. “Retomar” tira a aprovação, e isso fica registrado.`
     : (st==="env" || st==="exi") ? `A revisão ${revPad(n)} já saiu da empresa e está congelada. Qualquer mudança cria a revisão ${revPad(n + 1)}.` : "";
   const mudH = mud.length ? `<div class="apv-bloco rev-mudou"><small>⚠ O cálculo está diferente do que foi travado na revisão ${revPad(n)} (${mud.length} diferença${mud.length > 1 ? "s" : ""}). Enquanto isso, não dá para aprovar nem enviar.</small>${apvMudHtml(mud, 20)}
       <div class="apv-bts">${c.retrato?.dados ? bt("voltar", "Voltar ao que foi travado", "sec") : `<span class="apv-sub">Este registro antigo não guardou os dados; use “Retomar” para conferir e travar de novo.</span>`}</div></div>` : "";
@@ -11423,6 +11439,8 @@ function revRender(){
     else if(f==="ante") form = caixa(`<p class="rev-ante">⚠ Vai com a ressalva no PDF: anteprojeto, não aprovado para execução.</p>` + envio);
     else if(f==="enviar") form = caixa(envio);
     else if(f==="exig") form = caixa(`<label class="campo c6">Quais exigências (opcional)<input data-rev="detalhe" placeholder="Ex.: a concessionária pediu outro disjuntor geral" autocomplete="off"></label>`);
+    else if(f==="registro") form = caixa(`<label class="campo c4">Número do seu ${esc(cons)}<input data-rev="registro" value="${esc(meuReg)}" placeholder="${cons==="CAU" ? "Ex.: A123456-7" : "Ex.: RJ-164278-D ou 2021111397"}" autocomplete="off"></label>
+      <p class="apv-sub">Sai na tarja de aprovação do PDF e no quadro de revisões, junto com o seu nome. Cada um cadastra só o próprio; o que já foi aprovado guarda o número da época.${REV_UI.depois ? " Ao confirmar, a revisão é aprovada." : ""}</p>`);
     else if(f==="nova") form = caixa(`<label class="campo c6">O que muda na revisão ${revPad(n + 1)} (vai para o quadro e o carimbo)<input data-rev="motivo" value="${esc(REV_UI.motivo || "")}" placeholder="Ex.: troca do disjuntor geral" autocomplete="off"></label>`);
   }
   const linhas = L.length ? L : [{rev:0, status:"exec", motivo:"Emissão inicial", elaborado_nome: eu.nome || "", virtual:true}];
@@ -11431,8 +11449,8 @@ function revRender(){
     return (r.falta ? `<div class="apv-sub">falta: ${esc(r.falta)}</div>` : "") + (r.enviado_para ? `<div class="apv-sub">enviado para: ${esc(r.enviado_para)} · ${esc(r.enviado_meio || "")}</div>` : "")
       + (r.importado ? `<div class="apv-sub">registro antigo (aprovação escolhida numa lista, sem login)</div>` : "") + (sub ? `<div class="apv-sub">substituída pela ${revPad(px.rev)}</div>` : ""); };
   const tab = `<table class="quadro rev-tb"><thead><tr><th>Rev.</th><th>Data</th><th>Status</th><th>O que mudou</th><th>Elab. / aprov.</th></tr></thead><tbody>${linhas.map((r, i) =>
-    `<tr${i ? ' class="rev-velha"' : ""}><td>${revPad(r.rev)}</td><td class="rev-nw">${dt(r)}</td><td>${revChip(r)}</td><td>${esc(r.motivo || "")}${nota(r, i)}</td><td class="rev-nw">${esc(r.elaborado_nome || "—")}<div class="apv-sub">aprov.: ${esc(r.aprovado_nome || "—")}</div></td></tr>`).join("")}</tbody></table>`;
-  const lst = `<div class="rev-ls">${linhas.map((r, i) => `<div class="rev-ln${i ? " rev-velha" : ""}"><div class="rev-ln-cab"><span><b>Rev. ${revPad(r.rev)}</b> <span class="apv-sub">· ${dt(r)}</span></span>${revChip(r)}</div><div>${esc(r.motivo || "")}</div>${nota(r, i)}<div class="apv-sub">elaborado: ${esc(r.elaborado_nome || "—")} · aprovado: ${esc(r.aprovado_nome || "—")}</div></div>`).join("")}</div>`;
+    `<tr${i ? ' class="rev-velha"' : ""}><td>${revPad(r.rev)}</td><td class="rev-nw">${dt(r)}</td><td>${revChip(r)}</td><td>${esc(r.motivo || "")}${nota(r, i)}</td><td class="rev-nw">${esc(r.elaborado_nome || "—")}<div class="apv-sub">aprov.: ${esc(revAprov(r) || "—")}</div></td></tr>`).join("")}</tbody></table>`;
+  const lst = `<div class="rev-ls">${linhas.map((r, i) => `<div class="rev-ln${i ? " rev-velha" : ""}"><div class="rev-ln-cab"><span><b>Rev. ${revPad(r.rev)}</b> <span class="apv-sub">· ${dt(r)}</span></span>${revChip(r)}</div><div>${esc(r.motivo || "")}</div>${nota(r, i)}<div class="apv-sub">elaborado: ${esc(r.elaborado_nome || "—")} · aprovado: ${esc(revAprov(r) || "—")}</div></div>`).join("")}</div>`;
   box.innerHTML = `<div class="apv rev">
     <div class="apv-cab"><b>Controle de revisões</b>${revChip(c)}<span class="apv-sub">Revisão ${revPad(n)}${!trav && pode && eu.nome ? ` · editando: ${esc(eu.nome)}` : ""}</span></div>
     ${avisoTxt ? `<p class="rev-trava">🔒 ${avisoTxt}</p>` : ""}${mudH}
@@ -11456,8 +11474,8 @@ document.addEventListener("click", ev=>{
   const m = S.modulo; if(!revAtivo(m)) return;
   const a = b.dataset.revAcao;
   if(a==="recarregar"){ REV[m] = null; revRender(); return; }
-  if(a.startsWith("f-")){ REV_UI.form = a.slice(2); REV_UI.erro = ""; if(REV_UI.form==="nova") REV_UI.motivo = REV_UI.motivo || ""; revRender(); setTimeout(()=>document.querySelector(".rev-form input:not([type=hidden]), .rev-form select")?.focus(), 30); return; }
-  if(a==="cancelar"){ REV_UI.form = null; REV_UI.erro = ""; REV_UI.motivo = ""; revRender(); return; }
+  if(a.startsWith("f-")){ REV_UI.form = a.slice(2); REV_UI.erro = ""; REV_UI.depois = b.dataset.revDepois || null; if(REV_UI.form==="nova") REV_UI.motivo = REV_UI.motivo || ""; revRender(); setTimeout(()=>document.querySelector(".rev-form input:not([type=hidden]), .rev-form select")?.focus(), 30); return; }
+  if(a==="cancelar"){ REV_UI.form = null; REV_UI.erro = ""; REV_UI.motivo = ""; REV_UI.depois = null; revRender(); return; }
   if(a==="voltar"){ revVoltar(m); return; }
   if(a==="ok"){
     const f = REV_UI.form, v = k => (document.querySelector(`.rev-form [data-rev="${k}"]`)?.value || "").trim();
@@ -11466,6 +11484,7 @@ document.addEventListener("click", ev=>{
     else if(f==="ante" || f==="enviar"){ if(!v("meio")) return erro("Informe por onde foi enviado."); revFazer(m, "enviar", {para: v("para"), meio: v("meio"), retrato: revRetratoAtual(m)}); }
     else if(f==="exig"){ const det = v("detalhe"); revFazer(m, "exigencias", {detalhe: det}).then(()=>{ if(!REV_UI.erro){ REV_UI.form = "nova"; REV_UI.motivo = "Atender exigências" + (det ? ": " + det : ""); revRender(); } }); }
     else if(f==="nova"){ if(!v("motivo")) return erro("Escreva o que muda nesta revisão."); REV_UI.motivo = ""; revFazer(m, "nova", {motivo: v("motivo")}); }
+    else if(f==="registro"){ if(!v("registro")) return erro("Escreva o número."); revRegistro(m, v("registro")); }
     return;
   }
   revFazer(m, a, a==="pronto" ? {retrato: revRetratoAtual(m)} : {});
@@ -11475,7 +11494,7 @@ document.addEventListener("input", ev=>{ if(ev.target.closest?.(".rev-form")){ R
 function revTarjaHtml(m){
   if(!revAtivo(m) || !REV[m]?.revs) return "";
   const c = revCur(m);
-  return c && c.aprovado_nome ? `<div class="rev-tarja ok">Aprovado para execução · Eng. ${esc(c.aprovado_nome)} · ${revData(c.aprovado_em)}</div>`
+  return c && c.aprovado_nome ? `<div class="rev-tarja ok">Aprovado para execução · ${revTitulo(c)} ${esc(revAprov(c))} · ${revData(c.aprovado_em)}</div>`
                               : `<div class="rev-tarja">Anteprojeto · não aprovado para execução</div>`;
 }
 function revRel(m, html){
@@ -11484,7 +11503,7 @@ function revRel(m, html){
   (d.querySelector(".r") || d).insertAdjacentHTML("afterbegin", revTarjaHtml(m));
   const nSec = d.querySelectorAll("section.r-sec").length + 1;
   const linhas = L.length ? L : [{rev:0, motivo:"Emissão inicial", elaborado_nome: E.eu?.nome || ""}];
-  const rows = linhas.map(r => `<tr><td>${revPad(r.rev)}</td><td>${r.criado_em || r.aprovado_em || r.enviado_em ? revData(r.enviado_em || r.aprovado_em || r.criado_em) : "—"}</td><td>${esc(r.motivo || "")}</td><td>${esc(r.elaborado_nome || "—")}</td><td>${esc(r.aprovado_nome || "—")}</td><td>${r.aprovado_nome ? "Para execução" : "Anteprojeto"}</td></tr>`).join("");
+  const rows = linhas.map(r => `<tr><td>${revPad(r.rev)}</td><td>${r.criado_em || r.aprovado_em || r.enviado_em ? revData(r.enviado_em || r.aprovado_em || r.criado_em) : "—"}</td><td>${esc(r.motivo || "")}</td><td>${esc(r.elaborado_nome || "—")}</td><td>${esc(r.aprovado_nome || "—")}${revReg(r) ? `<br><small>${esc(revReg(r))}</small>` : ""}</td><td>${r.aprovado_nome ? "Para execução" : "Anteprojeto"}</td></tr>`).join("");
   const secH = `<section class="r-sec apv-rel"><h2><i>${nSec}</i>Controle de revisões</h2><table class="r-t apv-hist"><thead><tr><th>Rev.</th><th>Data</th><th>Descrição</th><th>Elab.</th><th>Aprov.</th><th>Emissão</th></tr></thead><tbody>${rows}</tbody></table></section>`;
   const ass = d.querySelector(".r-ass"); if(ass) ass.insertAdjacentHTML("beforebegin", secH); else (d.querySelector(".r") || d).insertAdjacentHTML("beforeend", secH);
   return d.innerHTML;
