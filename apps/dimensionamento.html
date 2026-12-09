@@ -1772,6 +1772,7 @@ table.r-t{width:100%;border-collapse:collapse;font-size:8.8pt;break-inside:auto}
               <label class="campo su-hv">Altura abaixo do tubo<span class="unid"><input id="su-hv" type="number" step="0.05" min="0" inputmode="decimal" placeholder="0"><b>m</b></span></label>
               <label class="campo su-l">Comprimento<span class="unid"><input id="su-l" type="number" step="0.1" min="0" inputmode="decimal"><b>m</b></span></label>
               <label class="campo su-n"><span id="rot-su-n">Nº de sumidouros</span><input id="su-n" type="number" min="1" step="1" inputmode="numeric"></label>
+              <label class="campo su-dist"><span id="rot-su-dist">Distância entre sumidouros</span><span class="unid"><input id="su-dist" type="number" step="0.1" min="0" inputmode="decimal"><b>m</b></span></label>
               <label class="chave su-alt inteiro"><input type="checkbox" id="su-alt"> Uso alternado (norma: uma unidade em descanso)</label>
             </div>
             <div class="resultado" id="res-su"></div>
@@ -2205,7 +2206,7 @@ function estadoNovo(){
     obra:{cliente:"", endereco:"", resp:"", crea:"", local:"", clienteIdExterno:""},
     esg:{predio:0, solo:3, n:5, limpeza:1, temp:20, perc:"", agua:"", aguaPct:80, mistas:[],
       cg:{on:false, modelo:"auto", qtd:1, crit:"eq", coz:1}, fs:{modelo:"auto", qtd:1}, fa:{modelo:"auto", qtd:1},
-      su:{tipo:1, h:3, hv:"", d:2, l:3, n:2}, respId:"", resp:"", crea:"", doc:"", rev:"00", obs:""},
+      su:{tipo:1, h:3, hv:"", d:2, l:3, n:2, dist:""}, respId:"", resp:"", crea:"", doc:"", rev:"00", obs:""},
     gas:{gas:"GN", material:"cobre", classe:"E", L:20,
       pontos:[], trechos:[], modelo:2, pavMedidor:0, pavNomes:{}, respId:"", resp:"", crea:"", doc:"", rev:"00", obs:""},
     hid:{pav:[{id:"p0", nome:"Térreo", cota:0},{id:"p1", nome:"1º pav.", cota:3}], dcalc:"interno", vmax:3, dmin:20, pmaxEst:400, els:[], tubos:[], respId:"", resp:"", crea:"", doc:"", rev:"00", obs:""},
@@ -2358,7 +2359,7 @@ function calcEsgoto(){
   // filtro: tempo de detenção pela temperatura (tabela D.1), mínimo de 1.000 L por filtro (D.2); vazão dividida entre os filtros (D.4)
   const fa = tanque(TANQUES, "FIA", E.fa, q => Math.max(1000, 1.6*(L/q)*ESG_TF[faixaT][esgFaixa(L/q)])); fa.formula = "V = 1,6 · N · C · T";
   fa.Tun = ESG_TF[faixaT][esgFaixa(L/fa.qtd)]; fa.calc = 1.6*(L/fa.qtd)*fa.Tun; fa.min = fa.calc < 1000;
-  const su = {tipo:+E.su.tipo, h:num(E.su.h), hv:Math.max(0, num(E.su.hv)), d:num(E.su.d), l:num(E.su.l), n:Math.max(1,Math.round(num(E.su.n))), alt: +E.su.tipo===3 || E.su.alt !== false, falhas:[], avisos:[]};   // vala: alternância sempre (L.3.5)
+  const su = {tipo:+E.su.tipo, h:num(E.su.h), hv:Math.max(0, num(E.su.hv)), d:num(E.su.d), l:num(E.su.l), n:Math.max(1,Math.round(num(E.su.n))), dist:Math.max(0, num(E.su.dist)), alt: +E.su.tipo===3 || E.su.alt !== false, falhas:[], avisos:[]};   // vala: alternância sempre (L.3.5)
   su.Anec = Ci > 0 ? L / Ci : Infinity;
   if(su.tipo===1){ su.Aun = Math.PI/4*su.d**2 + Math.PI*su.d*su.h; su.vol = Math.PI/4*su.d**2*su.h*su.n*1000; }
   else if(su.tipo===2){ su.Aun = su.d*su.l + 2*(su.h*su.d + su.h*su.l); su.vol = su.h*su.d*su.l*su.n*1000; }
@@ -2378,6 +2379,9 @@ function calcEsgoto(){
     } else {
       if(su.l > 30 + 1e-9) su.falhas.push("Comprimento acima de 30 m: cada vala de infiltração tem no máximo 30 m (L.2-l). Use mais valas.");
     }
+    if(su.n > 1 && su.dist > 0 && su.dist < suEspacoNorma(su) - 1e-9) su.avisos.push(su.tipo===3
+      ? `Distância entre os eixos das valas de ${fmt(su.dist,2)} m: a norma pede no mínimo 2,00 m (L.2).`
+      : `Distância entre os sumidouros de ${fmt(su.dist,2)} m: a norma pede ${fmt(suEspacoNorma(su),2)} m entre as paredes (${su.tipo===1 ? "3 × Ø, no mínimo 3,00 m, figura K.2" : "K.3"}).`);
     su.ok = su.okArea && !su.falhas.length;
   } else su.ok = true;
   return {P, so, N, C, Lf, Ci, L, T, TF, faixaT, kPerc, txN1, K, cg, fs, fa, su, residencial, avisos, ocup, Lcalc, lodo, Ntot, agua, aguaPct, mista: ocup.length > 1};
@@ -2437,12 +2441,16 @@ function painelSumidouro(su){
 /* ===== 08/12 (Marcelo): desenho do sumidouro / das valas adotados, com as cotas do cálculo (NBR 17076: figuras K.1, K.2, L.1 e L.2) =====
    Corte e planta em escala. O que o cálculo não define (laje, tampa, tubo, recobrimento, espessura das paredes) entra só como esquema, sem cota.
    Mais de uma unidade: cilíndricos a D = 3 × diâmetro entre as paredes, no mínimo 3,00 m (figura K.2); prismáticos a 3,00 m entre as
-   paredes (K.3); valas a 2,00 m entre os eixos (L.2). */
+   paredes (K.3); valas a 2,00 m entre os eixos (L.2). O campo "Distância entre sumidouros" troca esse valor (abaixo da norma, dá aviso). */
 let suDesN = 0;
+function suEspacoNorma(su){ return su.tipo===1 ? Math.max(3, 3*su.d) : su.tipo===2 ? 3 : 2; }   // cilíndrico: figura K.2 · prismático: K.3 · valas: L.2 (entre eixos)
 function suEspaco(su){
-  if(su.tipo===1) return {v: Math.max(3, 3*su.d), txt: 3*su.d > 3 + 1e-9 ? `D = 3 × Ø = 3 × ${m2(su.d)} = ${m2(3*su.d)} m entre as paredes dos sumidouros (NBR 17076, figura K.2: D = 3 × Ø, no mínimo 3,00 m)` : `D = 3,00 m entre as paredes dos sumidouros (NBR 17076, figura K.2: 3 × Ø = ${m2(3*su.d)} m, valendo o mínimo de 3,00 m)`};
-  if(su.tipo===2) return {v: 3, txt: "D = 3,00 m entre as paredes dos sumidouros (NBR 17076, K.3)"};
-  return {v: 2, txt: "2,00 m entre os eixos das valas paralelas (mínimo, NBR 17076, L.2)"};
+  const nv = suEspacoNorma(su);
+  if(su.dist > 0 && Math.abs(su.dist - nv) > 1e-9) return {v: su.dist, txt: su.tipo===3 ? `${m2(su.dist)} m entre os eixos das valas (distância informada; o mínimo da NBR 17076 é 2,00 m, L.2)`
+    : `D = ${m2(su.dist)} m entre as paredes dos sumidouros (distância informada; pela NBR 17076 seriam ${m2(nv)} m${su.tipo===1 ? ": 3 × Ø, no mínimo 3,00 m, figura K.2" : ", K.3"})`};
+  if(su.tipo===1) return {v: nv, txt: 3*su.d > 3 + 1e-9 ? `D = 3 × Ø = 3 × ${m2(su.d)} = ${m2(3*su.d)} m entre as paredes dos sumidouros (NBR 17076, figura K.2: D = 3 × Ø, no mínimo 3,00 m)` : `D = 3,00 m entre as paredes dos sumidouros (NBR 17076, figura K.2: 3 × Ø = ${m2(3*su.d)} m, valendo o mínimo de 3,00 m)`};
+  if(su.tipo===2) return {v: nv, txt: "D = 3,00 m entre as paredes dos sumidouros (NBR 17076, K.3)"};
+  return {v: nv, txt: "2,00 m entre os eixos das valas paralelas (mínimo, NBR 17076, L.2)"};
 }
 function desenhoSumidouro(su, rel){
   if(!su || !(su.tipo>=1 && su.tipo<=3)) return "";
@@ -2645,12 +2653,15 @@ function renderEsgoto(){
   document.querySelector(".su-d").style.display = tp<4 ? "" : "none";
   document.querySelector(".su-l").style.display = (tp===2||tp===3) ? "" : "none";
   document.querySelector(".su-n").style.display = tp<4 ? "" : "none";
+  document.querySelector(".su-dist").style.display = tp<4 && R.su.n > 1 ? "" : "none";
+  $("rot-su-dist").textContent = tp===3 ? "Distância entre os eixos das valas" : "Distância entre sumidouros (paredes)";
+  if(tp<4) $("su-dist").placeholder = fmt(suEspacoNorma(R.su),2) + " (norma)";
   $("res-su").innerHTML = painelSumidouro(R.su) + desenhoSumidouro(R.su, false);
   return R;
 }
 function preencherEsgoto(){
   const E = S.esg;
-  $("predio").value = E.predio; $("solo").value = E.solo; $("n").value = E.n; $("limpeza").value = E.limpeza; $("temp").value = E.temp; $("perc").value = E.perc ?? ""; $("agua").value = E.agua ?? ""; $("agua-pct").value = E.aguaPct ?? 80; $("su-hv").value = E.su.hv ?? "";
+  $("predio").value = E.predio; $("solo").value = E.solo; $("n").value = E.n; $("limpeza").value = E.limpeza; $("temp").value = E.temp; $("perc").value = E.perc ?? ""; $("agua").value = E.agua ?? ""; $("agua-pct").value = E.aguaPct ?? 80; $("su-hv").value = E.su.hv ?? ""; $("su-dist").value = E.su.dist ?? "";
   $("cg-on").checked = E.cg.on; $("cg-qtd").value = E.cg.qtd; $("fs-qtd").value = E.fs.qtd; $("fa-qtd").value = E.fa.qtd;
   $("su-tipo").value = E.su.tipo; $("su-h").value = E.su.h; $("su-d").value = E.su.d; $("su-l").value = E.su.l; $("su-n").value = E.su.n;
   $("e-doc").value = E.doc; $("e-rev").value = E.rev; $("e-obs").value = E.obs;
@@ -3648,6 +3659,7 @@ function ligar(){
   $("agua").addEventListener("input", e=>{ E().agua=e.target.value; renderTudo(); });
   $("agua-pct").addEventListener("input", e=>{ E().aguaPct=e.target.value; renderTudo(); });
   $("su-hv").addEventListener("input", e=>{ E().su.hv=e.target.value; renderTudo(); });
+  $("su-dist").addEventListener("input", e=>{ E().su.dist=e.target.value; renderTudo(); });   // vazio = distância da norma
   $("cg-crit").addEventListener("change", e=>{ E().cg.crit=e.target.value; E().cg.modelo="auto"; renderTudo(); });
   $("cg-coz").addEventListener("input", e=>{ E().cg.coz=e.target.value; renderTudo(); });
   $("esg-mistas").addEventListener("click", e=>{ const ms = E().mistas = E().mistas || [];
