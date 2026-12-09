@@ -470,8 +470,9 @@ function montar(){
     if(tE === 'B' && cc.rc) aj += sel(s.k + ':rc', e.rc, [[0, 'Sem'], [1, 'Com recirculação']], 'Água quente na hora (recirculação)', tv.rc);
     if(s.tipo === 'Pi'){
       if(Object.keys(c.aq || {}).length) aj += blocoAq(s, sel);
-      if((c.op || []).length) aj += `<div class="grp"><span>Opcionais</span><div class="ops">${c.op.map(o => `<label class="chk"><input type="checkbox" data-op="${esc(s.k)}:${esc(o[0])}" ${e.op[o[0]] ? 'checked' : ''} ${travada || tv.op || tv['op:' + o[0]] ? 'disabled' : ''}>${esc(o[1])}</label>`).join('')}</div></div>`;
-      if(e.op.hidro){ const B = (c.bicos || []).filter(b => ((s.ph || {})[e.h] || {})[b] != null);
+      const opV = (c.op || []).filter(o => !tv['ov:' + o[0]]);   // 09/12: o consultor pode esconder um opcional (fica como foi orçado)
+      if(opV.length) aj += `<div class="grp"><span>Opcionais</span><div class="ops">${opV.map(o => `<label class="chk"><input type="checkbox" data-op="${esc(s.k)}:${esc(o[0])}" ${e.op[o[0]] ? 'checked' : ''} ${travada || tv.op || tv['op:' + o[0]] ? 'disabled' : ''}>${esc(o[1])}</label>`).join('')}</div></div>`;
+      if(e.op.hidro && !tv['ov:hidro']){ const B = (c.bicos || []).filter(b => ((s.ph || {})[e.h] || {})[b] != null);
         aj += `<div class="aq">${sel(s.k + ':bi', e.bi, B.map(b => [b, b + ' bicos']), 'Bicos de hidromassagem', tv.bi)}<div class="aqinfo"><span class="big"><b>Bombas da hidromassagem</b></span><span>${esc((s.ht || {})[e.bi] || 'escolha a quantidade de bicos')}</span></div></div>`; } }
     return `<article class="card sis" data-s="${i}"><div class="card-main">
       <div class="card-body"><div class="card-head"><div><h3>${esc(tit(s))}</h3><div class="mod" data-mod="${i}"></div><div class="ped">Orçamento nº ${esc(s.num)}</div></div>
