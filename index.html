@@ -10013,7 +10013,8 @@ function expAuxPisCorpo(c, cond, r){
      (tempo máximo da piscina); 'spa' dimensiona pelo spa (tempo máximo do spa). Os dois tempos aparecem sempre. */
   let c0 = null, cO = null, bcL = [], bcRec = null, bc = null; const soSpa = ps && c.prio === 'spa';
   if(aq){ c0 = pisCarga(P, corpo, ps); cO = ps ? pisCarga(P, 'spa', true) : null; const cD = soSpa && cO ? cO : c0;   // cD: o que dimensiona
-    if(cD && cD.sug && c0){ const L = pisLista(), j = L.findIndex(b => b.nome === cD.sug.nome), hMax = pisN(ehSpa || soSpa ? P.hMaxSpa : P.hMaxPool);
+    if(cD && cD.sug && c0){ const L = pisLista(), jc = c.centro && c.sel ? L.findIndex(b => b.nome === c.sel) : -1, j = jc >= 0 ? jc : L.findIndex(b => b.nome === cD.sug.nome),   // c.centro (proposta online): a lista gira em volta da bomba escolhida
+        hMax = pisN(ehSpa || soSpa ? P.hMaxSpa : P.hMaxPool);
       for(let k = Math.max(0, j - 1); k <= Math.min(L.length - 1, j + 3); k++){ const b = L[k], x = expPisEq(cfg, b.cod, resp, PIS_GR.aquec); if(!x || !expAuxTemPreco(x.e)) continue;
         const h = pisHoras(c0.Q, b.q * b.btu), hO = cO ? pisHoras(cO.Q, b.q * b.btu) : null, hD = soSpa ? hO : h;
         bcL.push({ id: b.nome, b, t: (b.q > 1 ? b.q + ' × ' : '') + 'Fromtherm ' + b.m.replace('-', ' '), sub: `${(b.q * b.btu).toLocaleString('pt-BR')} BTU/h${b.q > 1 ? ' no total' : ''}`, h,
@@ -10461,12 +10462,15 @@ async function expAuxiliado(opt){
       const op0 = c.op || {}, spa = c.tipo === 'spa', rec = spa ? 35 : 30, t0 = Math.round(pisN(c.temp)) || rec, h0 = R0.aq && R0.bc ? R0.bc.id : 'sem';
       const B0 = Math.max(1, Math.round(pisN((c.hi || {}).bicos)) || 6);
       const corpoDe = (t, h, liga, bicos) => { const c2 = cp(c); c2.temp = String(t); c2.op = {}; liga.forEach(m => c2.op[m] = true); c2.op.aquec = h !== 'sem';
-        if(h && h !== 'sem' && h !== '?') c2.sel = h; else delete c2.sel; c2.hi = Object.assign({}, c2.hi || {}, { bicos: String(bicos == null ? B0 : bicos) }); return c2; };
+        if(h && h !== 'sem' && h !== '?'){ c2.sel = h; c2.centro = true; } else delete c2.sel; c2.hi = Object.assign({}, c2.hi || {}, { bicos: String(bicos == null ? B0 : bicos) }); return c2; };
       const calc = (t, h, liga, bicos) => { const R = expAuxPisCorpo(corpoDe(t, h, liga, bicos), A.pi.P, A.pi.r); return R && R.fin && !(h !== 'sem' && (!R.bc || R.bc.id !== h)) ? R : null; };
       const TS = [...new Set([30, 31, 32, 33, 34, 35, 36, 37, 38, t0])].sort((a, b) => a - b), aq = {}, pv = {}, onde = {};
       TS.forEach(t => { const z = calc(t, 'sem', []); if(z){ pv[t + '|sem'] = z.fin.tot; if(!onde.sem) onde.sem = t; }
-        if(!R0.aq) return; const Rt = expAuxPisCorpo(corpoDe(t, '?', []), A.pi.P, A.pi.r); if(!Rt || !Rt.bcL) return;
-        aq[t] = Rt.bcL.map(o => [o.id, o.t, o.h == null ? null : Math.round(o.h * 10) / 10, !!o.sug, o.hO == null ? null : Math.round(o.hO * 10) / 10]);   // [4]: tempo do spa (pool-spa)
+        if(!R0.aq) return; const Rt = expAuxPisCorpo(corpoDe(t, h0 !== 'sem' ? h0 : '?', []), A.pi.P, A.pi.r); if(!Rt || !Rt.bcL) return;
+        // 09/12 (Júlio: "a que aparece como indicada tem que ser a que eu botei na proposta base, não a que o ERP calculou, o que vai deixar colocar
+        // como maior ou menor vai depender disso"): lista em volta da bomba do orçamento (1 abaixo, até 3 acima) e ela é a indicada
+        const temB = Rt.bcL.some(o => o.id === h0);
+        aq[t] = Rt.bcL.map(o => [o.id, o.t, o.h == null ? null : Math.round(o.h * 10) / 10, temB ? o.id === h0 : !!o.sug, o.hO == null ? null : Math.round(o.hO * 10) / 10]);   // [4]: tempo do spa (pool-spa)
         Rt.bcL.forEach(o => { const R = calc(t, o.id, []); if(R){ pv[t + '|' + o.id] = R.fin.tot; if(!onde[o.id] || t === t0) onde[o.id] = t; } }); });
       const tem = m => { const R = calc(t0, 'sem', [m]); return !!(R && R.mods[m] && !R.avisos[m]); };
       const KS = PIS_ADIC.filter(a => a[0] !== 'aquec' && (op0[a[0]] || tem(a[0])));
@@ -10474,7 +10478,7 @@ async function expAuxiliado(opt){
       const pd = {}, ph = {}, ht = {};
       Object.entries(onde).forEach(([h, t]) => { const z = calc(t, h, []); if(!z) return; pd[h] = {}; ph[h] = {};
         KS.forEach(([m]) => { if(m === 'hidro') return; const R = calc(t, h, [m]); if(R) pd[h][m] = R.fin.tot - z.fin.tot; });
-        BS.forEach(b => { const R = calc(t, h, ['hidro'], b); if(R && R.mods.hidro && !R.avisos.hidro){ ph[h][b] = R.fin.tot - z.fin.tot; if(R.combo && !ht[b]) ht[b] = R.combo.txt; } }); });
+        BS.forEach(b => { const R = calc(t, h, ['hidro'], b); if(R && R.mods.hidro && !R.avisos.hidro){ ph[h][b] = R.fin.tot - z.fin.tot; if(R.combo && !ht[b]) ht[b] = R.combo.txt.replace(/\s*\+\s*\d+\s+ralos? (laterais|lateral|de fundo)\s*$/, ''); } }); });   // 09/12 (Júlio: "tira essa informação dos ralos laterais"): na proposta, só as bombas
       const liga0 = KS.filter(a => op0[a[0]]).map(a => a[0]), bits = liga0 => KS.map(a => liga0.includes(a[0]) ? '1' : '0').join('');
       const Rb = calc(t0, h0, liga0); if(!Rb) return;
       out.push({ k: 'piscina:' + c.id, tipo: 'Pi', t: pisNome(c).charAt(0) + pisNome(c).slice(1).toLowerCase() + ` · ${expAuxFmt(R0.V1)} m³` + (R0.ps ? ` + spa ${expAuxFmt(R0.V2)} m³` : ''),
