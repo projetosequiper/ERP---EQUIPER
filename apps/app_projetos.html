@@ -2210,6 +2210,8 @@ function semAcento(t){ return String(t==null?'':t).normalize('NFD').replace(/[\u
   function nomeCanon(n){ return n === 'Gerente' ? NOME_GERENTE : n; }
   function mesmaPessoa(a, b){ return !!a && !!b && nomeCanon(a) === nomeCanon(b); }
   function nomeLogado(){ return nomeProjetistaAtual || NOME_GERENTE; }
+  // 08/12 (Marcelo): na tela (saudação e nome na lateral) aparece quem entrou no ERP; antes a visão da diretoria mostrava sempre o Júlio
+  function nomeNaTela(){ if(nomeProjetistaAtual) return nomeProjetistaAtual; try{ var s = window.__erpSSO && window.__erpSSO(); if(s && s.nome) return s.nome; }catch(e){} return NOME_GERENTE; }
   function nomeAtor(){ return nomeLogado(); }
   function registrarMudanca(t, campo, de, para){
     if(!t.historico) t.historico = [];
@@ -7776,7 +7778,7 @@ function semAcento(t){ return String(t==null?'':t).normalize('NFD').replace(/[\u
     var semAvisos = !atras.length && !semana.length && !espera.length && !fq.length;
     var hr = new Date().getHours();
     var saud = hr < 12 ? 'Bom dia' : (hr < 18 ? 'Boa tarde' : 'Boa noite');
-    var nome = modoDesenhista ? nomeCurto(nomeProjetistaAtual) : nomeCurto(NOME_GERENTE);
+    var nome = modoDesenhista ? nomeCurto(nomeProjetistaAtual) : nomeCurto(nomeNaTela());
     var kpi = function(n, txt, cls, acao){ return '<button type="button" class="hoje-kpi '+cls+'" data-acao="'+acao+'"><b>'+n+'</b><span>'+txt+'</span></button>'; };
     el.innerHTML =
       '<div class="hoje-saud">'+saud+', '+escapeHtml(nome)+'<span class="mut"> · '+escapeHtml(new Date().toLocaleDateString('pt-BR', { weekday:'long' })+', '+fmtDate(todayISO()))+'</span></div>'+
@@ -12241,7 +12243,24 @@ var caixaPerguntar = (msg, o) => caixaDialogo(Object.assign({titulo: "Informe", 
   try{ window.matchMedia('(max-width:720px)').addEventListener('change', function(){ renderBoard(); }); }catch(e){}
   document.getElementById('btnAtualizar').onclick = function(){ loadAll(); };
   document.getElementById('btnBuscaGlobal').onclick = function(){ abrirBuscaGlobal(); };
-  var VERSAO_APP = 'v108';   // AUMENTAR A CADA ENTREGA (v101, v102…): é o que aparece no botão da versão e o que dispara o aviso "há versão nova"
+  var VERSAO_APP = 'v109';   // AUMENTAR A CADA ENTREGA (v101, v102…): é o que aparece no botão da versão e o que dispara o aviso "há versão nova"
+  // 08/12 (Marcelo): dentro do ERP, o botão da versão mostra a versão do ERP que está neste aparelho (ex.: 08-30, do cache "erp-2026-12-08-30"
+  // que o sw.js guarda), não o número interno do app. Fora do ERP (sem esse cache) continua mostrando o VERSAO_APP.
+  var VERSAO_ERP = null;
+  function versaoNoBotao(){ return VERSAO_ERP || VERSAO_APP; }
+  function lerVersaoErp(){
+    var cs = null; try{ cs = window.top.caches; }catch(e){} if(!cs){ try{ cs = window.caches; }catch(e){} }
+    if(!cs || typeof cs.keys !== 'function') return Promise.resolve(null);
+    return Promise.resolve().then(function(){ return cs.keys(); }).then(function(ks){
+      var vs = (ks || []).map(function(k){ var m = /^erp-(\d{4})-(\d{2})-(\d{2})-(\d+)$/.exec(k); return m ? { n: [+m[1], +m[2], +m[3], +m[4]], txt: m[3] + '-' + m[4] } : null; }).filter(Boolean);
+      if(!vs.length) return null;
+      vs.sort(function(a, b){ for(var i = 0; i < 4; i++){ if(a.n[i] !== b.n[i]) return a.n[i] - b.n[i]; } return 0; });
+      VERSAO_ERP = vs[vs.length - 1].txt;
+      var sb = document.getElementById('sidebarVersao'); if(sb && sb.textContent.indexOf('Atualizando') < 0) sb.textContent = '⟳ ' + VERSAO_ERP;
+      var va = document.getElementById('versaoApp'); if(va) va.textContent = VERSAO_ERP;
+      return VERSAO_ERP;
+    }).catch(function(){ return null; });
+  }
   async function atualizarAppAgora(){
     try{
       if('serviceWorker' in navigator){ var regs = await navigator.serviceWorker.getRegistrations(); for(var i=0;i<regs.length;i++){ await regs[i].unregister(); } }
@@ -12296,7 +12315,7 @@ var caixaPerguntar = (msg, o) => caixaDialogo(Object.assign({titulo: "Informe", 
     };
   })();
   (function(){
-    var v = document.getElementById('versaoApp'); if(v) v.textContent = VERSAO_APP;
+    var v = document.getElementById('versaoApp'); if(v) v.textContent = versaoNoBotao(); lerVersaoErp();
     var b = document.getElementById('btnAtualizarApp');
     if(b) b.onclick = async function(){
       b.disabled = true; b.textContent = 'Atualizando…';
@@ -13402,11 +13421,11 @@ var caixaPerguntar = (msg, o) => caixaDialogo(Object.assign({titulo: "Informe", 
     var nomeAtual, papelAtual, funcaoBloquear;
     if(ehFinanceiro){ nomeAtual = nomeFinanceiroAtual || 'Financeiro'; papelAtual = 'Financeiro'; funcaoBloquear = bloquearFinanceiro; }
     else if(ehProjetista){ nomeAtual = nomeProjetistaAtual || 'Projetista'; papelAtual = 'Projetista'; funcaoBloquear = bloquearProjetos; }
-    else { nomeAtual = NOME_GERENTE; papelAtual = 'Projetos'; funcaoBloquear = bloquearProjetos; }
+    else { nomeAtual = nomeNaTela(); papelAtual = 'Projetos'; funcaoBloquear = bloquearProjetos; }
     var inicial = (nomeAtual||'?').trim().charAt(0).toUpperCase();
 
     document.getElementById('sidebarDesktopRodape').innerHTML =
-      '<button class="btn secondary small sidebar-calc-btn" id="sidebarVersao" title="Versão do programa — clique para atualizar (busca a versão mais nova publicada)">⟳ '+escapeHtml(VERSAO_APP)+'</button>'+
+      '<button class="btn secondary small sidebar-calc-btn" id="sidebarVersao" title="Versão do programa — clique para atualizar (busca a versão mais nova publicada)">⟳ '+escapeHtml(versaoNoBotao())+'</button>'+
       '<button class="btn secondary small sidebar-calc-btn" id="sidebarDesktopCalc" title="Calculadora comum ou científica, com ou sem RPN">🧮 Calculadora</button>'+
       '<div class="sidebar-desktop-usuario">'+
         '<div class="sidebar-desktop-avatar">'+escapeHtml(inicial)+'</div>'+
@@ -13416,6 +13435,7 @@ var caixaPerguntar = (msg, o) => caixaDialogo(Object.assign({titulo: "Informe", 
     document.getElementById('sidebarDesktopBloquear').onclick = funcaoBloquear;
     document.getElementById('sidebarDesktopCalc').onclick = abrirCalculadora;
     document.getElementById('sidebarVersao').onclick = function(){ this.textContent = 'Atualizando…'; atualizarAppAgora(); };
+    lerVersaoErp();
     calcMarcarBotao();
   }
 
@@ -13773,7 +13793,7 @@ var caixaPerguntar = (msg, o) => caixaDialogo(Object.assign({titulo: "Informe", 
     box.innerHTML =
       '<h3 style="margin:0 0 10px;">Mais opções</h3>'+
       (resto.length ? '<div>'+htmlResto+'</div><div style="border-top:1px solid var(--border); margin:12px 0;"></div>' : '')+
-      '<div class="menu-mais-item" data-versao="1">⟳ Atualizar o programa · '+escapeHtml(VERSAO_APP)+'</div>'+
+      '<div class="menu-mais-item" data-versao="1">⟳ Atualizar o programa · '+escapeHtml(versaoNoBotao())+'</div>'+
       '<div class="menu-mais-item" data-calc="1">🧮 Calculadora</div>'+
       (podeVerAreas() ? '<div style="border-top:1px solid var(--border); margin:12px 0;"></div><div class="hint" style="margin-bottom:6px;">Trocar de área</div>' + htmlAreas : '');
     overlay.style.display = 'flex';
