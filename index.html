@@ -8706,7 +8706,7 @@ async function telaExpress(){
     const ids = X.inst.filter(i => i.orc).map(i => i.orc.id), os = ids.length ? ((await sb.from('orcamentos').select('id,parcelas,validade,total_bruto,frete').in('id', ids)).data || []) : [];
     const f = 1 + RT / 100, sis = [];   // o valor orçado de cada sistema é o do próprio orçamento (antes do desconto global, que a página aplica no total)
     (V || []).forEach(s => { const i = X.inst.find(x => x.doAux === s.k && x.orc); if(!i) return; const o = os.find(o => o.id === i.orc.id);
-      const b = o && o.total_bruto != null ? Number(o.total_bruto) : totDe(i), x0 = { k: s.k, tipo: s.tipo, t: s.t, d: AUX_PO_TXT[s.tipo] || '', base: s.base, ctl: s.ctl, num: numOrc(i.orc.numero) };
+      const b = o && o.total_bruto != null ? Number(o.total_bruto) : totDe(i), x0 = { k: s.k, tipo: s.tipo, t: s.t, d: AUX_PO_TXT[s.tipo] || '', base: s.base, ctl: s.ctl, num: numOrc(i.orc.numero) }; if((s.ctl || {}).alt) s.ctl.alt.d = AUX_PO_TXT[s.ctl.alt.tipo] || '';
       if(s.pv){ const c = x => Math.round(x * f * 100), mapa = o => { const r = {}; Object.entries(o || {}).forEach(([h, L]) => { r[h] = {}; Object.entries(L).forEach(([m, x]) => r[h][m] = c(x)); }); return r; };
         const pv = {}; Object.entries(s.pv).forEach(([k, x]) => pv[k] = c(x)); Object.assign(x0, { pv, pd: mapa(s.pd), ph: mapa(s.ph), ht: s.ht || {} });
         const v0 = auxPoValor(x0, s.base); if(v0 == null) return;
@@ -8721,20 +8721,27 @@ async function telaExpress(){
      vai ser editável nela, essa questão do boiler existente é uma delas e de padrão não deveria ser liberada, só quando a gente pedir").
      X.aux.propCfg[sistema][controle] = true/false. O que fica travado aparece fixo na página e as opções que mudariam esse controle
      saem da tabela publicada (o banco só aceita chaves que existem nela). Piscina: trava só na página (as partes são somadas). */
-  const PROP_PAD = { ex: false, ap: false };   // 09/12: linha 3 do aquecimento (boiler do cliente, só resistência) vem travada   // ap (tirar o gás do boiler) e m (uma bomba abaixo) vêm liberados   // o que vem desligado; o resto vem liberado (como era)
+  const PROP_PAD = { ex: false, ap: false, tp: false };   // tp: trocar aquecedor direto × boiler (09/12, vem travado)   // 09/12: linha 3 do aquecimento (boiler do cliente, só resistência) vem travada   // ap (tirar o gás do boiler) e m (uma bomba abaixo) vêm liberados   // o que vem desligado; o resto vem liberado (como era)
   const propCtl = s => [['on', 'Tirar o sistema'], ...(s.tipo === 'P' ? [['b', 'Banhos ao mesmo tempo'], ['vz', 'Tipo de chuveiro'], ['p', 'Pressão'], ...((s.ctl || {}).m ? [['m', 'Trocar por uma bomba abaixo (vê o ponto na curva)']] : [])]
-    : s.tipo === 'G' || s.tipo === 'B' ? (c => [...(c.segue ? [] : [['b', 'Banhos ao mesmo tempo', 1], ['vz', 'Tipo de chuveiro', 1]]), ...(c.ar ? [['ar', 'Alto rendimento (Rinnai C40)', 2]] : []),
+    : s.tipo === 'G' || s.tipo === 'B' ? (c => [...(c.segue ? [] : [['b', 'Banhos ao mesmo tempo', 1], ['vz', 'Tipo de chuveiro', 1]]), ...(c.alt ? [['tp', 'Trocar entre aquecedor direto e boiler', 2]] : []), ...(c.ar ? [['ar', 'Alto rendimento (Rinnai C40)', 2]] : []),
         ...(c.ex ? [['ex', `Usar o boiler que o cliente já tem (${String(c.ex.vol).replace('.', ',')} L)`, 3]] : []), ...(c.ap ? [['ap', 'Tirar o aquecimento a gás (só resistência elétrica)', 3]] : []),
-        ...(c.sol ? [['sol', 'Acrescentar / tirar o aquecimento solar', 3]] : []), ...(c.rc ? [['rc', 'Acrescentar / tirar a recirculação (conforto)', 3]] : [])])(s.ctl || {})
+        ...(c.sol ? [['sol', 'Acrescentar / tirar o aquecimento solar', 3]] : []), ...(c.rc ? [['rc', 'Acrescentar / tirar a recirculação (conforto)', 3]] : [])])(Object.assign({}, (s.ctl || {}).alt || {}, s.ctl || {}))   // 09/12: com a troca direto × boiler, as perguntas do outro tipo também
     : s.tipo === 'Pi' ? [['t', (s.ctl || {}).ps ? 'Prioridade, temperaturas e bomba de calor' : 'Temperatura e aquecimento'], ['op', 'Opcionais'], ...(((s.ctl || {}).op || []).some(o => o[0] === 'hidro') ? [['bi', 'Bicos da hidromassagem']] : [])] : [])];
   const propLib = (c, k) => c && k in c ? !!c[k] : (k in PROP_PAD ? PROP_PAD[k] : true);
   const propTrava = (m, C) => m.sis.forEach(x => { const c = (C || {})[x.k], tv = {}; propCtl(x).forEach(([k]) => { if(!propLib(c, k)) tv[k] = true; }); x.trava = tv;
-    if(x.v){ const ct = x.ctl || {}, nomes = x.tipo === 'P' ? ['b', 'vz', 'p', ...(ct.m ? ['m'] : [])] : ['b', 'vz', ...['ex', 'ap', 'ar', 'sol', 'rc'].filter(q => ct[q])], POS = {}; nomes.forEach((n, j) => POS[n] = j);
-      const bp = String(x.base).split('|'), fx = Object.keys(tv).filter(k => k in POS && (k !== 'b' && k !== 'vz' || !ct.segue)), tira = fx.filter(k => !['b', 'vz', 'p'].includes(k)).map(k => POS[k]);
-      const ok = k => fx.every(f => String(k).split('|')[POS[f]] === bp[POS[f]]), nk = k => String(k).split('|').filter((_, j) => !tira.includes(j)).join('|');
-      const MP = ['v', 'tt', 'na', 'sp', 'cb'].filter(q => x[q]), nv = {}; MP.forEach(q => nv[q] = {});
+    if(x.v){ const ct = x.ctl || {}, MP = ['v', 'tt', 'na', 'sp', 'cb'].filter(q => x[q]);
+      if(ct.alt && tv.tp){ MP.forEach(q => Object.keys(x[q]).forEach(k => { if(/^[GB]:/.test(k)) delete x[q][k]; })); delete ct.alt; }   // 09/12: sem a troca direto × boiler
+      const nomesDe = c => x.tipo === 'P' ? ['b', 'vz', 'p', ...(c.m ? ['m'] : [])] : ['b', 'vz', ...['ex', 'ap', 'ar', 'sol', 'rc'].filter(q => c[q])];
+      const fx = Object.keys(tv).filter(k => ['b', 'vz', 'p', 'm', 'ex', 'ap', 'ar', 'sol', 'rc'].includes(k) && (k !== 'b' && k !== 'vz' || !ct.segue));
+      const info = c => { const POS = {}; nomesDe(c).forEach((n, j) => POS[n] = j); const bp = String(c === ct ? x.base : c.base.slice(2)).split('|');
+        return { POS, bp, f: fx.filter(k => k in POS), tira: fx.filter(k => k in POS && !['b', 'vz', 'p'].includes(k)).map(k => POS[k]) }; };
+      const I0 = info(ct), IA = ct.alt ? info(ct.alt) : null, sep = k => { const m = /^([GB]):(.*)$/.exec(k); return m ? [m[1] + ':', m[2], IA] : ['', String(k), I0]; };
+      const ok = k => { const [, r, i] = sep(k); if(!i) return false; const p = r.split('|'); return i.f.every(f => p[i.POS[f]] === i.bp[i.POS[f]]); };
+      const nk = k => { const [pre, r, i] = sep(k); return pre + r.split('|').filter((_, j) => !i.tira.includes(j)).join('|'); };
+      const nv = {}; MP.forEach(q => nv[q] = {});
       Object.keys(x.v).filter(ok).forEach(k => MP.forEach(q => { if(k in x[q]) nv[q][nk(k)] = x[q][k]; }));
-      MP.forEach(q => x[q] = nv[q]); x.base = nk(x.base); fx.filter(k => !['b', 'vz', 'p'].includes(k)).forEach(k => delete ct[k]); }
+      MP.forEach(q => x[q] = nv[q]); x.base = nk(x.base); if(ct.alt) ct.alt.base = nk(ct.alt.base);
+      fx.filter(k => !['b', 'vz', 'p'].includes(k)).forEach(k => { delete ct[k]; if(ct.alt) delete ct.alt[k]; }); }
     else if(x.pv && tv.t){ const [t, h] = String(x.base).split('|'), k0 = t.split('-')[0] + '|' + h;   // pool/spa: 1ª parte piscina-spa-prioridade Object.keys(x.pv).forEach(k => { if(k !== k0) delete x.pv[k]; });
       ['pd', 'ph'].forEach(q => Object.keys(x[q] || {}).forEach(hh => { if(hh !== h) delete x[q][hh]; })); } });
   const propCfgCard = async m => { const C0 = (X.aux || {}).propCfg || {};
@@ -8755,8 +8762,8 @@ async function telaExpress(){
         const ops = (s.ctl.op || []).filter((o, j) => b[j] === '1').map(o => o[0] === 'hidro' ? `hidromassagem ${bi} bicos (${(s.ht || {})[bi] || ''})` : o[1].toLowerCase());
         return ['filtração', aq && h !== 'sem' ? `${aq[1]} a ${t} °C` + (tS ? ` (spa a ${tS} °C, ${pr === 's' ? 'prioridade: só o spa' : 'aquece os dois'})` : '') : 'sem aquecimento', ...ops].filter(Boolean).join(' + '); })()
       : s.tipo === 'P' ? (() => { const [b, vz, p] = k.split('|'); return `${b} banho(s), ${vz} L/min, ${String(p).replace('.', ',')} bar · ${(s.tt || {})[k] || ''}`; })()
-      : s.tipo === 'G' || s.tipo === 'B' ? (() => { const p = k.split('|'), c = s.ctl || {}, Q = ['ex', 'ap', 'ar', 'sol', 'rc'].filter(q => c[q]), NM = { ex: 'boiler do cliente', ap: 'só resistência', sol: 'com solar', rc: 'com recirculação' };
-        const ex = Q.map((q, j) => p[2 + j] === '1' && NM[q] ? NM[q] : '').filter(Boolean); return `${p[0]} banho(s), ${p[1]} L/min · ${(s.tt || {})[k] || ''}${ex.length ? ' · ' + ex.join(', ') : ''}`; })() : (s.tt || {})[k] || '';
+      : s.tipo === 'G' || s.tipo === 'B' ? (() => { const m = /^([GB]):(.*)$/.exec(k), p = (m ? m[2] : k).split('|'), c = m ? (s.ctl || {}).alt || {} : s.ctl || {}, Q = ['ex', 'ap', 'ar', 'sol', 'rc'].filter(q => c[q]), NM = { ex: 'boiler do cliente', ap: 'só resistência', sol: 'com solar', rc: 'com recirculação' };
+        const ex = Q.map((q, j) => p[2 + j] === '1' && NM[q] ? NM[q] : '').filter(Boolean); return `${m ? (m[1] === 'B' ? 'com boiler · ' : 'aquecedor direto · ') : ''}${p[0]} banho(s), ${p[1]} L/min · ${(s.tt || {})[k] || ''}${ex.length ? ' · ' + ex.join(', ') : ''}`; })() : (s.tt || {})[k] || '';
   const propAuxResumo = (D, escolha) => D.sis.map(s => { const e = (escolha || {})[s.k] || {}, on = e.on !== false, k = e.v || s.base, mud = on && k !== s.base;
     return `<div class="item" data-xpas="${esc(s.k)}"><div><div class="nome">${esc(s.t)} <span class="muted" style="font-weight:400">· orçamento ${esc(s.num)}</span>${!on ? ' <span class="tag inat">cliente tirou</span>' : mud ? ' <span class="tag" style="background:#fff7ed;color:#b45309">mudou</span>' : ''}</div>
       <div class="sub">${esc(propAuxNome(s, k))}${mud ? ` <span class="muted">· orçado: ${esc(propAuxNome(s, s.base))}</span>` : ''}</div></div><div class="acoes"><b>${on ? R$((auxPoValor(s, k) || 0) / 100) : '—'}</b></div></div>`; }).join('');
@@ -8806,7 +8813,7 @@ async function telaExpress(){
       else toast('Escolha do cliente aplicada · orçamentos atualizados.'); }; };
   X._propAux = propAux;
   /* aplica a escolha do cliente no dimensionamento do auxiliado (X.aux) e atualiza os orçamentos; devolve os sistemas que o cliente tirou */
-  const propAuxAplica = async P => { const esc0 = P.escolha || {}, A = JSON.parse(JSON.stringify(X.aux)), fora = [];
+  const propAuxAplica = async P => { const esc0 = P.escolha || {}, A = JSON.parse(JSON.stringify(X.aux)), fora = [], ren = [];
     const FL = { P: 'press', G: 'aquec', B: 'boiler', C: 'recalque', D: 'drenagem', S: 'sauna' }, SL = { P: 'selP', G: 'selG', B: 'selB' };
     P.dados.sis.forEach(s => { const e = esc0[s.k] || {}, on = e.on !== false, key = e.v || s.base;
       if(s.tipo === 'Pi'){ const c = ((A.pi || {}).corpos || []).find(c => 'piscina:' + c.id === s.k); if(!c) return;
@@ -8816,15 +8823,24 @@ async function telaExpress(){
         if(c.op.hidro) c.hi = Object.assign({}, c.hi || {}, { bicos: bi }); return; }
       const uid = s.k.split(':')[1], L = (A.U || {})[s.tipo] || [], u = uid ? L.find(x => x.id === uid) : L[0]; if(!u) return;
       if(!on){ u.v[FL[s.tipo]] = false; fora.push(s); return; }
-      if(key === s.base) return; const n = key.split('|').map(Number);
+      if(key === s.base) return; let k1 = key, TT = s.tipo, uu = u, cc = s.ctl || {};
+      /* 09/12: o cliente trocou aquecedor direto × boiler ("B:…"/"G:…") → a aba passa para o outro tipo (como no "Tipo de aquecimento" do
+         auxiliado) e o orçamento dela recebe o outro sistema, com o mesmo número (ren: doAux antigo → novo) */
+      const mt = /^([GB]):(.*)$/.exec(key);
+      if(mt && cc.alt){ TT = mt[1]; k1 = mt[2]; const L2 = A.U[TT] = A.U[TT] || [], cp = x => JSON.parse(JSON.stringify(x == null ? null : x)); u.v[FL[s.tipo]] = false;
+        let w = L2.find(x => !x.v[FL[TT]]); if(!w){ const nU = Math.max(0, ...Object.values(A.U).flatMap(L => (L || []).map(x => +String(x.id).slice(1) || 0))) + 1; w = { id: 'u' + nU, obs: '', v: cp((L2[0] || { v: {} }).v) || {} }; L2.push(w); }
+        ['banhos', 'vz', 'gas', 'd', 'segue'].forEach(q => w.v[q] = cp(u.v[q])); w.obs = u.obs; w.v[FL[TT]] = true; w.v[SL[TT]] = null;
+        if(TT === 'B') w.v.bo = Object.assign({}, cp(((A.U.B || [])[0] || { v: {} }).v.bo || A.bo || {}), { ar: !!u.v.ar, exist: false, volAuto: true }); else w.v.ar = !!(u.v.bo || {}).ar;
+        const KT = { G: 'aquec', B: 'boiler' }, i2 = L2.indexOf(w); ren.push([s.k, KT[TT] + (i2 > 0 ? ':' + w.id : '')]); uu = w; cc = cc.alt; }
+      const n = k1.split('|').map(Number);
       if(s.tipo === 'P'){ u.v.banhos = n[0]; u.v.vz = n[1]; u.v.p = n[2]; }
-      else if(!(s.ctl || {}).segue){ u.v.banhos = n[0]; u.v.vz = n[1]; }
-      if(s.tipo === 'B' || s.tipo === 'G'){ let j = 2; const c = s.ctl || {}, bo = s.tipo === 'B' ? (u.v.bo = Object.assign({}, u.v.bo || {})) : {};   // 09/12: boiler do cliente, só resistência, alto rendimento, solar, conforto
-        if(c.ex) bo.exist = n[j++] === 1; if(c.ap) bo.apoio = n[j++] === 1 ? 'eletr' : 'gas'; if(c.ar){ if(s.tipo === 'B') bo.ar = n[j] === 1; else u.v.ar = n[j] === 1; j++; }
+      else if(!(s.ctl || {}).segue){ uu.v.banhos = n[0]; uu.v.vz = n[1]; }
+      if(TT === 'B' || TT === 'G'){ let j = 2; const c = cc, u = uu, bo = TT === 'B' ? (u.v.bo = Object.assign({}, u.v.bo || {})) : {};   // 09/12: boiler do cliente, só resistência, alto rendimento, solar, conforto
+        if(c.ex) bo.exist = n[j++] === 1; if(c.ap) bo.apoio = n[j++] === 1 ? 'eletr' : 'gas'; if(c.ar){ if(TT === 'B') bo.ar = n[j] === 1; else u.v.ar = n[j] === 1; j++; }
         if(c.sol) bo.solar = n[j++] === 1; if(c.rc) bo.recirc = n[j++] === 1; }
-      if(SL[s.tipo]) u.v[SL[s.tipo]] = s.tipo === 'P' && (s.ctl || {}).m && n[3] === 1 ? ((s.sp || {})[key] || null) : null; });   // uma bomba abaixo: a que o cliente viu
+      if(SL[TT]) uu.v[SL[TT]] = s.tipo === 'P' && (s.ctl || {}).m && n[3] === 1 ? ((s.sp || {})[key] || null) : null; });   // uma bomba abaixo: a que o cliente viu
     ST._expAux = A; let out = null;
-    try{ out = await expAuxiliado({ saida: true }); if(out) aplicaAux(out); }finally{ ST._expAux = null; }
+    try{ out = await expAuxiliado({ saida: true }); if(out){ ren.forEach(([a, b]) => { const i = X.inst.find(x => x.doAux === a); if(i && !X.inst.some(x => x.doAux === b)) i.doAux = b; }); aplicaAux(out); } }finally{ ST._expAux = null; }
     if(!out) return null;
     if(!await salvar(false)) return null;
     return fora; };
@@ -10451,8 +10467,8 @@ async function expAuxiliado(opt){
       carrega(T, u); const base = cp(A), k = KT[T] + (i > 0 ? ':' + u.id : ''), E0 = escolhas(T)[EK[T]];
       if(!E0 || !E0.sel) return;
       const sis = { k, tipo: T, t: ABAS.find(a => a[0] === T)[1].replace(/^\S+\s/, '') + (u.obs ? ' · ' + u.obs : ''), base: '', v: {}, tt: {}, ctl: {} };
-      const poe = (key, ajusta, mantem) => { Object.keys(A).forEach(x => delete A[x]); Object.assign(A, cp(base)); ajusta(); if(!mantem) A[SELK[T]] = null;
-        const E = escolhas(T)[EK[T]]; if(E && E.sel){ sis.v[key] = E.sel.tot; sis.tt[key] = E.sel.t; if(E.sel.eletr && E.K && E.K.def > 0) (sis.na = sis.na || {})[key] = 1;
+      const poe = (key, ajusta, mantem, TT = T, b0 = base) => { Object.keys(A).forEach(x => delete A[x]); Object.assign(A, cp(b0)); ajusta(); if(!mantem) A[SELK[TT]] = null;   // TT/b0: o outro tipo de aquecimento (09/12)
+        const E = escolhas(TT)[EK[TT]]; if(E && E.sel){ sis.v[key] = E.sel.tot; sis.tt[key] = E.sel.t; if(E.sel.eletr && E.K && E.K.def > 0) (sis.na = sis.na || {})[key] = 1;
           if(T === 'P'){ const fam = E.sel.id.slice(2), C = PRESS_CURVAS[fam]; (sis.sp = sis.sp || {})[key] = E.sel.id;   // curva da bomba na proposta
             if(C){ (sis.cb = sis.cb || {})[key] = [fam, Math.round(pressVazao(fam, A.p))]; (sis.cv = sis.cv || {})[fam] = sis.cv[fam] || { n: C.n, q: C.Q.map(q => Math.round(q * 1000 / 60 * 10) / 10), h: C.H }; } } } };   // na: só resistência e o boiler não guarda a água dos banhos
       if(T === 'P'){ const B = faixaB(base.banhos), V = vzs(base.vz), Pr = pres(base.p); sis.ctl = { b: B, vz: V.map(v => [v, vzNome(v)]), p: Pr };
@@ -10469,21 +10485,30 @@ async function expAuxiliado(opt){
         // 09/12: boiler com o volume do boiler do cliente preenchido → 3ª parte da chave: 0 = boiler novo, 1 = usar o do cliente
         // 09/12 (Júlio: "cliente tem que poder desativar o apoio a gás do boiler também… caso não atenda só com a resistência, tem que
         // aparecer pra ele a mensagem dizendo que o boiler não atende"): mais uma parte, 0 = com gás, 1 = só resistência elétrica
-        const exV = T === 'B' ? Number((base.bo || {}).exVol) || 0 : 0, exs = exV > 0 ? [0, 1] : [null], sx = x => x == null ? '' : '|' + x;
-        const aps = T === 'B' && auxBoilerRes().length ? [0, 1] : [null];
-        const GB = T === 'B' ? auxBoilerGrupos() : null, ars = (GB ? GB.gA && (GB.gA.equipamentos || []).some(x => x.codigo && /\bC\s*400?\b|sensei/i.test(x.nome || '')) : auxCapReal('c40', base.gas || 'GN') > 0) ? [0, 1] : [null];   // 09/12: alto rendimento (C40)
+        const exV = T === 'B' ? Number((base.bo || {}).exVol) || 0 : 0;
         /* 09/12 (Júlio: "na linha 2 ele vai poder editar só se vai ser alto rendimento ou não… a terceira linha deixa travada, mas aí ele pode
            adicionar o conforto, pode adicionar o solar"): partes da chave depois de banhos|vazão, nesta ordem, cada uma 0/1:
            ex (boiler do cliente), ap (só resistência), ar (alto rendimento — direto e boiler), sol (solar), rc (recirculação / conforto) */
-        const sxs = T === 'B' ? [0, 1] : [null];
-        const DIM = [['ex', exs, v => A.bo.exist = v === 1, b0 => b0.bo.exist ? 1 : 0],
-          ['ap', aps, v => { A.bo.apoio = v === 1 ? 'eletr' : 'gas'; if(v === 1 && !A.bo.res) A.bo.res = auxBoilerResPad(); }, b0 => b0.bo.apoio === 'eletr' ? 1 : 0],
-          ['ar', ars, v => { if(T === 'B') A.bo.ar = v === 1; else A.ar = v === 1; }, b0 => (T === 'B' ? b0.bo.ar : b0.ar) ? 1 : 0],
-          ['sol', sxs, v => A.bo.solar = v === 1, b0 => b0.bo.solar ? 1 : 0], ['rc', sxs, v => A.bo.recirc = v === 1, b0 => b0.bo.recirc ? 1 : 0]].filter(d => d[1][0] != null);
-        DIM.forEach(d => sis.ctl[d[0]] = d[0] === 'ex' ? { vol: exV } : 1);
-        const PROD = DIM.reduce((acc, d) => acc.flatMap(a => d[1].map(v => [...a, v])), [[]]);
-        V.forEach(vz => B.forEach(b => PROD.forEach(vs => poe(`${b}|${vz}${vs.map(v => '|' + v).join('')}`, () => { A.banhos = b; A.vz = vz; vs.forEach((v, j) => DIM[j][2](v)); }))));
-        sis.base = `${base.banhos}|${base.vz}${DIM.map(d => '|' + d[3](base)).join('')}`; }
+        const dims = (TT, b0) => { const eB = TT === 'B', exs = eB && TT === T && exV > 0 ? [0, 1] : [null], aps = eB && auxBoilerRes().length ? [0, 1] : [null], sxs = eB ? [0, 1] : [null];
+          const GB = eB ? auxBoilerGrupos() : null, ars = (GB ? GB.gA && (GB.gA.equipamentos || []).some(x => x.codigo && /\bC\s*400?\b|sensei/i.test(x.nome || '')) : auxCapReal('c40', b0.gas || 'GN') > 0) ? [0, 1] : [null];
+          return [['ex', exs, v => A.bo.exist = v === 1, x => x.bo.exist ? 1 : 0],
+            ['ap', aps, v => { A.bo.apoio = v === 1 ? 'eletr' : 'gas'; if(v === 1 && !A.bo.res) A.bo.res = auxBoilerResPad(); }, x => x.bo.apoio === 'eletr' ? 1 : 0],
+            ['ar', ars, v => { if(eB) A.bo.ar = v === 1; else A.ar = v === 1; }, x => (eB ? x.bo.ar : x.ar) ? 1 : 0],
+            ['sol', sxs, v => A.bo.solar = v === 1, x => x.bo.solar ? 1 : 0], ['rc', sxs, v => A.bo.recirc = v === 1, x => x.bo.recirc ? 1 : 0]].filter(d => d[1][0] != null); };
+        const gera = (TT, b0, pre, ct) => { const DIM = dims(TT, b0); DIM.forEach(d => ct[d[0]] = d[0] === 'ex' ? { vol: exV } : 1);
+          const PROD = DIM.reduce((acc, d) => acc.flatMap(a => d[1].map(v => [...a, v])), [[]]);
+          V.forEach(vz => B.forEach(b => PROD.forEach(vs => poe(`${pre}${b}|${vz}${vs.map(v => '|' + v).join('')}`, () => { A.banhos = b; A.vz = vz; vs.forEach((v, j) => DIM[j][2](v)); }, false, TT, b0))));
+          return `${pre}${b0.banhos}|${b0.vz}${DIM.map(d => '|' + d[3](b0)).join('')}`; };
+        sis.base = gera(T, base, '', sis.ctl);
+        /* 09/12 (Júlio: "eu não quero que ele edite o tipo de instalação, mas pode ser que eu queira"): as opções do outro tipo vão no mesmo
+           sistema, com a chave começando por "B:" (com boiler) ou "G:" (aquecedor direto); a Configuração da proposta libera (vem travado).
+           Boiler a partir do direto: a configuração do 1º boiler do auxiliado, com o volume sugerido e o alto rendimento do direto. */
+        if(temG && temB){ const T2 = T === 'G' ? 'B' : 'G', b2 = cp(base);
+          if(T2 === 'B'){ b2.bo = Object.assign({}, cp(((base.U.B || [])[0] || { v: {} }).v.bo || base.bo || {}), { ar: !!base.ar, exist: false, volAuto: true }); b2.boiler = true; }
+          else { b2.ar = !!(base.bo || {}).ar; b2.aquec = true; }
+          const ca = { tipo: T2, t: ABAS.find(a => a[0] === T2)[1].replace(/^\S+\s/, '') + (u.obs ? ' · ' + u.obs : '') }; ca.base = gera(T2, b2, T2 + ':', ca);
+          poe(ca.base, () => {}, false, T2, b2);
+          if(sis.v[ca.base] != null) sis.ctl.alt = ca; else ['v', 'tt', 'na'].forEach(q => Object.keys(sis[q] || {}).forEach(k => { if(k.startsWith(T2 + ':')) delete sis[q][k]; })); } }
       if(sis.base || T === 'C' || T === 'D' || T === 'S'){ poe(sis.base, () => {}, true);   // a opção orçada: com o modelo que foi escolhido
         if(sis.v[sis.base] != null) out.push(sis); } }));
     Object.keys(A).forEach(x => delete A[x]); Object.assign(A, cp(salvo));
