@@ -7827,6 +7827,14 @@ async function formOrc(id, pre){
      a linha do total agora é refeita junto com o resumo, a cada número digitado */
   const somaCat = (g, c) => g.itens.filter(i => tipoCat(i) === c).reduce((s, i) => s + Math.round(Number(i.quantidade) * Number(i.preco_unit) * 100) / 100, 0);
   const linhaTotG = g => `${multi ? `Equip. ${R$(somaCat(g, 'eq'))} · Mão de obra ${R$(somaCat(g, 'mo'))} · Material ${R$(somaCat(g, 'mat'))} · ` : ''}<b>Total ${multi ? 'do pedido ' : ''}${R$(totG(g))}</b>`;
+  /* 09/12 (Júlio: "no CIGAM eu consigo alterar um item já inserido no orçamento, mantendo ele na mesma posição"): ⇄ na linha marca o item
+     para troca; o próximo produto escolhido na busca entra no lugar dele, com a mesma quantidade (kit explodido: os itens entram ali) */
+  let troca = null;
+  const poeItens = (gi, its) => { const tr = troca && String(troca.gi) === String(gi) ? troca : null; troca = null;
+    if(!tr || !G[gi].itens[tr.ii]) return G[gi].itens.push(...its);
+    const v = G[gi].itens[tr.ii]; if(its.length === 1 && its[0].tipo !== 'titulo' && v.tipo !== 'titulo') its[0].quantidade = Number(v.quantidade) || its[0].quantidade;
+    if(v.id && its.length === 1) its[0].id = v.id;
+    G[gi].itens.splice(tr.ii, 1, ...its); ST._painelSujo = true; toast(`Item ${tr.ii + 1} trocado.`); };
   function desenhaGrupos(){
     $('#ocGrupos').innerHTML = G.map((g, gi) => `<div class="card" style="margin-bottom:10px;padding:14px">
       ${multi ? `<div class="barra" style="align-items:center;margin-bottom:8px"><span class="tag" style="background:var(--verm);color:#fff;margin:0">PEDIDO ${gi+1}</span>
@@ -7839,9 +7847,9 @@ async function formOrc(id, pre){
         <td data-rot="Quantidade"><input data-iq="${gi}-${ii}" inputmode="decimal" value="${String(Number(it.quantidade)).replace('.',',')}" ${travado?'disabled':''}><div class="muted" style="font-size:10px;text-align:center">${unidadeTxt(it.unidade)}</div></td>
         <td data-rot="Unitário"><input data-iu="${gi}-${ii}" inputmode="decimal" value="${fmt3(it.preco_unit)}" ${travado?'disabled':''}></td>
         <td style="text-align:right" data-it="${gi}-${ii}">${R$(Number(it.quantidade) * Number(it.preco_unit))}</td>
-        <td style="white-space:nowrap">${!travado && it.produto_id && ST.kitsIds && ST.kitsIds.has(it.produto_id) ? `<button class="btn peq" data-ik="${gi}-${ii}" type="button" title="Explodir o kit: troca esta linha pelos itens de dentro dele">⤵ kit</button> ` : ''}${travado?'':`<span style="white-space:nowrap"><button class="btn peq" data-iup="${gi}-${ii}" type="button" title="Subir este item" ${ii === 0 ? "disabled" : ""}>↑</button> <button class="btn peq" data-idn="${gi}-${ii}" type="button" title="Descer este item" ${ii === g.itens.length - 1 ? "disabled" : ""}>↓</button> <button class="btn peq" data-ix="${gi}-${ii}" type="button" title="Tirar este item">✕</button></span>`}</td></tr>`).join('') || `<tr><td colspan="7" class="muted">Nenhum item. Busque abaixo no catálogo${T==='projeto'?' (dica: “KIT ORC PROJETOS BIM” traz todos os projetos de uma vez)':''}.</td></tr>`}
+        <td style="white-space:nowrap">${!travado && it.produto_id && ST.kitsIds && ST.kitsIds.has(it.produto_id) ? `<button class="btn peq" data-ik="${gi}-${ii}" type="button" title="Explodir o kit: troca esta linha pelos itens de dentro dele">⤵ kit</button> ` : ''}${travado?'':`<span style="white-space:nowrap"><button class="btn peq${troca && troca.gi == gi && troca.ii == ii ? ' pri' : ''}" data-itr="${gi}-${ii}" type="button" title="Trocar este item por outro do catálogo, na mesma posição e com a mesma quantidade">⇄</button> <button class="btn peq" data-iup="${gi}-${ii}" type="button" title="Subir este item" ${ii === 0 ? "disabled" : ""}>↑</button> <button class="btn peq" data-idn="${gi}-${ii}" type="button" title="Descer este item" ${ii === g.itens.length - 1 ? "disabled" : ""}>↓</button> <button class="btn peq" data-ix="${gi}-${ii}" type="button" title="Tirar este item">✕</button></span>`}</td></tr>`).join('') || `<tr><td colspan="7" class="muted">Nenhum item. Busque abaixo no catálogo${T==='projeto'?' (dica: “KIT ORC PROJETOS BIM” traz todos os projetos de uma vez)':''}.</td></tr>`}
       </tbody></table></div>
-      ${travado ? '' : `<div style="position:relative;margin-top:8px"><input data-busca="${gi}" placeholder="🔎 Adicionar item: código ou palavras da descrição, em qualquer ordem, sem precisar de acento…" autocomplete="off"><div data-sug="${gi}" class="sugestoes"></div></div>`}
+      ${travado ? '' : `<div style="position:relative;margin-top:8px">${troca && troca.gi == gi && g.itens[troca.ii] ? `<div style="font-size:13px;margin-bottom:4px;color:#b45309">⇄ Trocando o item <b>${troca.ii + 1}</b> · ${esc(g.itens[troca.ii].codigo || '')} ${esc(g.itens[troca.ii].descricao || '')} — escolha o novo abaixo. <button class="btn peq" data-itrx="1" type="button">Cancelar troca</button></div>` : ''}<input data-busca="${gi}" placeholder="${troca && troca.gi == gi ? '⇄ Novo item no lugar do ' + (troca.ii + 1) + ': código ou palavras da descrição…' : '🔎 Adicionar item: código ou palavras da descrição, em qualquer ordem, sem precisar de acento…'}" autocomplete="off" ${troca && troca.gi == gi ? 'style="border-color:#b45309"' : ''}><div data-sug="${gi}" class="sugestoes"></div></div>`}
       <div style="text-align:right;margin-top:6px;font-size:13px" data-gtot="${gi}">${linhaTotG(g)}</div></div>`).join('');
     $('#ocGrupos').querySelectorAll('[data-iq],[data-iu]').forEach(e => e.oninput = () => { lerItens(); const [gi, ii] = (e.dataset.iq || e.dataset.iu).split('-'); const it = G[gi].itens[ii];
       document.querySelector(`[data-it="${gi}-${ii}"]`).textContent = R$(it.quantidade * it.preco_unit);
@@ -7850,6 +7858,9 @@ async function formOrc(id, pre){
     /* 26/11 (Júlio): mudar a ordem dos itens dentro do pedido — a ordem da tela é a que vai para o PDF e para a proposta */
     const moveItem = d => b => b.onclick = () => { lerItens(); const [gi, ii] = (b.dataset.iup || b.dataset.idn).split('-').map(Number), l = G[gi].itens, j = ii + d; if(j < 0 || j >= l.length) return;
       [l[ii], l[j]] = [l[j], l[ii]]; ST._painelSujo = true; desenhaGrupos(); const n = document.querySelector(`[data-${d < 0 ? 'iup' : 'idn'}="${gi}-${j}"]`); if(n && !n.disabled) n.focus(); };
+    $('#ocGrupos').querySelectorAll('[data-itr]').forEach(b => b.onclick = () => { lerItens(); const [gi, ii] = b.dataset.itr.split('-').map(Number);
+      troca = troca && troca.gi === gi && troca.ii === ii ? null : { gi, ii }; desenhaGrupos(); const n = document.querySelector(`[data-busca="${gi}"]`); if(n && troca){ n.scrollIntoView({ block: 'center' }); n.focus(); } });
+    $('#ocGrupos').querySelectorAll('[data-itrx]').forEach(b => b.onclick = () => { lerItens(); troca = null; desenhaGrupos(); });
     $('#ocGrupos').querySelectorAll('[data-iup]').forEach(moveItem(-1)); $('#ocGrupos').querySelectorAll('[data-idn]').forEach(moveItem(1));
     /* 25/11 (Júlio): explodir um kit que está como um item só — a linha vira os itens de dentro dele */
     $('#ocGrupos').querySelectorAll('[data-ik]').forEach(b => b.onclick = async () => { lerItens(); const [gi, ii] = b.dataset.ik.split('-'), it = G[gi].itens[ii];
@@ -7879,21 +7890,21 @@ async function formOrc(id, pre){
               if(qk === null) return; const qtdKit = num(qk || (area ? String(area) : '1')) || 1;
               if(String(p.unidade).toUpperCase() === 'M2' && $('#ocArea') && !area){ $('#ocArea').value = String(qtdKit).replace('.', ','); }
               const ps = (await sb.from('produtos').select('*').in('id', comp.map(c => c.componente_id))).data || [];
-              comp.forEach(c => { const x = ps.find(y => y.id === c.componente_id); if(!x) return;
-                G[gi].itens.push({ produto_id: x.id, codigo: x.codigo, descricao: x.descricao, tipo: x.tipo, disciplina: x.disciplina, escopo: x.escopo, unidade: x.unidade, kit_codigo: p.codigo,
-                  quantidade: c.multiplica ? Number(c.quantidade) * qtdKit : Number(c.quantidade), preco_unit: comRT(Number(x.preco)) }); });
+              const nv = []; comp.forEach(c => { const x = ps.find(y => y.id === c.componente_id); if(!x) return;
+                nv.push({ produto_id: x.id, codigo: x.codigo, descricao: x.descricao, tipo: x.tipo, disciplina: x.disciplina, escopo: x.escopo, unidade: x.unidade, kit_codigo: p.codigo,
+                  quantidade: c.multiplica ? Number(c.quantidade) * qtdKit : Number(c.quantidade), preco_unit: comRT(Number(x.preco)) }); }); poeItens(gi, nv);
               desenhaGrupos(); toast(`${comp.length} itens do kit adicionados. Confira as quantidades (piscina, gás…).`); return;
             }
             if(!comp.length) toast('Este kit ainda não tem itens cadastrados — entrou como um item só. Monte o kit em Cadastros → Materiais (marque "é um kit" e ponha os itens).');
           }
           const area = T === 'projeto' && $('#ocArea') ? num($('#ocArea').value) : 0;
-          G[gi].itens.push({ produto_id: p.id, codigo: p.codigo, descricao: p.descricao, tipo: p.tipo, disciplina: p.disciplina, escopo: p.escopo, unidade: p.unidade,
-            quantidade: String(p.unidade).toUpperCase() === 'M2' && area ? area : 1, preco_unit: p.tipo === 'titulo' ? 0 : comRT(Number(p.preco)) }); desenhaGrupos();
+          poeItens(gi, [{ produto_id: p.id, codigo: p.codigo, descricao: p.descricao, tipo: p.tipo, disciplina: p.disciplina, escopo: p.escopo, unidade: p.unidade,
+            quantidade: String(p.unidade).toUpperCase() === 'M2' && area ? area : 1, preco_unit: p.tipo === 'titulo' ? 0 : comRT(Number(p.preco)) }]); desenhaGrupos();
           const n = document.querySelector(`[data-busca="${gi}"]`); n && n.focus(); });
-        box.querySelector('[data-avulso]').onclick = () => { lerItens(); G[inp.dataset.busca].itens.push({ descricao: q.toUpperCase(), tipo: T === 'projeto' ? 'projeto' : T === 'servico' ? 'servico' : 'equipamento', disciplina: T === 'projeto' ? disciplinaProduto(q) : null, unidade: 'UN', quantidade: 1, preco_unit: 0 }); desenhaGrupos(); };
-        box.querySelector('[data-tit]').onclick = () => { lerItens(); G[inp.dataset.busca].itens.push({ descricao: q.toUpperCase(), tipo: 'titulo', quantidade: 1, preco_unit: 0 }); desenhaGrupos(); };
+        box.querySelector('[data-avulso]').onclick = () => { lerItens(); poeItens(inp.dataset.busca, [{ descricao: q.toUpperCase(), tipo: T === 'projeto' ? 'projeto' : T === 'servico' ? 'servico' : 'equipamento', disciplina: T === 'projeto' ? disciplinaProduto(q) : null, unidade: 'UN', quantidade: 1, preco_unit: 0 }]); desenhaGrupos(); };
+        box.querySelector('[data-tit]').onclick = () => { lerItens(); poeItens(inp.dataset.busca, [{ descricao: q.toUpperCase(), tipo: 'titulo', quantidade: 1, preco_unit: 0 }]); desenhaGrupos(); };
       }, 250); };
-      inp.onkeydown = e => { if(e.key === 'Enter'){ e.preventDefault(); const s = document.querySelector(`[data-sug="${inp.dataset.busca}"] .sug`); s && s.click(); } };
+      inp.onkeydown = e => { if(e.key === 'Escape' && troca){ troca = null; desenhaGrupos(); return; } if(e.key === 'Enter'){ e.preventDefault(); const s = document.querySelector(`[data-sug="${inp.dataset.busca}"] .sug`); s && s.click(); } };
     });
     resumo();
   }
