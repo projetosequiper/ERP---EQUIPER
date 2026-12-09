@@ -1772,6 +1772,7 @@ table.r-t{width:100%;border-collapse:collapse;font-size:8.8pt;break-inside:auto}
               <label class="campo su-hv">Altura abaixo do tubo<span class="unid"><input id="su-hv" type="number" step="0.05" min="0" inputmode="decimal" placeholder="0"><b>m</b></span></label>
               <label class="campo su-l">Comprimento<span class="unid"><input id="su-l" type="number" step="0.1" min="0" inputmode="decimal"><b>m</b></span></label>
               <label class="campo su-n"><span id="rot-su-n">Nº de sumidouros</span><input id="su-n" type="number" min="1" step="1" inputmode="numeric"></label>
+              <label class="campo su-man">Diâmetro da manilha<span class="unid"><input id="su-man" type="number" step="0.1" min="0" inputmode="decimal" placeholder="1,20"><b>m</b></span></label>
               <label class="campo su-dist"><span id="rot-su-dist">Distância entre sumidouros</span><span class="unid"><input id="su-dist" type="number" step="0.1" min="0" inputmode="decimal"><b>m</b></span></label>
               <label class="chave su-alt inteiro"><input type="checkbox" id="su-alt"> Uso alternado (norma: uma unidade em descanso)</label>
             </div>
@@ -2206,7 +2207,7 @@ function estadoNovo(){
     obra:{cliente:"", endereco:"", resp:"", crea:"", local:"", clienteIdExterno:""},
     esg:{predio:0, solo:3, n:5, limpeza:1, temp:20, perc:"", agua:"", aguaPct:80, mistas:[],
       cg:{on:false, modelo:"auto", qtd:1, crit:"eq", coz:1}, fs:{modelo:"auto", qtd:1}, fa:{modelo:"auto", qtd:1},
-      su:{tipo:1, h:3, hv:"", d:2, l:3, n:2, dist:""}, respId:"", resp:"", crea:"", doc:"", rev:"00", obs:""},
+      su:{tipo:1, h:3, hv:"", d:2, l:3, n:2, dist:"", man:""}, respId:"", resp:"", crea:"", doc:"", rev:"00", obs:""},
     gas:{gas:"GN", material:"cobre", classe:"E", L:20,
       pontos:[], trechos:[], modelo:2, pavMedidor:0, pavNomes:{}, respId:"", resp:"", crea:"", doc:"", rev:"00", obs:""},
     hid:{pav:[{id:"p0", nome:"Térreo", cota:0},{id:"p1", nome:"1º pav.", cota:3}], dcalc:"interno", vmax:3, dmin:20, pmaxEst:400, els:[], tubos:[], respId:"", resp:"", crea:"", doc:"", rev:"00", obs:""},
@@ -2359,7 +2360,7 @@ function calcEsgoto(){
   // filtro: tempo de detenção pela temperatura (tabela D.1), mínimo de 1.000 L por filtro (D.2); vazão dividida entre os filtros (D.4)
   const fa = tanque(TANQUES, "FIA", E.fa, q => Math.max(1000, 1.6*(L/q)*ESG_TF[faixaT][esgFaixa(L/q)])); fa.formula = "V = 1,6 · N · C · T";
   fa.Tun = ESG_TF[faixaT][esgFaixa(L/fa.qtd)]; fa.calc = 1.6*(L/fa.qtd)*fa.Tun; fa.min = fa.calc < 1000;
-  const su = {tipo:+E.su.tipo, h:num(E.su.h), hv:Math.max(0, num(E.su.hv)), d:num(E.su.d), l:num(E.su.l), n:Math.max(1,Math.round(num(E.su.n))), dist:Math.max(0, num(E.su.dist)), alt: +E.su.tipo===3 || E.su.alt !== false, falhas:[], avisos:[]};   // vala: alternância sempre (L.3.5)
+  const su = {tipo:+E.su.tipo, h:num(E.su.h), hv:Math.max(0, num(E.su.hv)), d:num(E.su.d), l:num(E.su.l), n:Math.max(1,Math.round(num(E.su.n))), dist:Math.max(0, num(E.su.dist)), man: num(E.su.man) > 0 ? num(E.su.man) : SU_MANILHA, alt: +E.su.tipo===3 || E.su.alt !== false, falhas:[], avisos:[]};   // vala: alternância sempre (L.3.5)
   su.Anec = Ci > 0 ? L / Ci : Infinity;
   if(su.tipo===1){ su.Aun = Math.PI/4*su.d**2 + Math.PI*su.d*su.h; su.vol = Math.PI/4*su.d**2*su.h*su.n*1000; }
   else if(su.tipo===2){ su.Aun = su.d*su.l + 2*(su.h*su.d + su.h*su.l); su.vol = su.h*su.d*su.l*su.n*1000; }
@@ -2379,6 +2380,7 @@ function calcEsgoto(){
     } else {
       if(su.l > 30 + 1e-9) su.falhas.push("Comprimento acima de 30 m: cada vala de infiltração tem no máximo 30 m (L.2-l). Use mais valas.");
     }
+    if(su.tipo===2 && su.d > 0 && su.l > 0 && su.man + .14 > Math.min(su.d, su.l) + 1e-9) su.avisos.push(`A manilha de Ø ${fmt(su.man,2)} m não cabe na camada de brita de ${fmt(su.d,2)} × ${fmt(su.l,2)} m: aumente a largura ou o comprimento, ou use manilha menor (figura K.1).`);
     if(su.n > 1 && su.dist > 0 && su.dist < suEspacoNorma(su) - 1e-9) su.avisos.push(su.tipo===3
       ? `Distância entre os eixos das valas de ${fmt(su.dist,2)} m: a norma pede no mínimo 2,00 m (L.2).`
       : `Distância entre os sumidouros de ${fmt(su.dist,2)} m: a norma pede ${fmt(suEspacoNorma(su),2)} m entre as paredes (${su.tipo===1 ? "3 × Ø, no mínimo 3,00 m, figura K.2" : "K.3"}).`);
@@ -2443,6 +2445,7 @@ function painelSumidouro(su){
    Mais de uma unidade: cilíndricos a D = 3 × diâmetro entre as paredes, no mínimo 3,00 m (figura K.2); prismáticos a 3,00 m entre as
    paredes (K.3); valas a 2,00 m entre os eixos (L.2). O campo "Distância entre sumidouros" troca esse valor (abaixo da norma, dá aviso). */
 let suDesN = 0;
+const SU_MANILHA = 1.2;   // manilha (anel) no centro do sumidouro prismático, figura K.1
 function suEspacoNorma(su){ return su.tipo===1 ? Math.max(3, 3*su.d) : su.tipo===2 ? 3 : 2; }   // cilíndrico: figura K.2 · prismático: K.3 · valas: L.2 (entre eixos)
 function suEspaco(su){
   const nv = suEspacoNorma(su);
@@ -2509,28 +2512,48 @@ function desenhoSumidouro(su, rel){
       cw = X(W + mg) + 16 + lab; chh = Y(yF + .4) + 26;
       cs += T(X(-mg), Y(yF + .4) + 16, fundoTxt);
     } else if(tp===2){
-      const cob = .4, tb = .1, yTb = cob + .1, yIn = yTb + tb, yF = yIn + h, mg = .55, wm = Math.min(.6, d*.45), xm = (d - wm)/2;
+      /* figura K.1: camada de brita nº 3 (B × L útil, altura h útil) envolta em manta geotêxtil; no centro, uma manilha Ø 1,20 (anel sem fundo)
+         que desce até 0,50 m do fundo; laje e ≥ 0,08 m com tampa de inspeção hermética (vão ≥ 0,60 m), recobrimento ≤ 0,50 m e 0,10 m entre o
+         tubo de entrada e a brita. Medidas do cálculo em vermelho; valores da figura K.1 em cinza. */
+      const dm = su.man > 0 ? su.man : SU_MANILHA, em = .07, cob = .3, eL = .1, tb = .1, gT = .1, bx = .5, mg = .55;
+      const ySl = cob, yTop = ySl + eL, yTb = yTop + .04, yIn = yTb + tb, yM = yIn + gT, yF = yM + h, yAn = Math.max(yM + Math.min(.3, h/2), yF - bx);
       const k = Math.max(26, Math.min(150, 250/(yF + .45), 300/(d + 2*mg))), X = x => (x + mg)*k + 4, Y = y => y*k + 22;
+      const yBi = Math.max(yM, yAn - .1), i1 = d/2 - dm/2, i2 = d/2 + dm/2, tw = .6, ew = .05, t1 = d/2 - tw/2, t2 = d/2 + tw/2;
+      const mt = (x1, y1, x2, y2) => `<line x1="${r1(x1)}" y1="${r1(y1)}" x2="${r1(x2)}" y2="${r1(y2)}" stroke="#111" stroke-width="2" stroke-dasharray="5 2"/>`;
+      const halo = 'paint-order:stroke;stroke:#fff;stroke-width:3px', ctH = A.ct.replace('fill:#b3121f"', `fill:#b3121f;${halo}"`);
+      const Lg = (x1, y1, x2, y2) => `<line x1="${r1(x1)}" y1="${r1(y1)}" x2="${r1(x2)}" y2="${r1(y2)}" stroke="#666" stroke-width=".6"/>`;
+      const Tg = (x, y, t, a) => `<text x="${r1(x)}" y="${r1(y)}" text-anchor="${a}" style="font:600 10px Barlow,Arial,sans-serif;fill:#555;${halo}">${esc(t)}</text>`;
+      const cotaG = (y1, y2, x, t, xRef, a) => (xRef != null ? Lg(xRef, y1, x + (x > xRef ? 3 : -3), y1) + Lg(xRef, y2, x + (x > xRef ? 3 : -3), y2) : "")
+        + Lg(x, y1 - 3, x, y2 + 3) + Lg(x - 3, y1 + 3, x + 3, y1 - 3) + Lg(x - 3, y2 + 3, x + 3, y2 - 3) + Tg(a === "end" ? x - 5 : x + 5, (y1 + y2)/2 + 3.5, t, a);
       cs += solo(X(-mg), Y(0), (d + 2*mg)*k, (yF + .4)*k);
-      cs += Rt(X(0), Y(0), d*k, cob*k, `fill="#efe3cf" stroke="none"`);
-      cs += brita(X(0), Y(cob), d*k, (yF - cob)*k);
-      cs += Ln(X(0), Y(cob), X(d), Y(cob), "l").replace('stroke-width="1.3"', 'stroke-width="2.2" stroke-dasharray="5 2"');
-      cs += Rt(X(0), Y(0), d*k, yF*k, `fill="none" stroke="#111" stroke-width="1"`);
-      cs += Rt(X(xm), Y(-.04), wm*k, (yF + .04)*k, `fill="#fff" stroke="#111" stroke-width="1.1"`);
-      for(let y = yIn + .12; y < yF - .06; y += .2) for(const xx of [xm, xm + wm]) cs += Ln(X(xx) - 2.5, Y(y), X(xx) + 2.5, Y(y), "f").replace('stroke="#111"', 'stroke="#fff"').replace('stroke-width=".7"', 'stroke-width="2"');
-      cs += Rt(X(xm - .06), Y(-.06), (wm + .12)*k, Math.max(3, .06*k), `fill="#9e9e9e" stroke="#111" stroke-width=".9"`);
-      cs += Ln(X(-mg), Y(0), X(d + mg), Y(0));
-      cs += Rt(X(-mg), Y(yTb), (mg + xm)*k, tb*k, `fill="#fff" stroke="#111" stroke-width=".9"`);
+      cs += brita(X(0), Y(yM), d*k, h*k);                                                           // camada de brita nº 3
+      cs += Rt(X(i1), Y(yTop), dm*k, (yBi - yTop)*k, `fill="#fff" stroke="none"`) + Ln(X(i1), Y(yBi), X(i2), Y(yBi), "f");   // dentro da manilha: brita só até 0,10 acima da ponta de baixo
+      cs += Rt(X(t1), Y(0), tw*k, yTop*k, `fill="#fff" stroke="none"`);                              // chaminé da tampa
+      cs += mt(X(0), Y(yM), X(i1 - em), Y(yM)) + mt(X(i2 + em), Y(yM), X(d), Y(yM)) + mt(X(0), Y(yM), X(0), Y(yF)) + mt(X(d), Y(yM), X(d), Y(yF));   // manta
+      cs += Ln(X(0), Y(yF), X(d), Y(yF));
+      for(const x0 of [i1 - em, i2]) cs += Rt(X(x0), Y(yTop), em*k, (yAn - yTop)*k, `fill="#cfcfcf" stroke="#111" stroke-width=".9"`);   // manilha
+      for(let y = yAn - .5; y > yTop + .08; y -= .5) for(const x0 of [i1 - em, i2]) cs += `<line x1="${r1(X(x0) - 2.5)}" y1="${r1(Y(y))}" x2="${r1(X(x0 + em) + 2.5)}" y2="${r1(Y(y))}" stroke="#111" stroke-width="1.4"/>`;   // emendas dos anéis de 0,50 m
+      cs += Rt(X(i1 - em - .1), Y(ySl), (dm + 2*em + .2)*k, eL*k, `fill="#d9d9d9" stroke="#111" stroke-width=".9"`);                      // laje
+      cs += Rt(X(t1), Y(ySl) - .5, tw*k, eL*k + 1, `fill="#fff" stroke="none"`);
+      for(const x0 of [t1 - ew, t2]) cs += Rt(X(x0), Y(0), ew*k, ySl*k, `fill="#cfcfcf" stroke="#111" stroke-width=".8"`);
+      cs += Rt(X(t1 - ew - .03), Y(-.04), (tw + 2*ew + .06)*k, Math.max(3, .04*k), `fill="#9e9e9e" stroke="#111" stroke-width=".9"`);   // tampa hermética
+      cs += Ln(X(-mg), Y(0), X(t1 - ew - .03), Y(0)) + Ln(X(t2 + ew + .03), Y(0), X(d + mg), Y(0));
+      cs += Rt(X(-mg), Y(yTb), (mg + i1 + .3)*k, tb*k, `fill="#fff" stroke="#111" stroke-width=".9"`);                                    // tubulação de entrada
+      cs += `<text x="${r1(X(-mg) + 2)}" y="${r1(Y(yTb) - 4)}" style="font:500 10.5px Barlow,Arial,sans-serif;fill:#333;${halo}">tubulação de entrada</text>`;
+      // medidas do cálculo (vermelho)
       cs += cotaH(X(0), X(d), Y(yF) + 18, "B = " + m2(d), Y(yF), true);
-      cs += cotaV(Y(yIn), Y(yF), X(d + mg) + 16, "h = " + m2(h), X(d));
-      const xl = X(d + mg) + 30;
-      cs += chamada(X(xm + wm*.8), Y(-.05), xl, Y(-.05) - 8, "tampa de inspeção (vão ≥ 0,60 m)");
-      cs += chamada(X(d*.12), Y(cob*.5), xl, Y(cob*.5) + 7, "reaterro");
-      cs += chamada(X(d*.9), Y(cob), xl, Y(cob) + 14, "manta geotêxtil");
-      cs += chamada(X(xm + wm*.5), Y(yIn + (yF - yIn)*.25), xl, Y(yIn + (yF - yIn)*.25), "manilha perfurada (inspeção)");
-      cs += chamada(X(d*.88), Y(yF - (yF - yIn)*.2), xl, Y(yF - (yF - yIn)*.2), "brita nº 3");
-      cs += T(X(-mg) + 2, Y(yIn) + 12, "tubo de") + T(X(-mg) + 2, Y(yIn) + 24, "entrada");
-      cw = X(d + mg) + 16 + lab; chh = Y(yF + .4) + 44;
+      cs += cotaV(Y(yM), Y(yF), X(d + mg) + 16, "h = " + m2(h), X(d));
+      cs += cotaH(X(i1), X(i2), Y(yAn) + Math.min(24, (yF - yAn)*k*.6), "Ø " + m2(dm), Y(yAn)).split(A.ct).join(ctH);
+      // valores da figura K.1 (cinza)
+      cs += cotaG(Y(yAn), Y(yF), X((i1 - em)/2), "0,50", X(i1 - em), "start");
+      if(yBi < yAn - 1e-9) cs += cotaG(Y(yBi), Y(yAn), X(i1) + 10, "0,10", null, "start");
+      cs += cotaG(Y(0), Y(ySl), X(i2 + em + .1) + 8, "≤ 0,50", X(i2 + em + .1), "start");
+      const xl = X(d + mg) + 30; let yA = -1e9;
+      [[X(t2 + ew/2), Y(-.03), "tampa de inspeção hermética (vão ≥ 0,60 m)"], [X(i2 + em + .06), Y(ySl + eL/2), "laje (e ≥ 0,08 m)"],
+       [X(i2 + em), Y(yM + (yAn - yM)*.3), "manilha Ø " + m2(dm) + " (anéis de concreto de 0,50 m)"], [X(d*.94), Y(yM), "manta geotêxtil"],
+       [X(d*.86), Y(yF - h*.22), "camada de brita nº 3"], [X(d + mg*.5), Y(yF + .22), "solo natural"]]
+        .sort((a, b) => a[1] - b[1]).forEach(([x1, y1, t]) => { const yl = Math.max(y1, yA + 15); cs += chamada(x1, y1, xl, yl, t); yA = yl; });
+      cw = X(d + mg) + 16 + 240; chh = Y(yF + .4) + 44;
       cs += T(X(-mg), Y(yF + .4) + 34, fundoTxt);
     } else {
       const cob = .4, tb = .1, yTb = cob + .05, yIn = yTb + tb, hb = hv > 0 ? hv : .05, yF = yIn + hb, mg = .45;
@@ -2566,15 +2589,19 @@ function desenhoSumidouro(su, rel){
       const largX = d, prof = tp===1 ? d : l, run = n*largX + (n - 1)*sp;
       const k = Math.max(10, Math.min(110, 520/(run + .3), 200/(prof + 1.3))), X = x => x*k + mL + 8, Y = y => y*k + 40 + .9*k;
       const xi = i => i*(largX + sp);
-      if(n > 1){
-        const yH = -.7, cx = mL - 14;
-        ps += cdBox(cx, Y(yH)) + Ln(cx + cdW/2, Y(yH), X(xi(n - 1) + largX/2), Y(yH));
-        for(let i = 0; i < n; i++) ps += Ln(X(xi(i) + largX/2), Y(yH), X(xi(i) + largX/2), Y(0));
+      if(n > 1){                                   // caixa de distribuição no ponto que divide entre as unidades (meio da fileira); o tubo do filtro chega por cima
+        const cy = Y(-.7), cx = X(run/2);
+        ps += Ln(X(largX/2), cy, X(xi(n - 1) + largX/2), cy);
+        for(let i = 0; i < n; i++) ps += Ln(X(xi(i) + largX/2), cy, X(xi(i) + largX/2), Y(0));
+        ps += Ln(cx, 20, cx, cy - cdW/2) + T(cx + 5, 30, "do filtro");
+        ps += `<rect x="${r1(cx - cdW/2)}" y="${r1(cy - cdW/2)}" width="${cdW}" height="${cdW}" fill="#e6e6e6" stroke="#111" stroke-width="1"/>` + T(cx - cdW/2 - 4, cy - 5, "CD", {a: "end", c: "un"});
       } else ps += Ln(4, Y(prof/2), X(0), Y(prof/2)) + T(4, Y(prof/2) - 5, "do filtro");
       for(let i = 0; i < n; i++){
         if(tp===1){ ps += `<circle cx="${r1(X(xi(i) + d/2))}" cy="${r1(Y(d/2))}" r="${r1(d/2*k)}" fill="#fff" stroke="#111" stroke-width="2.2"/>`; }
-        else { ps += brita(X(xi(i)), Y(0), d*k, l*k) + Rt(X(xi(i)), Y(0), d*k, l*k, `fill="none" stroke="#111" stroke-width="1.6"`);
-          const wm = Math.min(.6, d*.45); ps += `<circle cx="${r1(X(xi(i) + d/2))}" cy="${r1(Y(l/2))}" r="${r1(wm/2*k)}" fill="#fff" stroke="#111" stroke-width="1"/>`; }
+        else { const cx = X(xi(i) + d/2), cy = Y(l/2), rm = (su.man > 0 ? su.man : SU_MANILHA)/2, C = (r, o) => `<circle cx="${r1(cx)}" cy="${r1(cy)}" r="${r1(r*k)}" ${o}/>`;
+          ps += brita(X(xi(i)), Y(0), d*k, l*k) + Rt(X(xi(i)), Y(0), d*k, l*k, `fill="none" stroke="#111" stroke-width="2" stroke-dasharray="5 2"`)
+            + C(rm + .07, 'fill="#cfcfcf" stroke="#111" stroke-width="1"') + C(rm, 'fill="#fff" stroke="#111" stroke-width="1"') + C(.3, 'fill="none" stroke="#111" stroke-width=".8"')
+            + (n > 1 ? Ln(cx, Y(0), cx, cy - .3*k) : Ln(X(xi(i)), cy, cx - .3*k, cy)); }
         ps += T(X(xi(i) + largX/2), Y(prof/2) + 4, "S" + (i + 1), {a: "middle", c: "un"});
       }
       let yc = Y(prof) + 20;
@@ -2609,7 +2636,7 @@ function desenhoSumidouro(su, rel){
   const lado = cw + 24 + pw <= 900, W = lado ? cw + 24 + pw : Math.max(cw, pw), H = lado ? Math.max(chh, ph) : chh + 18 + ph;
   const svg = `<svg class="diag" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${Math.ceil(W)} ${Math.ceil(H)}" width="100%"${rel ? "" : ` style="max-width:${Math.ceil(W)}px;height:auto"`} role="img" aria-label="Desenho ${tp===3 ? "das valas de infiltração" : "do sumidouro"} com as cotas">${defs}
     <g>${cs}</g><g transform="translate(${lado ? r1(cw + 24) : 0} ${lado ? 0 : r1(chh + 18)})">${ps}</g></svg>`;
-  const nota = `Cotas em metros, com as medidas do cálculo (${tp===1 ? "Ø = diâmetro interno, h = profundidade útil, abaixo do tubo de entrada" : tp===2 ? "B × L = largura e comprimento internos, h = profundidade útil, abaixo do tubo de entrada" : "B = largura e L = comprimento de cada vala" + (hv > 0 ? ", h = altura de brita abaixo do tubo de distribuição" : "")}). ${n > 1 ? `Distância entre as unidades: ${esp.txt}. ` : ""}${n > 1 ? "CD = caixa de distribuição. " : ""}Laje, tampa, tubos e recobrimento sem cota são só ilustrativos (NBR 17076, figura${tp===3 ? "s L.1 e L.2" : tp===2 ? " K.1" : " K.2"}).`;
+  const nota = `Cotas em metros, com as medidas do cálculo (${tp===1 ? "Ø = diâmetro interno, h = profundidade útil, abaixo do tubo de entrada" : tp===2 ? "B × L = L2 útil × L1 útil da camada de brita, h = altura útil da brita, abaixo da manta; Ø = diâmetro da manilha (anéis de 0,50 m; vazio = 1,20 m); os valores em cinza (0,10, 0,50, laje, tampa e recobrimento) são os da figura K.1" : "B = largura e L = comprimento de cada vala" + (hv > 0 ? ", h = altura de brita abaixo do tubo de distribuição" : "")}). ${n > 1 ? `Distância entre as unidades: ${esp.txt}. ` : ""}${n > 1 ? "CD = caixa de distribuição. " : ""}${tp===2 ? "Espessuras e tubos sem cota são ilustrativos (NBR 17076, figura K.1)." : `Laje, tampa, tubos e recobrimento sem cota são só ilustrativos (NBR 17076, figura${tp===3 ? "s L.1 e L.2" : " K.2"}).`}`;
   if(rel) return `<div class="diag-r" style="margin-top:3mm">${svg}<p>${esc(nota)}</p></div>`;
   return `<div class="diag-caixa" style="margin-top:14px"><div class="diag-cab"><span>Desenho ${tp===3 ? "das valas" : n > 1 ? "dos sumidouros" : "do sumidouro"} com as cotas</span><span>NBR 17076 · figura ${tp===3 ? "L.1 / L.2" : tp===2 ? "K.1" : "K.2"}</span></div>
     <div class="diag-rolar">${svg}<p class="fonte" style="margin:8px 0 0">${esc(nota)}</p></div></div>`;
@@ -2653,6 +2680,7 @@ function renderEsgoto(){
   document.querySelector(".su-d").style.display = tp<4 ? "" : "none";
   document.querySelector(".su-l").style.display = (tp===2||tp===3) ? "" : "none";
   document.querySelector(".su-n").style.display = tp<4 ? "" : "none";
+  document.querySelector(".su-man").style.display = tp===2 ? "" : "none";
   document.querySelector(".su-dist").style.display = tp<4 && R.su.n > 1 ? "" : "none";
   $("rot-su-dist").textContent = tp===3 ? "Distância entre os eixos das valas" : "Distância entre sumidouros (paredes)";
   if(tp<4) $("su-dist").placeholder = fmt(suEspacoNorma(R.su),2) + " (norma)";
@@ -2661,7 +2689,7 @@ function renderEsgoto(){
 }
 function preencherEsgoto(){
   const E = S.esg;
-  $("predio").value = E.predio; $("solo").value = E.solo; $("n").value = E.n; $("limpeza").value = E.limpeza; $("temp").value = E.temp; $("perc").value = E.perc ?? ""; $("agua").value = E.agua ?? ""; $("agua-pct").value = E.aguaPct ?? 80; $("su-hv").value = E.su.hv ?? ""; $("su-dist").value = E.su.dist ?? "";
+  $("predio").value = E.predio; $("solo").value = E.solo; $("n").value = E.n; $("limpeza").value = E.limpeza; $("temp").value = E.temp; $("perc").value = E.perc ?? ""; $("agua").value = E.agua ?? ""; $("agua-pct").value = E.aguaPct ?? 80; $("su-hv").value = E.su.hv ?? ""; $("su-dist").value = E.su.dist ?? ""; $("su-man").value = E.su.man ?? "";
   $("cg-on").checked = E.cg.on; $("cg-qtd").value = E.cg.qtd; $("fs-qtd").value = E.fs.qtd; $("fa-qtd").value = E.fa.qtd;
   $("su-tipo").value = E.su.tipo; $("su-h").value = E.su.h; $("su-d").value = E.su.d; $("su-l").value = E.su.l; $("su-n").value = E.su.n;
   $("e-doc").value = E.doc; $("e-rev").value = E.rev; $("e-obs").value = E.obs;
@@ -3659,7 +3687,8 @@ function ligar(){
   $("agua").addEventListener("input", e=>{ E().agua=e.target.value; renderTudo(); });
   $("agua-pct").addEventListener("input", e=>{ E().aguaPct=e.target.value; renderTudo(); });
   $("su-hv").addEventListener("input", e=>{ E().su.hv=e.target.value; renderTudo(); });
-  $("su-dist").addEventListener("input", e=>{ E().su.dist=e.target.value; renderTudo(); });   // vazio = distância da norma
+  $("su-dist").addEventListener("input", e=>{ E().su.dist=e.target.value; renderTudo(); });
+  $("su-man").addEventListener("input", e=>{ E().su.man=e.target.value; renderTudo(); });   // vazio = manilha de 1,20 m   // vazio = distância da norma
   $("cg-crit").addEventListener("change", e=>{ E().cg.crit=e.target.value; E().cg.modelo="auto"; renderTudo(); });
   $("cg-coz").addEventListener("input", e=>{ E().cg.coz=e.target.value; renderTudo(); });
   $("esg-mistas").addEventListener("click", e=>{ const ms = E().mistas = E().mistas || [];
