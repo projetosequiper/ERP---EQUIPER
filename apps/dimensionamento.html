@@ -8054,6 +8054,48 @@ window.addEventListener("message", e=>{ const m = e.data; if(!m) return;
   if(m.tipo==="anexar-na-tarefa-ok") aviso(m.ok ? `Salvo no quadro de tarefas: ${m.msg}` : (m.msg || "Não foi possível salvar na tarefa."), !m.ok);
 });
 document.addEventListener("click", e=>{ if(e.target.closest("[data-salvar-tarefa]")) salvarNaTarefaOrigem(); });
+function alDiagramaBloco(its){                              // bloco "diagrama" do .json do Revit: as caixas que o diagrama de alimentação desenha (mesmas regras do dmDiagrama), cada uma depois de quem a alimenta
+  const D = S.dem, c = concDe(D.conc), AL = alRotulosDe(its) || {}, GG = dmGerDisj();
+  const R = Object.fromEntries(D.quadros.map(q=>[q.id, calcDemQ(q.id)]));
+  const hib = D.hib && D.quadros.some(q=>q.id===D.hibQ) ? D.hibQ : null, placas = hib && D.hibPlacas, hibPai = hib ? (D.quadros.find(x=>x.id===hib)?.pai || "") : "";
+  const raizIds = new Set(dmRaizes().map(q=>q.id));
+  const qtaNo = D.gerador && D.gerQ && D.quadros.some(q=>q.id===D.gerQ) && !raizIds.has(D.gerQ) ? D.gerQ : null, qtaTopo = D.gerador && !qtaNo;
+  const fvQ = D.fv && D.quadros.some(q=>q.id===D.fvLig) ? D.fvLig : null, fvNoQtaNo = D.fv && D.fvLig==="qta" && !!qtaNo;
+  const fvNoQta = D.fv && qtaTopo && D.fvLig==="qta", fvEnt = D.fv && !fvNoQta && !fvNoQtaNo && !fvQ;
+  const L = (texto, estilo, chave) => ({texto, estilo, chave});
+  const alim = (dj, rot) => { const o = {}; if(dj) o.disjuntor = dj; if(rot){ o.cabo = rot.l1; o.detalhe = rot.l2; if(!rot.ok) o.alerta = true; } return Object.keys(o).length ? o : null; };   // o que vem escrito na ligação que chega na caixa
+  const djG = d => GG && d && d.v ? `${GG.pol} ${d.v} A` : "";
+  const caixas = [], cx = (id, tipo, nome, por, op, linhas, al) => caixas.push({id, tipo, nome, alimentadoPor: por || "",
+    ...(op.lado ? {lado: op.lado} : {}), ...(op.previsto ? {previsto: true} : {}), ...(op.alerta ? {alerta: true} : {}), ...(op.grupo ? {grupo: op.grupo} : {}), ...(op.duplo ? {duplo: true} : {}),
+    linhas: linhas.filter(l=>l && l.texto), ...(al ? {alimentador: al} : {})});
+  const fv = (por, lado) => cx("fotovoltaico", "fotovoltaico", "Fotovoltaico", por, {lado, previsto:true}, [L("Fotovoltaico", "negrito", "nome"), L(`on grid${num(D.fvKwp)?` · ${fmt(num(D.fvKwp),2)} kWp`:""}`, "pequeno", "potencia")]);
+  const qta = por => { cx("qta", "qta", "QTA", por, {}, [L("QTA", "negrito", "nome"), L("transferência automática", "pequeno", "descricao")], alim(djG(GG?.rede), AL[AL_QTA.rede]));
+    cx("gerador", "gerador", "Gerador", "qta", {lado:"direita", previsto:true}, [L("Gerador (sugestão)", "negrito", "nome"), L(num(D.gerKva)?`${fmt(num(D.gerKva),1)} kVA`:"potência a definir", "normal", "potencia"),
+      L(num(D.gerMin)||num(D.gerMax)?`faixa ${num(D.gerMin)?fmt(num(D.gerMin),0):"—"} a ${num(D.gerMax)?fmt(num(D.gerMax),0):"—"} kVA`:"faixa a definir", "pequeno", "faixa"), L("validar com o fornecedor", "aviso", "aviso")], alim(djG(GG?.ger), AL[AL_QTA.ger])); };
+  cx("entrada", "entrada", "Entrada", "", {}, [L("Entrada · medidor", "negrito", "nome"), L(c?.nome?.replace(/ \(.*\)$/,"")||"", "normal", "concessionaria")]);
+  if(fvEnt) fv("entrada", "direita");
+  if(qtaTopo){ qta("entrada"); if(fvNoQta) fv("qta", "esquerda"); }
+  const vis = new Set(), nomeQ = q => q.nome || "";
+  const arr = (q, mult, pai) => { if(vis.has(q.id)) return; vis.add(q.id); mult *= dmIguais(q);
+    const r = R[q.id], rot = AL[q.id];
+    let por = pai ? nomeQ(pai) : qtaTopo ? "qta" : "entrada";
+    if(q.id===qtaNo){ qta(por); if(fvNoQtaNo) fv("qta", "esquerda"); por = "qta"; }
+    if(q.id===hib){                                           // chave by-pass entre quem alimenta e o quadro; inversor à esquerda dela (duas linhas), bateria embaixo do inversor, placas em cima
+      cx("bypass", "bypass", "Chave by-pass", por, {}, [L("Chave by-pass", "negrito", "nome"), L("sistema híbrido", "pequeno", "descricao")], alim("", rot));
+      cx("inversor", "inversor", "Inversor", "bypass", {lado:"esquerda", duplo:true}, [L(`Inversor${num(D.hibKw)?` · ${fmt(num(D.hibKw),1)} kW`:""}`, "normal", "nome")]);
+      cx("bateria", "bateria", "Bateria", "inversor", {lado:"abaixo"}, [L("Bateria", "negrito", "nome"), L(num(D.hibKwh)?`${fmt(num(D.hibKwh),1)} kWh`:"capacidade a definir", "pequeno", "capacidade")]);
+      if(placas) cx("placas", "fotovoltaico", "Placas fotovoltaicas", "inversor", {}, [L("Placas fotovoltaicas", "negrito", "nome"), L(num(D.hibKwp)?`${fmt(num(D.hibKwp),2)} kWp`:"potência a definir", "pequeno", "potencia")]);
+      por = "bypass"; }
+    cx(nomeQ(q), "quadro", nomeQ(q), por, {alerta: dmSituacaoQ(r).alerta, grupo: q.id===hib ? "cargas críticas" : hib && (q.pai||"")===hibPai ? "cargas não críticas" : ""},
+      [L(q.nome || "—", "negrito", "nome"), mult>1 ? L(`×${mult}`, "negrito", "iguais") : null, L((q.local||"").trim().slice(0,26) || "local não informado", "italico", "local"),
+       L(r ? `Inst. ${fmt(r.instT,1)} · Dem. ${fmt(r.Dt,1)} kVA` : "—", "normal", "potencia"),
+       r && r.disj ? L(`Disjuntor geral ${r.polos} ${r.disj} A`, "negrito", "disjuntor") : L(r && r.acima ? `acima da tabela · I = ${fmt(r.I,1)} A` : "sem demanda", "aviso", "aviso")],
+      alim(r && r.disj ? `${r.polos} ${r.disj} A` : "", q.id===hib ? null : rot));
+    if(q.id===fvQ) fv(nomeQ(q), "direita");
+    dmFilhos(q.id).forEach(f=>arr(f, mult, q)); };
+  dmRaizes().forEach(q=>arr(q, 1, null)); D.quadros.forEach(q=>{ if(!vis.has(q.id)) arr(q, 1, null); });
+  return {titulo: "DIAGRAMA DE ALIMENTAÇÃO DOS QUADROS", caixas};
+}
 function alDadosRevit(){
   const its = alItens(); if(!its.length){ aviso("Nenhum alimentador calculado.", true); return null; }
   let st = null; try{ st = apvSituacao("ali"); }catch(e){}
@@ -8067,8 +8109,9 @@ function alDadosRevit(){
       alimentador: ok ? {fase: x.p.S, neutro: x.p.S, terra: alNum(x.PE) ? x.PE : null, paralelos: p.npar || 1, polos: it.nF || 3,
         disjuntor: p.jus?.InMont > 0 ? p.jus.InMont : alNum(p.In) && p.In > 0 ? p.In : (alNum(x.In) ? x.In : null), ...(p.jus ? {disjuntorJusante: alNum(p.In) && p.In > 0 ? p.In : null} : {}), eletroduto: it.duto?.res?.txt ? `${it.duto.res.txt} ${dutoNome(it.duto.tipo).toLowerCase()}` : it.calha?.W ? it.calha.txt.toLowerCase() : "",
         texto: it.cond, comprimento: n2(p.L), quedaTrecho: it.dvTrecho==null ? null : n2(it.dvTrecho*100), quedaAcumulada: it.dvAcum==null ? null : n2(it.dvAcum*100), autotrafo: at} : null}; });
+  let diagrama = null; try{ diagrama = alDiagramaBloco(its); }catch(e){ console.error(e); }
   const dados = {formato:"equiper-dimensionamento", versao:1, cliente:(S.obra.cliente||"").trim(), revisao: st ? apvPad(st.n) : (S.dem.rev||""), aprovado: aprov,
-    aprovadoPor: aprov ? u.por : "", dataAprovacao: aprov ? u.data : "", gerado: new Date().toISOString(), quadros};
+    aprovadoPor: aprov ? u.por : "", dataAprovacao: aprov ? u.data : "", gerado: new Date().toISOString(), quadros, ...(diagrama ? {diagrama} : {})};
   const nome = `${((S.obra.cliente||"").trim() || "Sem cliente")} - alimentadores para o Revit.json`.replace(/[\\/:*?"<>|]+/g, "-");
   return {nome, texto: JSON.stringify(dados, null, 1), aprov};
 }
@@ -11799,7 +11842,13 @@ function dmGerDisj(){ try{
   const kva = num(D.gerKva), Ig = kva > 0 ? amp(kva) : 0, gerAuto = Ig > 0 ? prox(Ig) : null;
   return {pol: rr.polos || "3P", Ig, rede:{auto:redeAuto, v: man(D.gerDjRede) || redeAuto, manual: !!man(D.gerDjRede) && man(D.gerDjRede) !== redeAuto}, ger:{auto:gerAuto, v: man(D.gerDjGer) || gerAuto, manual: !!man(D.gerDjGer) && man(D.gerDjGer) !== gerAuto}};
 }catch(e){ return null; } }
-function dmDiagrama(R, interativo, AL, clicavel){                         // diagrama do prédio: entrada embaixo, quadros subindo pelos andares (níveis)
+function dmSituacaoQ(r){                                     // cor da caixa do quadro no diagrama
+  const avs = (r && r.avisos) || [], adotadoOk = !!(r && r.acima && num(r.disj) > 0 && num(r.disj) >= r.I - 1e-9);   // acima da tabela, mas o disjuntor escolhido cobre a corrente de demanda
+  const pend = avs.filter(a=>!(adotadoOk && /fora do atendimento individual/.test(a))), prev = pend.filter(a=>/previs[ãa]o/i.test(a)), grave = pend.length > prev.length;
+  const alerta = grave, amarelo = !grave && prev.length > 0, cinza = !grave && !amarelo && avs.length > 0;   // vermelho: alerta em aberto · amarelo: só carga de previsão · cinza: aviso já tratado com o disjuntor escolhido
+  return {alerta, amarelo, cinza};
+}
+function dmDiagrama(R, interativo, AL, clicavel){                        // diagrama do prédio: entrada embaixo, quadros subindo pelos andares (níveis)
   const W = 176, H = 82, GX = 30, D = S.dem;
   const WS = 150, HS = 54, HQ = 56;                          // caixas laterais (fotovoltaico/gerador) e QTA
   const WI = 120, HI = 70, HC = 58, HP = 48, HB = 48, GI = 46;  // híbrido: inversor, chave by-pass, placas, bateria
@@ -11919,9 +11968,7 @@ function dmDiagrama(R, interativo, AL, clicavel){                         // dia
     if(al){ const ch = n.q.id===qtaNo && n.q.id!==hib ? {x:n.x, y:n.y, w:W, h:H} : chegada(n), yl = ch.y + ch.h + (ch.y===y && r && r.disj ? 32 : 18), xl = cx + 12;
       g.push(`<text x="${xl}" y="${yl}" class="al1 ${al.ok?"":"no"}">${esc(al.l1)}</text><text x="${xl}" y="${yl+14}" class="al2 ${al.ok?"":"no"}">${esc(al.l2)}</text>`);
       B(xl, yl - 11, Math.max(al.l1.length*6.6, al.l2.length*5.7), 30); }
-    const avs = (r && r.avisos) || [], adotadoOk = !!(r && r.acima && num(r.disj) > 0 && num(r.disj) >= r.I - 1e-9);   // acima da tabela, mas o disjuntor escolhido cobre a corrente de demanda
-    const pend = avs.filter(a=>!(adotadoOk && /fora do atendimento individual/.test(a))), prev = pend.filter(a=>/previs[ãa]o/i.test(a)), grave = pend.length > prev.length;
-    const alerta = grave, amarelo = !grave && prev.length > 0, cinza = !grave && !amarelo && avs.length > 0;   // vermelho: alerta em aberto · amarelo: só carga de previsão · cinza: aviso já tratado com o disjuntor escolhido
+    const {alerta, amarelo, cinza} = dmSituacaoQ(r);
     const corA = alerta ? "#d10a1e" : amarelo ? "#e0a100" : cinza ? "#8c8c8c" : "#000", fundoA = alerta ? "#fff4f4" : amarelo ? "#fff8e1" : cinza ? "#f0f0f0" : "#fff", marca = alerta || amarelo || cinza;
     g.push(`<rect x="${x}" y="${y}" width="${W}" height="${H}" rx="4" fill="${fundoA}" stroke="${sel?"#d10a1e":corA}" stroke-width="${sel?2.5:marca?2:1.5}"/>${marca?`<rect x="${x}" y="${y+1}" width="5" height="${H-2}" fill="${corA}"/>`:""}
       <text x="${x+W/2}" y="${y+22}" class="t1">${esc(n.q.nome)||"—"}</text>
