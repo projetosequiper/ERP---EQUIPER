@@ -3489,6 +3489,7 @@ function trocarModulo(m){
   if(m==="plu") renderPluvial();
   if(m==="hid") renderHid();
   aplicarNA(); renderInst();
+  if(typeof revAoTrocar==="function") revAoTrocar();       // 10/12: a trava passa a ser a do dimensionamento aberto
   try{ if(location.hash !== "#"+m) history.replaceState(null,"","#"+m); }catch(e){}
   resumo(); salvar();
 }
@@ -3813,8 +3814,10 @@ function ligar(){
   }));
 
   // Barra e arquivos
-  $("imprimir").addEventListener("click", ()=>{
+  $("imprimir").addEventListener("click", async ()=>{
     if(S.naoAplica?.[S.modulo]){ aviso("Este dimensionamento está marcado como não se aplica nesta obra.", true); return; }
+    if(revAtivo(S.modulo)){ await revGarantir([revAssunto(S.modulo)]);   // 10/12: tarja e quadro de revisões sempre do que está no banco
+      if(revE(S.modulo)?.erro){ aviso("Não deu para ler o controle de revisões. Confira a conexão e tente de novo.", true); return; } }
     $("memoria").innerHTML = relDe(S.modulo);
     atualizarTitulo();
     setTimeout(()=>window.print(), 60);                     // dá tempo do navegador assumir o novo título (nome do arquivo)
@@ -3846,7 +3849,9 @@ function ligar(){
   addEventListener("drop",e=>{ e.preventDefault(); n=0; document.body.classList.remove("arrastando"); lerArquivo(e.dataTransfer.files[0]); });
   addEventListener("beforeprint", ()=>{ if(!$("memoria").innerHTML) $("memoria").innerHTML = relDe(S.modulo); });
   addEventListener("afterprint", ()=>{ $("memoria").innerHTML = ""; OBRA_INTEIRA = false; atualizarTitulo(); });
-  $("imprimir-obra").addEventListener("click", ()=>{
+  $("imprimir-obra").addEventListener("click", async ()=>{
+    if(REV_CHAVE && revApi()){ const as = revAssuntosTodos(); await revGarantir(as);   // 10/12: cada assunto de cada edificação com a sua revisão
+      if(as.some(a=>REV[a]?.erro)){ aviso("Não deu para ler o controle de revisões. Confira a conexão e tente de novo.", true); return; } }
     const h = htmlObraInteira(); if(!h){ aviso("Esta obra ainda não tem nenhum dimensionamento preenchido.", true); return; }
     $("memoria").innerHTML = h; OBRA_INTEIRA = true; atualizarTitulo();
     setTimeout(()=>window.print(), 60);
@@ -6644,6 +6649,7 @@ function ligarEleCanvas(){
   document.querySelectorAll(".ec-ferr [data-modo]").forEach(b=>b.addEventListener("click", ()=>{ EC.modo = b.dataset.modo; EC.origem = null; if(EC.modo!=="sel") ecFecharPop(); renderEcCanvas(); }));
   addEventListener("keydown", e=>{
     if(S.modulo!=="ele" || /INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName||"")) return;
+    if(typeof revTravado==="function" && revTravado("ele")) return;   // revisão travada: nada de apagar pelo teclado
     const mapa = {v:"sel", q:"qd", c:"cx", l:"ligar", a:"apagar"};
     if(e.key==="Escape"){ EC.origem = null; EC.sel = null; ecFecharPop(); renderEcCanvas(); return; }
     if((e.key==="Delete"||e.key==="Backspace") && EC.sel){ e.preventDefault(); ecApagar(EC.sel.tipo, EC.sel.id); return; }
@@ -7683,6 +7689,7 @@ function ligarImp(){
   $("cm-imp-arq").addEventListener("change", e=>{ const f = e.target.files[0]; if(!f) return; if(/^image\//.test(f.type)) lerImagemQuadro(f); else if(/\.json$/i.test(f.name)) rvAbrir(f); else abrirArquivoQuadro(f); });
   addEventListener("paste", e=>{
     if(S.modulo!=="cmx" || !$("tela-clientes").hidden || /INPUT|TEXTAREA/.test(document.activeElement?.tagName||"")) return;
+    if(typeof revTravado==="function" && revTravado("cmx")) return;   // revisão travada: não importa quadro colado
     const item = [...(e.clipboardData?.items||[])].find(i=>/^image\//.test(i.type)); if(!item) return;
     e.preventDefault(); lerImagemQuadro(item.getAsFile());
   });
@@ -10021,8 +10028,12 @@ function alMemorial(it, cls){
     ${L("Ampacidade / queda unitária / curto / mínima", [x.SminI, x.SminV, it.semCurto ? "—" : x.Sccmin, p.smin].map(z=>alNum(z) ? alS(z) : esc(String(z))).join(" / "), "mm²", `seção recomendada pela planilha: ${alNum(x.Srec) ? alS(x.Srec) : esc(String(x.Srec))} mm²`)}
   </tbody></table>`;
 }
-function alLevarEle(){
+async function alLevarEle(){
   const its = alItens().filter(it=>it.res && !it.erro && !it.semCond && it.p.L > 0); if(!its.length){ aviso("Nenhum alimentador com comprimento e cabo definidos.", true); return; }
+  if(typeof revAtivo==="function" && revAtivo("ele")){    // 10/12: Eletrodutos com revisão travada não recebe alimentadores
+    await revGarantir([revAssunto("ele")]);
+    if(revE("ele")?.erro){ aviso("Não deu para conferir a revisão de Eletrodutos. Confira a conexão e tente de novo.", true); return; }
+    if(revTravado("ele")){ aviso("Eletrodutos está com a revisão travada: retome a revisão de Eletrodutos (ou crie uma nova) antes de levar os alimentadores.", true); return; } }
   const E = S.ele; let novos = 0;
   its.forEach(it=>{ const id = "al-" + it.q.id, x = it.res, p = it.p, ant = E.alims.find(a=>a.id===id);
     const dados = {nome: it.nome, cabo: AL_MOD[p.modelo-1].c, fase:{q: it.nF*p.npar, b: x.p.S}, neutro:{q: p.npar, b: x.p.S}, terra:{q:1, b: alNum(x.PE) ? x.PE : x.p.S}};
@@ -11222,7 +11233,10 @@ function apvNumAtual(m, A){ A = A || apvEstado(m); if(A.aberta) return A.aberta.
 // texto do relatório em linhas comparáveis
 // seções que não contam como alteração: observações e o que executar na obra (texto que só repete as escolhas já comparadas)
 const APV_SEC_FORA = /^\s*\d*\s*(Observações|O que executar e garantir na obra)\s*$/i;
-const apvSemFora = L => (L || []).filter(x=>!/^O que executar e garantir na obra ▸ /.test(x));
+// 10/12: a linha "Edificação" da Identificação também fica de fora: ela aparece quando se cria outra edificação no mesmo cliente
+// (não é mudança do cálculo, e travaria a revisão da primeira edificação só por existir a segunda)
+const APV_EDIF = /^Identificação ▸ Edificação · /;
+const apvSemFora = L => (L || []).filter(x=>!/^O que executar e garantir na obra ▸ /.test(x) && !APV_EDIF.test(x));
 function apvLinhas(html){
   const d = document.createElement("div"); d.innerHTML = html;
   d.querySelectorAll(".r-carimbo, .r-ass, .apv-rel, svg, style, script").forEach(x=>x.remove());
@@ -11239,7 +11253,7 @@ function apvLinhas(html){
     else t = lim(el.textContent);
     if(t) out.push((sec ? sec + " ▸ " : "") + t);
   });
-  return out;
+  return out.filter(x=>!APV_EDIF.test(x));
 }
 function apvDiff(a, b){                                   // a = aprovado, b = atual · retorna [{t:"alt"|"inc"|"rem", de, para}]
   if(!a) return [];
@@ -11338,7 +11352,7 @@ document.addEventListener("change", ev=>{ const t = ev.target; if(t.dataset?.apv
     aviso(t.checked ? "O controle de revisões volta a sair no relatório." : "O relatório vai sair sem o controle de revisões, só com a versão atual."); } });
 // ---- relatório: revisão e data no carimbo + histórico antes da assinatura ----
 function relComAprov(m, html){
-  if(revAtivo(m) && REV[m]?.revs) return revRel(m, html);
+  if(revAtivo(m)) return revSo(m, html);
   let st; try{ st = apvSituacao(m, html); }catch(e){ return html; }
   if(!st || (!st.A.revs.length && !st.A.aberta)) return html;
   const {A, u} = st, n = st.n, d = document.createElement("div"); d.innerHTML = html;
@@ -11360,23 +11374,37 @@ function apvIniciar(){
 }
 
 /* =====================================================================
-   CONTROLE DE REVISÕES COM STATUS (09/12 · Marcelo) — por enquanto só no Cálculo de demanda (assunto "demanda")
+   CONTROLE DE REVISÕES COM STATUS (09/12 · Marcelo) — Cálculo de demanda; 10/12: também os outros da Elétrica, Gás e Piscina
    Decisões: Em execução · Aguardando informações · Pronto para envio · Aprovado para execução · Enviado · Com exigências.
    Fora de "Em execução" os campos do módulo ficam travados (Retomar = mesma revisão); o que saiu da empresa só muda com revisão nova.
    Só engenheiro aprova para execução, sempre com o nome de quem está logado; sem aprovação o PDF sai como ANTEPROJETO.
    Banco (script 133): revisoes/revisoes_eventos + rev_lista/rev_acao (quem fez sai do login). A chave vem do ERP/app de Projetos
    (REV_CHAVE = chave do cliente no app = dimensionamentos.origem_app_id, ou 'dim:<id>'). Sem ela (arquivo solto) fica a caixa antiga (apv*).
+   10/12: uma revisão por assunto E por edificação/piscina (S.inst): a 1ª da lista (ou a marcada em inst.revBase) usa o nome do assunto,
+   as outras "<assunto>#<id da edificação>" (script 138 separou as que estavam misturadas). REV guarda pelo nome do assunto.
    ===================================================================== */
-const REV_ASSUNTO = {dem: "demanda"};
+const REV_ASSUNTO = {dem:"demanda", ali:"alimentadores", icc:"icc", rsk:"spda", cmx:"circuitos", ele:"eletrodutos",
+  gas:"gas-rip", cgl:"casa-de-gas", paq:"piscina-aquecimento", pfi:"piscina-filtracao", pcl:"piscina-cloro", phi:"piscina-hidromassagem", pls:"piscina-equipamentos"};
 const REV_NOM = {exec:"Em execução", agu:"Aguardando informações", pro:"Pronto para envio", apr:"Aprovado para execução", exi:"Com exigências"};
 let REV_CHAVE = null;
-const REV = {}, REV_UI = {form:null, erro:"", ocupado:false, motivo:""};
+const REV = {}, REV_UI = {form:null, erro:"", ocupado:false, motivo:""}, REV_LENDO = new Set();
 const revPad = n => String(n).padStart(2, "0");
 const revData = t => { if(!t) return "—"; const d = new Date(t); return isNaN(d) ? String(t) : d.toLocaleDateString("pt-BR"); };
 const revHora = t => { const d = new Date(t); return isNaN(d) ? "" : d.toLocaleString("pt-BR", {day:"2-digit", month:"2-digit", hour:"2-digit", minute:"2-digit"}); };
 function revApi(){ try{ return window.top.__erpRev || null; }catch(e){ return null; } }
 function revAtivo(m){ return !!(REV_ASSUNTO[m] && REV_CHAVE && revApi()); }
-function revCur(m){ const L = REV[m]?.revs; return L && L.length ? L[0] : null; }
+// edificação (ou piscina) dona do nome do assunto: a marcada em revBase ou a 1ª da lista (fixada antes de criar ou excluir outra)
+function revDonoInst(I){ return I.revBase || I.lista[0].id; }
+function revFixarDono(k){ const I = S.inst?.[k]; if(I && Array.isArray(I.lista) && I.lista.length && !I.revBase) I.revBase = I.lista[0].id; }
+function revAssunto(m, dados){
+  const base = REV_ASSUNTO[m]; if(!base) return null;
+  const I = (dados || S).inst?.[HIST_CHAVE[m] || m];
+  if(!I || !Array.isArray(I.lista) || !I.lista.length) return base;
+  const at = I.lista.some(x=>x.id===I.ativo) ? I.ativo : I.lista[0].id;
+  return at === revDonoInst(I) ? base : base + "#" + at;
+}
+const revE = m => REV[revAssunto(m)];
+function revCur(m){ const L = revE(m)?.revs; return L && L.length ? L[0] : null; }
 // 09/12 (Marcelo): CREA/CAU de quem aprova (script 134). Douglas é arquiteto: CAU e "Arq." no lugar de "Eng.".
 // Registro antigo (caixa antiga) já traz o CREA no nome, então sai como está.
 function revReg(r){ return String(r?.aprovado_registro || "").trim(); }
@@ -11388,39 +11416,87 @@ function revChip(r){
   if(r.status==="env") return r.emissao==="exec" ? `<span class="rev-chip s-ok">Enviado para execução</span>` : `<span class="rev-chip s-agu">Enviado como anteprojeto</span>`;
   return `<span class="rev-chip s-${r.status}">${REV_NOM[r.status] || esc(r.status)}</span>`;
 }
-// o que o assunto trava: Alimentadores, Icc e SPDA moram dentro de S.dem, mas não fazem parte do cálculo de demanda
-function revDados(m){ const k = HIST_CHAVE[m] || m, o = clone(S[k] || {}); delete o.al; delete o.icc; delete o.rsk; delete o.aprov; return o; }
+// o que cada assunto trava (e o que "Voltar ao que foi travado" repõe): só os dados do próprio assunto.
+// Alimentadores, Icc e SPDA moram dentro de S.dem (os alimentadores também em cada quadro, q.al); as partes da piscina dividem S.pis.
+const REV_PIS_COMUM = ["pool", "spa", "respId", "resp", "crea", "doc", "rev", "obs"], REV_PIS_PARTE = {pfi:["filtro"], pcl:["cloro"], phi:["hidro"], pls:[]};
+function revPisChaves(m, P){
+  if(REV_PIS_PARTE[m]) return [...REV_PIS_COMUM, ...REV_PIS_PARTE[m]];
+  const fora = new Set([...REV_PIS_COMUM, "filtro", "cloro", "hidro", "aprov"]);
+  return [...REV_PIS_COMUM, ...Object.keys(P || {}).filter(x=>!fora.has(x))];      // aquecimento: o resto
+}
+function revSoDoAssunto(m, D){
+  const k = HIST_CHAVE[m] || m; D = D || {};
+  if(m==="dem"){ const o = clone(D); delete o.al; delete o.icc; delete o.rsk; delete o.aprov; (o.quadros || []).forEach(q=>{ delete q.al; }); return o; }
+  if(m==="ali") return {al: clone(D.al || {}), qal: Object.fromEntries((D.quadros || []).map(q=>[q.id, clone(q.al || {})]))};
+  if(m==="icc" || m==="rsk") return {[m]: clone(D[m] || {})};
+  if(k==="pis"){ const o = {}; revPisChaves(m, D).forEach(x=>{ if(D[x]!==undefined) o[x] = clone(D[x]); }); return o; }
+  const o = clone(D); delete o.aprov; return o;
+}
+function revDados(m){ return revSoDoAssunto(m, S[HIST_CHAVE[m] || m]); }
+function revRepor(m, dados){
+  const k = HIST_CHAVE[m] || m, D = S[k] || {}, R = clone(dados || {});
+  if(m==="dem"){ const fica = {}; ["al", "icc", "rsk", "aprov"].forEach(x=>{ if(D[x]!==undefined) fica[x] = D[x]; });
+    const qal = new Map((D.quadros || []).map(q=>[q.id, q.al]));
+    (R.quadros || []).forEach(q=>{ delete q.al; if(qal.get(q.id)!==undefined) q.al = qal.get(q.id); });
+    S[k] = Object.assign(R, fica); return; }
+  if(m==="ali"){ D.al = R.al || {}; (D.quadros || []).forEach(q=>{ if(R.qal && R.qal[q.id]!==undefined) q.al = R.qal[q.id]; }); return; }
+  if(m==="icc" || m==="rsk"){ D[m] = R[m] || {}; return; }
+  if(k==="pis"){ Object.keys(R).forEach(x=>{ D[x] = R[x]; }); return; }
+  S[k] = Object.assign(R, D.aprov!==undefined ? {aprov: D.aprov} : {});
+}
+// os dados do assunto continuam iguais aos travados? (então a diferença no relatório vem de outro dimensionamento ou de uma tabela)
+const revJson = o => JSON.stringify(o, (k, v) => v && typeof v==="object" && !Array.isArray(v) ? Object.fromEntries(Object.keys(v).sort().map(x=>[x, v[x]])) : v);
+function revDadosIguais(m){ const c = revCur(m); if(!c?.retrato?.dados) return false;
+  try{ const k = HIST_CHAVE[m] || m, R = m==="dem" || k==="pis" ? revSoDoAssunto(m, c.retrato.dados) : c.retrato.dados; return revJson(revDados(m)) === revJson(R); }catch(e){ return false; } }
+const REV_DEPENDE = {ali:"do Cálculo de demanda ou da Icc presumida", icc:"do Cálculo de demanda ou dos Alimentadores", cmx:"do Cálculo de demanda (quadros)",
+  paq:"da tabela de bombas de calor", pfi:"do Aquecimento ou da tabela de filtros", pcl:"da tabela de geradores de cloro", phi:"da tabela de bombas de hidromassagem",
+  pls:"do Aquecimento, da Filtração, do Gerador de cloro ou da Hidromassagem", gas:"do catálogo de equipamentos", cgl:"da Tubulação de gás - RIP"};
 function revRetratoAtual(m){ return {linhas: apvLinhas(relDeBase(m)), dados: revDados(m)}; }
 function revMudou(m){ const c = revCur(m); if(!c || c.status==="exec" || !c.retrato?.linhas) return []; try{ return apvDiff(apvSemFora(c.retrato.linhas), apvLinhas(relDeBase(m))); }catch(e){ return []; } }
-async function revCarregar(m){
-  if(!revAtivo(m) || REV_UI.lendo) return; REV_UI.lendo = true;
-  try{ const r = await revApi()("lista", {p_chave: REV_CHAVE, p_assunto: REV_ASSUNTO[m]}); if(r.error) throw r.error; REV[m] = r.data; }
-  catch(e){ REV[m] = {erro: String(e?.message || e)}; }
-  finally{ REV_UI.lendo = false; }
-  revDepois(m);
+async function revLer(a){                                   // lê um assunto (só guarda se ainda for o mesmo cliente)
+  if(!a || REV_LENDO.has(a) || !REV_CHAVE || !revApi()) return; const ch = REV_CHAVE; REV_LENDO.add(a); let v;
+  try{ const r = await revApi()("lista", {p_chave: ch, p_assunto: a}); if(r.error) throw r.error; v = r.data; }
+  catch(e){ v = {erro: String(e?.message || e)}; }
+  finally{ REV_LENDO.delete(a); }
+  if(ch === REV_CHAVE) REV[a] = v;
 }
+async function revCarregar(m){ if(!revAtivo(m)) return; await revLer(revAssunto(m)); revDepois(); }
+// todos os assuntos com revisão desta obra, de todas as edificações/piscinas
+function revAssuntosTodos(){
+  const out = [];
+  Object.keys(REV_ASSUNTO).forEach(m=>{ const k = HIST_CHAVE[m] || m, I = S.inst?.[k];
+    if(I && Array.isArray(I.lista) && I.lista.length) I.lista.forEach(x=>out.push(revAssunto(m, {inst: {[k]: {...I, ativo: x.id}}})));
+    else out.push(REV_ASSUNTO[m]); });
+  return [...new Set(out)];
+}
+// antes de imprimir: as revisões de tudo o que vai no PDF (o da tela ou, na obra inteira, cada assunto de cada edificação)
+async function revGarantir(lista){ if(!REV_CHAVE || !revApi()) return; await Promise.all([...new Set(lista.filter(Boolean))].filter(a=>!REV[a] || REV[a].erro).map(revLer)); }
 async function revFazer(m, acao, dados){
-  if(REV_UI.ocupado) return; REV_UI.ocupado = true; REV_UI.erro = "";
-  try{ const r = await revApi()("acao", {p_chave: REV_CHAVE, p_assunto: REV_ASSUNTO[m], p_acao: acao, p_dados: dados || {}}); if(r.error) throw r.error; REV[m] = r.data; REV_UI.form = null; }
+  if(REV_UI.ocupado) return; REV_UI.ocupado = true; REV_UI.erro = ""; const a = revAssunto(m), ch = REV_CHAVE;
+  try{ const r = await revApi()("acao", {p_chave: ch, p_assunto: a, p_acao: acao, p_dados: dados || {}}); if(r.error) throw r.error; if(ch === REV_CHAVE) REV[a] = r.data; REV_UI.form = null; }
   catch(e){ REV_UI.erro = String(e?.message || e); }
   finally{ REV_UI.ocupado = false; }
-  revDepois(m);
+  revDepois();
 }
 async function revRegistro(m, num){
   if(REV_UI.ocupado) return; REV_UI.ocupado = true; REV_UI.erro = ""; const depois = REV_UI.depois; let ok = false;
-  try{ const r = await revApi()("registro", {p_registro: num}); if(r.error) throw r.error; if(REV[m]?.eu) Object.assign(REV[m].eu, r.data || {}); REV_UI.form = null; REV_UI.depois = null; ok = true; }
+  try{ const r = await revApi()("registro", {p_registro: num}); if(r.error) throw r.error; Object.values(REV).forEach(E=>{ if(E?.eu) Object.assign(E.eu, r.data || {}); }); REV_UI.form = null; REV_UI.depois = null; ok = true; }
   catch(e){ REV_UI.erro = String(e?.message || e); }
   finally{ REV_UI.ocupado = false; }
   if(ok && depois) return revFazer(m, depois, {});
-  revDepois(m);
+  revDepois();
 }
-function revDepois(m){ revTravar(m); if(S.modulo===m) revRender(); try{ resumo(); }catch(e){} }
-// ---- trava dos campos (o painel de revisões, as abas dos quadros e a tela cheia continuam livres) ----
-const REV_LIVRE = "[data-dmq], #dm-cheio, summary, .pl-ferr button:not(#dm-reorg), [data-ir-tecnicos]";
+function revDepois(){ const m = S.modulo; if(REV_ASSUNTO[m]){ revTravar(m); revRender(); } try{ resumo(); }catch(e){} }
+// trocou de dimensionamento ou de edificação: a trava passa a ser a do que está aberto (a piscina divide a mesma seção entre as partes)
+function revAoTrocar(){ const m = S.modulo; REV_UI.form = null; REV_UI.erro = ""; REV_UI.depois = null; if(REV_ASSUNTO[m]) revTravar(m); }
+// algum assunto que divide os mesmos dados (S.dem: demanda, alimentadores, Icc, SPDA; S.pis: as partes da piscina) está travado?
+function revIrmaoTravado(k){ return Object.keys(REV_ASSUNTO).find(x=>(HIST_CHAVE[x] || x)===k && revTravado(x)) || null; }
+// ---- trava dos campos (o painel de revisões, as abas dos quadros, zoom, tela cheia, ajuda e exportar continuam livres) ----
+const REV_LIVRE = "[data-dmq], #dm-cheio, #al-cheio, .fs-bt, .pl-zoom button, summary, [data-ir-tecnicos], [data-ir-mod], [data-aj], #al-revit, #al-ele, #al-mem-sel, #al-diag [data-alq], [data-salvar-tarefa]";
 let REV_AVISO_T = 0;
 function revTravar(m){
   const sec = apvSecao(m); if(!sec || !REV_ASSUNTO[m]) return;
-  revGuardas(m, sec);
+  revGuardas(sec);
   const trav = revTravado(m);
   sec.classList.toggle("rev-travado", trav);
   sec.querySelectorAll("input, select, textarea, button").forEach(el=>{
@@ -11429,13 +11505,14 @@ function revTravar(m){
     else if(el.dataset.revDis!==undefined){ el.disabled = el.dataset.revDis==="1"; delete el.dataset.revDis; }
   });
 }
-function revGuardas(m, sec){
+function revGuardas(sec){
   if(sec.dataset.revGuarda) return; sec.dataset.revGuarda = "1";
-  let fila = 0; new MutationObserver(()=>{ if(!revTravado(m) || fila) return; fila = requestAnimationFrame(()=>{ fila = 0; revTravar(m); }); }).observe(sec, {childList:true, subtree:true});
+  const trav = () => apvSecao(S.modulo)===sec && revTravado(S.modulo);
+  let fila = 0; new MutationObserver(()=>{ if(!trav() || fila) return; fila = requestAnimationFrame(()=>{ fila = 0; if(trav()) revTravar(S.modulo); }); }).observe(sec, {childList:true, subtree:true});
   const bloqueia = e => {
-    if(!revTravado(m)) return;
+    if(!trav()) return;
     const t = e.target instanceof Element ? e.target : e.target?.parentElement; if(!t || t.closest(".rev-box")) return;
-    if(e.type==="pointerdown"){ if(t.closest("#dm-diag")) e.stopImmediatePropagation(); return; }   // sem arrastar os quadros do diagrama
+    if(e.type==="pointerdown"){ if(t.closest("[data-dmdrag]") || !t.closest(REV_LIVRE)) e.stopImmediatePropagation(); return; }   // sem arrastar nada nos desenhos
     if(t.closest(REV_LIVRE)) return;
     e.stopImmediatePropagation(); e.preventDefault();
     if(e.type==="click" && t.closest("input, select, textarea, button, label") && Date.now() - REV_AVISO_T > 2500){ REV_AVISO_T = Date.now();
@@ -11448,12 +11525,13 @@ function revRender(){
   const m = S.modulo; if(!REV_ASSUNTO[m]) return;
   const sec = apvSecao(m), box = sec?.querySelector(".apv-box"); if(!box) return;
   box.classList.add("rev-box");
+  revTravar(m);                                             // a trava acompanha o que está aberto (outra edificação, outra parte da piscina)
   if(box.contains(document.activeElement) && document.activeElement.matches("input:not([type=checkbox]), textarea")) return;   // não atrapalha quem está digitando
-  const E = REV[m];
+  const E = revE(m);
   if(!E){ box.innerHTML = `<div class="apv rev"><div class="apv-cab"><b>Controle de revisões</b><span class="apv-sub">carregando…</span></div></div>`; revCarregar(m); return; }
   if(E.erro){ box.innerHTML = `<div class="apv rev"><div class="apv-cab"><b>Controle de revisões</b><span class="apv-st alt">Não deu para ler as revisões</span><span class="apv-sub">${esc(E.erro)}</span></div><div class="apv-bts"><button type="button" class="apv-bt sec" data-rev-acao="recarregar">Tentar de novo</button></div></div>`; return; }
   const L = E.revs || [], c = L[0] || null, st = c ? c.status : "exec", eu = E.eu || {}, eng = !!eu.engenheiro, pode = eu.pode !== false, trav = st !== "exec", n = c ? c.rev : 0;
-  const ri = sec.querySelector("#d-rev"); if(ri){ ri.readOnly = true; ri.value = revPad(n); ri.title = "Controlada pelo Controle de revisões (abaixo)"; }
+  const ri = sec.querySelector('#d-rev, input[id$="-rev"], input[data-ev="rev"], input[data-rk="rev"], input[data-ic="rev"]'); if(ri){ ri.readOnly = true; ri.value = revPad(n); ri.title = "Controlada pelo Controle de revisões (abaixo)"; }
   const mud = trav ? revMudou(m) : [];
   const bt = (a, txt, cls) => `<button type="button" class="apv-bt${cls ? " " + cls : ""}" data-rev-acao="${a}"${REV_UI.ocupado ? " disabled" : ""}>${txt}</button>`;
   const nv = bt("f-nova", `Criar revisão ${revPad(n + 1)}`, "sec");
@@ -11474,7 +11552,8 @@ function revRender(){
     : st==="apr" ? `Aprovada para execução por ${esc(revAprov(c))}${c.importado ? " (registro antigo)" : ""}. Campos travados. “Retomar” tira a aprovação, e isso fica registrado.`
     : (st==="env" || st==="exi") ? `A revisão ${revPad(n)} já saiu da empresa e está congelada. Qualquer mudança cria a revisão ${revPad(n + 1)}.` : "";
   const mudH = mud.length ? `<div class="apv-bloco rev-mudou"><small>⚠ O cálculo está diferente do que foi travado na revisão ${revPad(n)} (${mud.length} diferença${mud.length > 1 ? "s" : ""}). Enquanto isso, não dá para aprovar nem enviar.</small>${apvMudHtml(mud, 20)}
-      <div class="apv-bts">${c.retrato?.dados ? bt("voltar", "Voltar ao que foi travado", "sec") : `<span class="apv-sub">Este registro antigo não guardou os dados; use “Retomar” para conferir e travar de novo.</span>`}</div></div>` : "";
+      <div class="apv-bts">${mud.length && revDadosIguais(m) ? `<span class="apv-sub rev-fora">Os dados desta tela continuam os que foram travados: a diferença vem ${esc(REV_DEPENDE[m] || "de outro dimensionamento ou de uma tabela de que este depende")}. Desfaça a mudança lá, ou use “Retomar” (ou crie uma revisão nova) para travar com o resultado atual.</span>`
+        : c.retrato?.dados ? bt("voltar", "Voltar ao que foi travado", "sec") : `<span class="apv-sub">Este registro antigo não guardou os dados; use “Retomar” para conferir e travar de novo.</span>`}</div></div>` : "";
   const f = REV_UI.form; let form = "";
   if(f){
     const caixa = corpo => `<div class="rev-form">${corpo}<p class="rev-err" id="rev-err">${esc(REV_UI.erro || "")}</p><div class="apv-bts">${bt("ok", "Confirmar")}<button type="button" class="lnk" data-rev-acao="cancelar">cancelar</button></div></div>`;
@@ -11506,10 +11585,8 @@ function revRender(){
 }
 async function revVoltar(m){
   const c = revCur(m); if(!c?.retrato?.dados) return;
-  if(!(await caixaConfirmar(`Voltar o cálculo ao que estava travado na revisão ${revPad(c.rev)}? O que foi mudado depois deixa de valer (fica no histórico de desfazer).`, {ok:"Voltar"}))) return;
-  const k = HIST_CHAVE[m] || m, fica = {};
-  ["al", "icc", "rsk", "aprov"].forEach(x => { if(S[k] && S[k][x] !== undefined) fica[x] = S[k][x]; });
-  S[k] = Object.assign(clone(c.retrato.dados), fica);
+  if(!(await caixaConfirmar(`Voltar o cálculo ao que estava travado na revisão ${revPad(c.rev)}? O que foi mudado depois deixa de valer.`, {ok:"Voltar"}))) return;
+  revRepor(m, c.retrato.dados);                             // só os dados deste assunto (os outros que dividem a mesma obra ficam como estão)
   try{ preencherTudo(); trocarModulo(S.modulo); }catch(e){}
   salvar(); revFazer(m, "voltou", {});
 }
@@ -11517,7 +11594,7 @@ document.addEventListener("click", ev=>{
   const b = ev.target.closest("[data-rev-acao]"); if(!b) return;
   const m = S.modulo; if(!revAtivo(m)) return;
   const a = b.dataset.revAcao;
-  if(a==="recarregar"){ REV[m] = null; revRender(); return; }
+  if(a==="recarregar"){ delete REV[revAssunto(m)]; revRender(); return; }
   if(a.startsWith("f-")){ REV_UI.form = a.slice(2); REV_UI.erro = ""; REV_UI.depois = b.dataset.revDepois || null; if(REV_UI.form==="nova") REV_UI.motivo = REV_UI.motivo || ""; revRender(); setTimeout(()=>document.querySelector(".rev-form input:not([type=hidden]), .rev-form select")?.focus(), 30); return; }
   if(a==="cancelar"){ REV_UI.form = null; REV_UI.erro = ""; REV_UI.motivo = ""; REV_UI.depois = null; revRender(); return; }
   if(a==="voltar"){ revVoltar(m); return; }
@@ -11536,13 +11613,15 @@ document.addEventListener("click", ev=>{
 document.addEventListener("input", ev=>{ if(ev.target.closest?.(".rev-form")){ REV_UI.erro = ""; const el = $("rev-err"); if(el) el.textContent = ""; } });
 // ---- relatório: tarja (anteprojeto / aprovado para execução), revisão no carimbo e o quadro de revisões antes da assinatura ----
 function revTarjaHtml(m){
-  if(!revAtivo(m) || !REV[m]?.revs) return "";
-  const c = revCur(m);
+  if(!revAtivo(m)) return "";
+  const c = revE(m)?.revs ? revCur(m) : null;               // sem as revisões lidas, sai como anteprojeto (nunca como aprovado)
   return c && c.aprovado_nome ? `<div class="rev-tarja ok">Aprovado para execução · ${revTitulo(c)} ${esc(revAprov(c))} · ${revData(c.aprovado_em)}</div>`
                               : `<div class="rev-tarja">Anteprojeto · não aprovado para execução</div>`;
 }
+// 10/12: dentro do ERP o relatório não volta para a caixa antiga; sem as revisões lidas, só a tarja de anteprojeto
+function revSemLer(m, html){ const d = document.createElement("div"); d.innerHTML = html; (d.querySelector(".r") || d).insertAdjacentHTML("afterbegin", revTarjaHtml(m)); return d.innerHTML; }
 function revRel(m, html){
-  const E = REV[m], L = E.revs || [], c = L[0] || null, n = c ? c.rev : 0, d = document.createElement("div"); d.innerHTML = html;
+  const E = revE(m), L = E.revs || [], c = L[0] || null, n = c ? c.rev : 0, d = document.createElement("div"); d.innerHTML = html;
   d.querySelectorAll(".r-carimbo .r-meta > div").forEach(x=>{ const sp = x.querySelector("span")?.textContent || "", b = x.querySelector("b"); if(b && /Revisão/.test(sp)) b.textContent = revPad(n); });
   (d.querySelector(".r") || d).insertAdjacentHTML("afterbegin", revTarjaHtml(m));
   const nSec = d.querySelectorAll("section.r-sec").length + 1;
@@ -11552,7 +11631,7 @@ function revRel(m, html){
   const ass = d.querySelector(".r-ass"); if(ass) ass.insertAdjacentHTML("beforebegin", secH); else (d.querySelector(".r") || d).insertAdjacentHTML("beforeend", secH);
   return d.innerHTML;
 }
-const revSo = (m, html) => revAtivo(m) && REV[m]?.revs ? revRel(m, html) : html;
+const revSo = (m, html) => !revAtivo(m) ? html : revE(m)?.revs ? revRel(m, html) : revSemLer(m, html);
 (function(){
   const est = document.createElement("style");
   est.textContent = `.rev-chip{display:inline-block;font-size:12px;padding:2px 8px;border-radius:3px;line-height:1.4;font-weight:600}
@@ -12733,6 +12812,9 @@ function histRestaurar(k){                                 // redesenha a discip
 }
 function histPasso(dir){
   const k = HIST_CHAVE[S.modulo]; if(!k || !$("tela-clientes").hidden) return false;
+  // 10/12: desfazer/refazer volta a disciplina inteira (ex.: S.dem tem demanda, alimentadores, Icc e SPDA): nada disso com revisão travada
+  const trav = typeof revIrmaoTravado==="function" && revIrmaoTravado(k);
+  if(trav){ aviso(`Desfazer e refazer estão desligados: ${NOME_MOD[trav] || "este dimensionamento"} está com a revisão travada.`, true); return true; }
   if(HIST.obra !== S.id) histBase();
   const de = dir<0 ? HIST.desfazer : HIST.refazer, para = dir<0 ? HIST.refazer : HIST.desfazer;
   const pilha = de[k] || []; if(!pilha.length){ aviso(dir<0 ? "Nada para desfazer" : "Nada para refazer"); return true; }
@@ -12784,11 +12866,13 @@ function instDepois(k){
   HIST.desfazer[k] = []; HIST.refazer[k] = []; HIST.ultimo[k] = JSON.stringify(S[k]); HIST.t[k] = 0;
   if(typeof fecharMenuNo==="function") try{ fecharMenuNo(); }catch(e){}
   histRestaurar(k); renderInst();
+  if(typeof revAoTrocar==="function") revAoTrocar();       // 10/12: cada edificação tem a sua revisão (e a sua trava)
 }
 function instTrocar(k, id){ if(instSwap(k, id)){ instDepois(k); aviso(`Aberto: ${instNomeAtivo(k)}`); } }
 function instProxNome(I){ let n = I.lista.length + 1; while(I.lista.some(x=>x.nome===`Casa ${n}`)) n++; return `Casa ${n}`; }
 function instNovo(k, copiar){
   const I = instDe(k), atual = I.lista.find(x=>x.id===I.ativo);
+  if(typeof revFixarDono==="function") revFixarDono(k);    // a revisão que já existe continua com a edificação dela
   const nome = copiar ? `${atual.nome} (cópia)` : instProxNome(I);
   const it = {id:uid(), nome, dados: copiar ? clone(S[k]) : instModuloNovo(k)};
   I.lista.push(it); instSwap(k, it.id); instDepois(k);
@@ -12798,7 +12882,10 @@ function instNovo(k, copiar){
 async function instExcluir(k){
   const I = instDe(k); if(I.lista.length<2) return;
   const atual = I.lista.find(x=>x.id===I.ativo);
+  const trav = typeof revIrmaoTravado==="function" && revIrmaoTravado(k);
+  if(trav){ aviso(`Não dá para excluir: ${NOME_MOD[trav] || "este dimensionamento"} desta edificação está com a revisão travada (Controle de revisões, seção Documento).`, true); return; }
   if(!(await caixaConfirmar(`Excluir o dimensionamento "${atual.nome}"? Os dados dele serão perdidos.`, {perigo:true, ok:"Excluir"}))) return;
+  if(typeof revFixarDono==="function") revFixarDono(k);    // a revisão que já existe continua com a edificação dela
   const ix = I.lista.findIndex(x=>x.id===I.ativo), outro = I.lista[ix>0 ? ix-1 : 1];
   instSwap(k, outro.id); I.lista = I.lista.filter(x=>x.id!==atual.id);
   instDepois(k); aviso(`Excluído: ${atual.nome}`);
@@ -13149,13 +13236,17 @@ ligarGruposNav();
 ligarHist();
 ligarClientes();
 document.addEventListener("click", e=>{ if(e.target.closest("[data-ir-tecnicos]")) abrirTecnicos(); });
-document.addEventListener("click", e=>{                   // mesmo responsável técnico em todos os dimensionamentos da obra (inclusive outras edificações)
+document.addEventListener("click", async e=>{             // mesmo responsável técnico em todos os dimensionamentos da obra (inclusive outras edificações)
   if(!e.target.closest("[data-resp-todos]")) return;
   const k = HIST_CHAVE[S.modulo], id = k && S[k]?.respId; if(!id){ aviso("Escolha primeiro o responsável técnico neste dimensionamento.", true); return; }
-  const ks = [...new Set(Object.values(HIST_CHAVE))]; let n = 0;
-  ks.forEach(m=>{ if(S[m]){ aplicarResp(S[m], id); n++; }
-    (S.inst?.[m]?.lista||[]).forEach(x=>{ if(x.dados && x.id!==S.inst[m].ativo){ aplicarResp(x.dados, id); n++; } }); });
-  renderResp(); salvar(); aviso(`Responsável técnico aplicado em ${n} dimensionamento${n!==1?"s":""} desta obra`);
+  if(REV_CHAVE && revApi()){ await revGarantir(revAssuntosTodos()); if(revAssuntosTodos().some(a=>REV[a]?.erro)){ aviso("Não deu para conferir as revisões desta obra. Confira a conexão e tente de novo.", true); return; } }
+  const ks = [...new Set(Object.values(HIST_CHAVE))]; let n = 0, pulou = 0;
+  // 10/12: o que está com a revisão travada fica com o responsável que estava (a assinatura faz parte do documento)
+  const travK = (m, inst) => !!REV_CHAVE && !!revApi() && Object.keys(REV_ASSUNTO).some(x=>(HIST_CHAVE[x] || x)===m && (()=>{
+    const a = revAssunto(x, inst ? {inst: {...S.inst, [m]: {...S.inst[m], ativo: inst}}} : null), c = REV[a]?.revs?.[0]; return !!c && c.status!=="exec"; })());
+  ks.forEach(m=>{ if(S[m]){ if(travK(m)) pulou++; else { aplicarResp(S[m], id); n++; } }
+    (S.inst?.[m]?.lista||[]).forEach(x=>{ if(x.dados && x.id!==S.inst[m].ativo){ if(travK(m, x.id)) pulou++; else { aplicarResp(x.dados, id); n++; } } }); });
+  renderResp(); salvar(); aviso(`Responsável técnico aplicado em ${n} dimensionamento${n!==1?"s":""} desta obra` + (pulou ? ` (${pulou} com revisão travada ficaram como estavam)` : ""));
 });
 ligarResp(); respPadrao(S.esg); respPadrao(S.gas); respPadrao(S.plu); respPadrao(S.hid); respPadrao(S.est); respPadrao(S.ele); respPadrao(S.pis); respPadrao(S.res); respPadrao(S.cmx); respPadrao(S.cgl); respPadrao(S.dem); renderResp();
 renderEsgoto();
