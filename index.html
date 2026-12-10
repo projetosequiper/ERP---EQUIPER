@@ -8291,6 +8291,101 @@ Object.assign(TELAS, { orc: telaOrc, produtos: telaProdutos });
   .ocItens td[colspan="7"]{grid-column:1/-1;display:block!important}
 }`; document.head.appendChild(c); })();
 
+/* ================== Orçamentos · Excel no padrão "Planilha de cotação" ==================
+   10/12 (Júlio, com foto da planilha de cotação de um cliente): "cria a opção de eu baixar todos em Excel para facilitar os orçamentistas,
+   pode ser nesse padrão" · "o etapa deixa em branco, mas deixa a coluna lá" · "deixa eu baixar o Excel com todas as propostas do orçamento
+   express, separando os orçamentos e mantendo as subdivisões".
+   Uma aba "Cotação": logo e título; colunas # · ETAPA (em branco) · SERVIÇO · QTD · UND · VALOR UNIT. · VALOR TOTAL.
+   Cada orçamento é um bloco (linha em negrito com o nº e o título), com as subdivisões (títulos do orçamento) e o subtotal dele.
+   No fim: observações, subtotal, frete, desconto e total — o total bate com o total oficial dos orçamentos.
+   Totais com fórmula (quantidade × unitário, somas): se o orçamentista mudar uma quantidade, a planilha refaz a conta.
+   Usa o ExcelJS (carregado só na hora; o SheetJS que o ERP já usa não grava cor, borda nem imagem). */
+const EXCELJS_URL = 'https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js';
+async function excelCotacao(ids){
+  ids = (ids || []).filter(Boolean); if(!ids.length) return;
+  try{ if(!window.ExcelJS) await carregarScript(EXCELJS_URL); }catch(_){ return aviso('Sem gerador de Excel', 'Não consegui carregar o gerador de Excel. Confira a internet e tente de novo.'); }
+  let oo, gg;
+  try{ [oo, gg] = await Promise.all([ sb.from('orcamentos').select('*').in('id', ids), sb.from('orcamento_grupos').select('*, orcamento_itens(*)').in('orcamento_id', ids).order('ordem') ]); }catch(e){ oo = { error: e }; }
+  if(oo.error || (gg && gg.error)) return aviso('Erro', esc(erroBanco(oo.error || gg.error)));
+  const OS = ids.map(id => (oo.data || []).find(o => o.id === id)).filter(Boolean);
+  if(!OS.length) return aviso('Excel', 'Não achei esses orçamentos.');
+  const O = OS[0], ob = obra(O.obra_id) || {}, pg = pessoa(O.pagador_id), cli = pg ? pg.nome : (ob.nome || '');
+  const nums = OS.map(o => numOrc(o.numero));
+  const wb = new ExcelJS.Workbook(); wb.creator = 'ERP Equiper'; wb.created = new Date(); wb.calcProperties = { fullCalcOnLoad: true };
+  const ws = wb.addWorksheet('Cotação', { pageSetup: { paperSize: 9, orientation: 'portrait', fitToPage: true, fitToWidth: 1, fitToHeight: 0, margins: { left: .4, right: .4, top: .5, bottom: .5, header: .2, footer: .2 } } });
+  ws.columns = [{ width: 6 }, { width: 9 }, { width: 66 }, { width: 10 }, { width: 8 }, { width: 16 }, { width: 18 }];
+  const COR_CAB = 'FFD6DCE4', COR_ORC = 'FFEDEDED', COR_BORDA = 'FFBFBFBF', FMT = '#,##0.00';
+  const borda = { top: { style: 'thin', color: { argb: COR_BORDA } }, left: { style: 'thin', color: { argb: COR_BORDA } }, bottom: { style: 'thin', color: { argb: COR_BORDA } }, right: { style: 'thin', color: { argb: COR_BORDA } } };
+  const pinta = (r, cor) => { for(let c = 1; c <= 7; c++) r.getCell(c).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: cor } }; };
+  const emoldura = r => { for(let c = 1; c <= 7; c++) r.getCell(c).border = borda; };
+  // cabeçalho: logo, título e dados do cliente
+  try{ const b64 = String(PDF_LOGO || ''); if(/^data:image\/(jpe?g|png);base64,/.test(b64)){
+    const im = wb.addImage({ base64: b64.slice(b64.indexOf(',') + 1), extension: /png/.test(b64.slice(0, 20)) ? 'png' : 'jpeg' });
+    ws.addImage(im, { tl: { col: 0.2, row: 0.2 }, ext: { width: 74, height: 68 } }); } }catch(_){}
+  ws.mergeCells('C1:G2'); const t = ws.getCell('C1'); t.value = 'PLANILHA DE COTAÇÃO'; t.font = { bold: true, size: 16 }; t.alignment = { horizontal: 'center', vertical: 'middle' };
+  const info = [['Cliente', cli], ['Local', [ob.nome, ob.bairro, [ob.municipio, ob.uf].filter(Boolean).join(' - ')].filter(Boolean).join(' · ')],
+    [OS.length > 1 ? 'Orçamentos' : 'Orçamento', nums.join(', ') + ' · ' + dataBR(hojeISO())]];
+  info.forEach(([k, v], i) => { ws.mergeCells(`C${3 + i}:G${3 + i}`); const c = ws.getCell(`C${3 + i}`); c.value = { richText: [{ text: k + ': ', font: { bold: true } }, { text: v || '—' }] }; c.alignment = { horizontal: 'center' }; });
+  const L0 = 7, cab = ws.getRow(L0);
+  cab.values = ['#', 'ETAPA', 'SERVIÇO', 'QTD', 'UND', 'VALOR UNIT. (R$)', 'VALOR TOTAL (R$)']; cab.height = 22;
+  cab.font = { bold: true }; cab.alignment = { horizontal: 'center', vertical: 'middle' }; pinta(cab, COR_CAB); emoldura(cab);
+  ws.views = [{ state: 'frozen', ySplit: L0 }];
+  // corpo: um bloco por orçamento, com as subdivisões
+  let ln = L0, k = 0; const subtot = [];
+  const linha = (vals, o = {}) => { const r = ws.getRow(++ln); r.values = vals; emoldura(r);
+    r.getCell(1).alignment = { horizontal: 'center', vertical: 'top' }; r.getCell(3).alignment = { wrapText: true, vertical: 'top' };
+    r.getCell(4).numFmt = FMT; r.getCell(5).alignment = { horizontal: 'center', vertical: 'top' }; r.getCell(6).numFmt = FMT; r.getCell(7).numFmt = FMT;
+    if(o.negrito) r.font = { bold: true }; if(o.cor) pinta(r, o.cor); return r; };
+  const descr = it => String(it.descricao || '').trim() + (it.tipo === 'mao_obra' ? ' (mão de obra)' : it.tipo === 'material' ? ' (material auxiliar)' : '');
+  OS.forEach(o => {
+    const gs = ((gg && gg.data) || []).filter(g => g.orcamento_id === o.id).sort((a, b) => a.ordem - b.ordem);
+    linha([++k, '', (OS.length > 1 || !o.referencia ? 'Orçamento ' + numOrc(o.numero) + (o.referencia ? ' · ' : '') : '') + String(o.referencia || '').toUpperCase()], { negrito: true, cor: COR_ORC });
+    const ini = ln + 1;
+    gs.forEach(g => {
+      const its = (g.orcamento_itens || []).slice().sort((a, b) => a.ordem - b.ordem);
+      const tg = String(g.titulo || '').trim();
+      if(gs.length > 1 || (tg && !/^itens$/i.test(tg) && tg.toUpperCase() !== String(o.referencia || '').trim().toUpperCase())) linha([++k, '', tg], { negrito: true });
+      its.forEach(it => {
+        if(it.tipo === 'titulo'){ linha([++k, '', String(it.descricao || '').trim()], { negrito: true }); return; }
+        const r = linha([++k, '', descr(it), Number(it.quantidade) || 0, it.unidade || '', Number(it.preco_unit) || 0]);
+        r.getCell(7).value = { formula: `D${ln}*F${ln}`, result: Number(it.total) || 0 };
+      });
+    });
+    const s = gs.flatMap(g => g.orcamento_itens || []).filter(it => it.tipo !== 'titulo').reduce((a, it) => a + (Number(it.total) || 0), 0);
+    const r = linha(['', '', 'Subtotal ' + (OS.length > 1 ? 'do orçamento ' + numOrc(o.numero) : 'do orçamento')], { negrito: true });
+    r.getCell(3).alignment = { horizontal: 'right' };
+    r.getCell(7).value = ln > ini ? { formula: `SUM(G${ini}:G${ln - 1})`, result: s } : 0;
+    subtot.push({ ln, s });
+  });
+  // fim: observações e totais (o total bate com o total oficial dos orçamentos)
+  const soma = subtot.reduce((a, x) => a + x.s, 0), frete = OS.reduce((a, o) => a + (Number(o.frete) || 0), 0), oficial = OS.reduce((a, o) => a + (Number(o.total) || 0), 0);
+  const ajuste = Math.round((soma + frete - oficial) * 100) / 100;
+  ln++;
+  const obs = [O.prazo_texto ? 'Prazo de entrega: ' + O.prazo_texto : '', O.validade ? 'Validade da proposta: até ' + dataBR(O.validade) : '',
+    ...OS.map(o => o.observacoes ? (OS.length > 1 ? numOrc(o.numero) + ': ' : '') + o.observacoes : '')].filter(Boolean).filter((x, i, a) => a.indexOf(x) === i);
+  const fim = [['SUBTOTAL', subtot.length ? { formula: subtot.map(x => 'G' + x.ln).join('+'), result: soma } : 0]];
+  if(frete) fim.push(['FRETE', frete]);
+  if(Math.abs(ajuste) >= 0.01) fim.push([ajuste > 0 ? 'DESCONTO' : 'AJUSTE', -ajuste]);
+  const l1 = ln + 1;
+  fim.push(['TOTAL', { formula: fim.map((_, i) => 'G' + (l1 + i)).join('+'), result: oficial }]);
+  fim.forEach(([rot, v], i) => { const r = ws.getRow(++ln);
+    r.getCell(6).value = rot; r.getCell(6).font = { bold: true }; r.getCell(6).alignment = { horizontal: 'right' };
+    r.getCell(7).value = v; r.getCell(7).numFmt = FMT; r.getCell(7).font = { bold: true }; r.getCell(6).border = borda; r.getCell(7).border = borda;
+    if(rot === 'TOTAL'){ r.getCell(6).fill = r.getCell(7).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: COR_CAB } }; } });
+  ws.mergeCells(`A${l1}:E${ln}`); const co = ws.getCell(`A${l1}`);
+  co.value = { richText: [{ text: 'OBSERVAÇÕES:', font: { bold: true } }, { text: obs.length ? '\n' + obs.join('\n') : '' }] };
+  co.alignment = { wrapText: true, vertical: 'top' }; co.border = borda;
+  if(obs.length + 1 > fim.length) ws.getRow(ln).height = 15 * (obs.length + 2 - fim.length);   // espaço para o texto das observações
+  // baixa o arquivo
+  const nome = ('Cotação ' + (nums.length > 2 ? nums[0] + ' a ' + nums[nums.length - 1] : nums.join(' e ')) + (cli ? ' - ' + cli : '')).replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120) + '.xlsx';
+  const buf = await wb.xlsx.writeBuffer();
+  const arq = new File([buf], nome, { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+  const a = document.createElement('a'); a.href = URL.createObjectURL(arq); a.download = nome; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+  toast('Excel baixado: ' + nome);
+  return arq;
+}
+
 /* 08/12 (Júlio: "tá ficando com vários campos bagunçados pelo celular"): no celular a tabela de itens vira cartões (código + descrição em cima,
    quantidade, unitário e total embaixo) e as abas do auxiliado ficam numa linha que corre para o lado, em vez de ocupar metade da tela */
 document.head.insertAdjacentHTML('beforeend', `<style id="cssExpressCel">
@@ -8540,7 +8635,7 @@ async function telaExpress(){
       <div style="margin-top:14px"><span style="font-size:13px"><b>2.</b> O que este orçamento vai ter? Toque para acrescentar um sistema (pode repetir):</span>
         <div class="chips" style="margin-top:6px">${ativos.map(s => `<button class="chip" data-xadd="${s.id}">+ ${esc(s.nome)}</button>`).join('') || '<span class="muted">Nenhum sistema cadastrado. Cadastre em Configuração do Express.</span>'}</div></div></div>
     ${X.inst.map(cartao).join('')}
-    <div class="card" style="display:flex;gap:12px;align-items:center;flex-wrap:wrap"><span style="flex:1"><b>3.</b> ${X.inst.length} sistema(s) · total <b style="font-size:17px">${R$(geral)}</b>${X.inst.length ? `<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:6px 0;font-size:13px">Desconto global <select id="xDescT" style="width:auto"><option value="percentual" ${DP || !X.desc ? 'selected' : ''}>%</option><option value="valor" ${X.desc && !DP ? 'selected' : ''}>R$</option></select><input id="xDescV" inputmode="decimal" placeholder="sem desconto" title="Vale para todos os orçamentos deste express. Em R$, o valor é repartido entre eles na proporção do total de cada um." value="${DV ? (DP ? String(DV).replace('.', ',') : numFmt(DV)) : ''}" style="width:110px;text-align:right">${descTot > 0 ? `<span id="xDescR">− ${R$(descTot)} · <b style="font-size:15px">total com desconto ${R$(geral - descTot)}</b></span>` : ''}</div>${rtPode() && !X._rtSem ? `<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0 0 6px;font-size:13px" title="Só interno: o cliente não vê. O percentual entra no preço de cada item dos orçamentos gerados (o total acima já inclui).">🔒 Taxa adicional (RT) <input id="xRt" inputmode="decimal" placeholder="0" value="${RT ? String(RT).replace('.', ',') : ''}" style="width:70px;text-align:right">% <span class="muted" style="font-size:12px">só interno · entra no preço de cada item${RT ? ' · os preços dos cartões estão sem a taxa' : ''}</span></div>` : ''}` : ''}${(X.gerados || []).length ? `<div style="font-size:12.5px;margin-top:2px">Já gerado: ${X.gerados.map(g => `<a href="#" data-xorc2="${g.id}"><b>${numOrc(g.numero)}</b></a> <span class="muted">${esc(g.titulo)}</span>`).join(' · ')}${X.gerados.length > 1 ? ' <button class="btn peq" id="xPdfTodos" title="Um único PDF com todos os orçamentos deste express, um pedido por sistema e o total somado">🖨 PDF único</button>' : ''}${typeof pdfPastaPode === 'function' && pdfPastaPode() ? ' <button class="btn peq" id="xPdfPasta" title="Grava direto na pasta dos pedidos: um PDF de cada pedido' + (X.gerados.length > 1 ? ' e o PDF único com todos' : '') + ', com o nome no padrão">💾 Salvar PDFs na pasta</button>' : ''}</div>` : ''}<div class="muted" style="font-size:12px">Cada sistema vira um orçamento próprio, com o seu número, em Vendas → Orçamentos. Antes de gerar, em cada sistema: troque o valor de qualquer item digitando no campo, e use ⤵ abrir kit para explodir só aquele kit.</div></span>
+    <div class="card" style="display:flex;gap:12px;align-items:center;flex-wrap:wrap"><span style="flex:1"><b>3.</b> ${X.inst.length} sistema(s) · total <b style="font-size:17px">${R$(geral)}</b>${X.inst.length ? `<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:6px 0;font-size:13px">Desconto global <select id="xDescT" style="width:auto"><option value="percentual" ${DP || !X.desc ? 'selected' : ''}>%</option><option value="valor" ${X.desc && !DP ? 'selected' : ''}>R$</option></select><input id="xDescV" inputmode="decimal" placeholder="sem desconto" title="Vale para todos os orçamentos deste express. Em R$, o valor é repartido entre eles na proporção do total de cada um." value="${DV ? (DP ? String(DV).replace('.', ',') : numFmt(DV)) : ''}" style="width:110px;text-align:right">${descTot > 0 ? `<span id="xDescR">− ${R$(descTot)} · <b style="font-size:15px">total com desconto ${R$(geral - descTot)}</b></span>` : ''}</div>${rtPode() && !X._rtSem ? `<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0 0 6px;font-size:13px" title="Só interno: o cliente não vê. O percentual entra no preço de cada item dos orçamentos gerados (o total acima já inclui).">🔒 Taxa adicional (RT) <input id="xRt" inputmode="decimal" placeholder="0" value="${RT ? String(RT).replace('.', ',') : ''}" style="width:70px;text-align:right">% <span class="muted" style="font-size:12px">só interno · entra no preço de cada item${RT ? ' · os preços dos cartões estão sem a taxa' : ''}</span></div>` : ''}` : ''}${(X.gerados || []).length ? `<div style="font-size:12.5px;margin-top:2px">Já gerado: ${X.gerados.map(g => `<a href="#" data-xorc2="${g.id}"><b>${numOrc(g.numero)}</b></a> <span class="muted">${esc(g.titulo)}</span>`).join(' · ')}${X.gerados.length > 1 ? ' <button class="btn peq" id="xPdfTodos" title="Um único PDF com todos os orçamentos deste express, um pedido por sistema e o total somado">🖨 PDF único</button>' : ''}${typeof pdfPastaPode === 'function' && pdfPastaPode() ? ' <button class="btn peq" id="xPdfPasta" title="Grava direto na pasta dos pedidos: um PDF de cada pedido' + (X.gerados.length > 1 ? ' e o PDF único com todos' : '') + ', com o nome no padrão">💾 Salvar PDFs na pasta</button>' : ''}${typeof excelCotacao === 'function' ? ' <button class="btn peq" id="xXls" title="Baixa um Excel no padrão planilha de cotação com todos os orçamentos deste express, cada um separado e com as subdivisões">📊 Excel</button>' : ''}</div>` : ''}<div class="muted" style="font-size:12px">Cada sistema vira um orçamento próprio, com o seu número, em Vendas → Orçamentos. Antes de gerar, em cada sistema: troque o valor de qualquer item digitando no campo, e use ⤵ abrir kit para explodir só aquele kit.</div></span>
       ${X.inst.length ? '<button class="btn" id="xLimpa">Limpar</button>' : ''}${X.aux && X.id && RASC && X.inst.some(i => i.orc) ? '<button class="btn" id="xPropAux" title="Um link com todos os sistemas deste orçamento auxiliado: o cliente ajusta banhos, vazão, pressão e os opcionais da piscina, vê o valor e aprova">🌐 Proposta online</button>' : ''}<button class="btn pri" id="xGerar">⚡ ${X.inst.some(i => i.orc) ? 'Atualizar orçamentos' : 'Gerar orçamentos'}</button></div>`;
   /* 25/11 (Júlio): explodir cada kit separadamente e trocar o valor à mão, item por item */
   const marcaKit = (v) => b => b.onclick = () => { const d = b.dataset.xka || b.dataset.xkf, k = d.slice(0, d.indexOf(':')), cod = d.slice(d.indexOf(':') + 1), i = X.inst[+k]; (i.kits = i.kits || {})[cod] = v; mexeu(); telaExpress(); };
@@ -8712,21 +8807,24 @@ async function telaExpress(){
         <div class="lista">${todos.map(g => `<div class="item"><div><div class="nome">Orçamento ${numOrc(g.numero)} <span class="tag ${g.o === 'criado' ? 'ok' : ''}">${g.o}</span></div><div class="sub">${esc(g.titulo)}</div></div><div class="acoes">${pastaBt(g)}<button class="btn peq pri" data-xorc="${g.id}">Abrir</button></div></div>`).join('')
           + (res.mantidos || []).map(g => `<div class="item"><div><div class="nome">Orçamento ${numOrc(g.numero)} <span class="tag inat">mantido</span></div><div class="sub">${esc(g.titulo)} · foi alterado em Orçamentos: o express não passou por cima</div></div><div class="acoes">${pastaBt(g)}<button class="btn peq" data-xorc="${g.id}">Abrir</button></div></div>`).join('')
           + res.travados.map(g => `<div class="item"><div><div class="nome">Orçamento ${numOrc(g.numero)} <span class="tag inat">não alterado</span></div><div class="sub">${esc(g.titulo)} · já aprovado, perdido ou cancelado: o express não mexe nele</div></div>${g.id ? `<div class="acoes">${pastaBt(g)}</div>` : ''}</div>`).join('')}</div>
-        ${X.inst.filter(i => i.orc).length > 1 ? `<div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">${pdfPastaPode() ? `<button class="btn pri" data-xpuni title="Grava na pasta dos pedidos um único PDF com todos os orçamentos e o total somado">💾 Salvar todos em um único arquivo</button>
+        ${X.inst.filter(i => i.orc).length ? `<div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">${X.inst.filter(i => i.orc).length < 2 ? '' : pdfPastaPode() ? `<button class="btn pri" data-xpuni title="Grava na pasta dos pedidos um único PDF com todos os orçamentos e o total somado">💾 Salvar todos em um único arquivo</button>
           <button class="btn" data-xpsep title="Grava na pasta dos pedidos um PDF de cada orçamento, com o nome no padrão">💾 Salvar todos na pasta (um por pedido)</button>`
-          : '<button class="btn pri" data-xpdf>🖨 Imprimir todos em um único arquivo</button>'}</div>` : ''}
+          : '<button class="btn pri" data-xpdf>🖨 Imprimir todos em um único arquivo</button>'}${typeof excelCotacao === 'function' ? `<button class="btn" data-xxls title="Planilha de cotação: todos os orçamentos deste express, cada um separado e com as subdivisões">📊 Baixar Excel ${X.inst.filter(i => i.orc).length > 1 ? 'com todos' : ''}</button>` : ''}</div>` : ''}
         <p class="muted" style="font-size:12px;margin-top:10px">Cada sistema é um orçamento separado em Vendas → Orçamentos. Mudou algo aqui no express? Toque em Salvar ou em Atualizar orçamentos: os orçamentos em elaboração ou enviados recebem a mudança, com o mesmo número.</p></div>`);
     document.querySelectorAll('#folha [data-xorc]').forEach(b => b.onclick = () => abrirOrc(b.dataset.xorc));
     document.querySelectorAll('#folha [data-xpdf]').forEach(b => b.onclick = pdfTodos);
     /* 04/12 (Júlio): salvar na pasta daqui mesmo — cada pedido na sua linha; embaixo, todos separados ou todos num arquivo só */
     document.querySelectorAll('#folha [data-xpasta]').forEach(b => b.onclick = () => pastaSalva([b.dataset.xpasta], false));
     document.querySelectorAll('#folha [data-xpsep]').forEach(b => b.onclick = () => pastaSalva(X.inst.filter(i => i.orc).map(i => i.orc.id), false));
-    document.querySelectorAll('#folha [data-xpuni]').forEach(b => b.onclick = () => pastaSalva(X.inst.filter(i => i.orc).map(i => i.orc.id), true)); };
+    document.querySelectorAll('#folha [data-xpuni]').forEach(b => b.onclick = () => pastaSalva(X.inst.filter(i => i.orc).map(i => i.orc.id), true));
+    /* 10/12 (Júlio): "deixa eu baixar o Excel com todas as propostas do orçamento express, separando os orçamentos e mantendo as subdivisões" (mod/40d) */
+    document.querySelectorAll('#folha [data-xxls]').forEach(b => b.onclick = () => excelCotacao(X.inst.filter(i => i.orc).map(i => i.orc.id))); };
   const pastaBt = g => typeof pdfPastaPode === 'function' && pdfPastaPode() ? `<button class="btn peq" data-xpasta="${g.id}" title="Grava o PDF deste orçamento na pasta dos pedidos, com o nome no padrão">💾 Pasta</button>` : '';
   const pastaSalva = async (ids, unico) => { if(!ids.length) return; if(!await orcConfirmaZerados(ids)) return;
     pdfSalvarNaPasta(unico ? [() => pdfOrcamento(ids[0], ids, { arquivo: true })] : ids.map(id => () => pdfOrcamento(id, null, { arquivo: true }))); };
   document.querySelectorAll('[data-xorc2]').forEach(a => a.onclick = e => { e.preventDefault(); abrirOrc(a.dataset.xorc2); });
   if($('#xPdfTodos')) $('#xPdfTodos').onclick = pdfTodos;
+  if($('#xXls')) $('#xXls').onclick = () => excelCotacao(X.inst.filter(i => i.orc).map(i => i.orc.id));
   /* 26/11: grava na pasta o PDF único (quando há mais de um pedido) e um PDF de cada pedido */
   if($('#xPdfPasta')) $('#xPdfPasta').onclick = async () => { const ids = X.inst.filter(i => i.orc).map(i => i.orc.id); if(!ids.length) return;
     if(!await orcConfirmaZerados(ids)) return;
