@@ -1313,7 +1313,10 @@ window.__ponteCfg={tabela:'app_projetos_nos',prefixo:'ERPTESTE::',nome:'app de P
             var lst = meusTs[l.caminho] = (meusTs[l.caminho] || []); lst.push(n); if(lst.length > 100) lst.shift();
             if((trocasDeFora[l.caminho]||0)===fora[l.caminho]) versaoTela[l.caminho]=n; }); }
         if(del.length){ var r2=await sb.from(TABELA).delete().in('caminho', del); if(r2.error) throw r2.error; del.forEach(function(k){ delete versaoTela[k]; }); }
-      }catch(e){ console.error('[ERP] erro ao gravar', e); aviso('Não foi possível salvar no ERP: '+(e.message||e)); faixa('ERP TESTE · ERRO ao salvar — veja o aviso', '#d0151b'); }
+      }catch(e){ console.error('[ERP] erro ao gravar', e); aviso('Não foi possível salvar no ERP: '+(e.message||e)); faixa('ERP TESTE · ERRO ao salvar — veja o aviso', '#d0151b');
+        /* ERP (10/12): o banco recusou por trava de segurança (scripts 121/123/135: cópia desta tela desatualizada) — relê as listas
+           principais, para a tela não continuar em cima da cópia velha */
+        if(/trava de segurança/i.test(String(e && e.message || ''))) ks.forEach(function(k){ if(LISTAS_VITAIS.test(k) && window.__ponteRecarregar) setTimeout(function(){ window.__ponteRecarregar(k, true); }, 0); }); }
       finally{ ks.forEach(function(k){ if(emVoo[k] > 0) emVoo[k]--; }); }
     });
   }
@@ -1411,7 +1414,37 @@ window.__ponteCfg={tabela:'app_projetos_nos',prefixo:'ERPTESTE::',nome:'app de P
   }); };
   Ref.prototype.remove=function(){ var p=this.path; return pronto.then(function(){ mudar(p,function(){ porNaArvore(p,null); }); }); };
   Ref.prototype.push=function(v){ var r=this.child(novaChave()); var pr = v===undefined ? Promise.resolve(r) : r.set(v).then(function(){ return r; }); r.then=pr.then.bind(pr); r.catch=pr.catch.bind(pr); return r; };
-  Ref.prototype.transaction=function(fn){ var p=this.path; return pronto.then(async function(){
+  /* ERP (10/12 — Marcelo: "o projeto voltou para a versão antiga"): em 09/12 uma aba aberta desde a véspera tinha perdido o tempo real;
+     ao salvar um dimensionamento, a transação rodou sobre a cópia velha da memória e regravou a lista inteira, desfazendo o trabalho de
+     outras pessoas em 4 clientes. Como no Firebase de verdade (que roda a transação sobre o valor do servidor), a transação agora confere
+     no banco a versão da linha ANTES de aplicar a mudança: se não é a que a tela tem, baixa a linha e aplica sobre ela. Sem conseguir
+     conferir, não grava (quem chamou mostra o erro e deixa tentar de novo). Com gravação desta tela na fila, a linha da tela é a base. */
+  function comTempoBanco(pr){ return Promise.race([pr, new Promise(function(ok, nao){ setTimeout(function(){ nao(new Error('o banco demorou para responder — tente de novo')); }, 20000); })]); }
+  async function relerAntesDeGravar(k){
+    if(!sb || !k || pendentes[k]) return;
+    if(emVoo[k]) await gravando;
+    var h = await comTempoBanco(sb.from(TABELA).select('atualizado_em').eq('caminho', k).maybeSingle());
+    if(h.error) throw new Error('não foi possível conferir os dados atuais do banco — tente de novo');
+    if(!h.data || versaoJaNaTela(k, h.data.atualizado_em)) return;
+    var r = await comTempoBanco(sb.from(TABELA).select('valor,atualizado_em').eq('caminho', k).maybeSingle());
+    if(r.error) throw new Error('não foi possível ler os dados atuais do banco — tente de novo');
+    if(!r.data || pendentes[k]) return;
+    if(emVoo[k]) await gravando;
+    if(versaoJaNaTela(k, r.data.atualizado_em)) return;
+    if(JSON.stringify(ler(k)) === JSON.stringify(r.data.valor)){ var n0 = tsN(r.data.atualizado_em); if(n0 != null) versaoTela[k] = n0; return; }
+    var antes = {}; ouvintes.forEach(function(o){ if(o.ev!=='value') antes[o.path]=clone(ler(o.path)); });
+    porNaArvore(k, r.data.valor); recebeuDeFora(k, r.data.atualizado_em); notificar(k, antes);
+  }
+  window.__ponteRelerAntes = relerAntesDeGravar;   // testes
+  /* uma transação por vez em cada linha (com a conferência no banco, duas do mesmo dimensionamento podiam se cruzar e virar
+     "outra pessoa salvou"; antes não havia espera nenhuma no meio, então elas já saíam uma depois da outra) */
+  var filaTx = {};
+  Ref.prototype.transaction=function(fn){ var p=this.path, k=linhaDe(p)||p, self=this;
+    var vez = (filaTx[k] || Promise.resolve()).then(function(){ return self._transacao(fn); });
+    filaTx[k] = vez.catch(function(){});
+    return vez; };
+  Ref.prototype._transacao=function(fn){ var p=this.path; return pronto.then(async function(){
+    await relerAntesDeGravar(linhaDe(p));
     /* ERP (04/12): no Firebase de verdade o valor vazio (null) da 1ª chamada é só o cache e o servidor manda o real depois;
        aqui não há segunda chamada — então, se a memória estiver vazia, relê a linha do banco antes (em 04/12 isso gravou "[]" nas tarefas) */
     if(ler(p)==null && sb && linhaDe(p)){ try{ var rl = await sb.from(TABELA).select('valor').eq('caminho', linhaDe(p)).maybeSingle(); if(rl.error) throw rl.error; if(rl.data && rl.data.valor!=null) porNaArvore(linhaDe(p), rl.data.valor); }catch(e){ throw new Error('não foi possível ler os dados atuais do banco — tente de novo'); } }
@@ -5561,13 +5594,15 @@ function semAcento(t){ return String(t==null?'':t).normalize('NFD').replace(/[\u
      pela tela Dimensionamento do ERP) regrava a lista com os campos em outra ordem, e isso virava "outra pessoa salvou". E a tela
      lembra todas as versões que ela mesma gravou (antes só as 8 últimas: uma cópia atrasada de uma versão mais antiga virava conflito). */
   function textoCanonico(v){ return JSON.stringify(v, function(k, x){ if(x && typeof x === 'object' && !Array.isArray(x)){ var o = {}; Object.keys(x).sort().forEach(function(c){ o[c] = x[c]; }); return o; } return x; }); }
-  function hashTexto(s){ if(s == null) return 'nulo'; var h1 = 0xdeadbeef ^ s.length, h2 = 0x41c6ce57 ^ s.length; for(var i = 0, c; i < s.length; i++){ c = s.charCodeAt(i); h1 = Math.imul(h1 ^ c, 2654435761); h2 = Math.imul(h2 ^ c, 1597334677); } h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909); h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909); return 4294967296 * (2097151 & h2) + (h1 >>> 0); }
+  /* ERP (10/12): tinha o mesmo nome de outra função (assíncrona, mais abaixo) que valia no lugar desta — devolvia uma promessa, e a tela
+     nunca reconhecia as versões que ela mesma gravou: duas gravações seguidas viravam "outra pessoa salvou". */
+  function hashDim(s){ if(s == null) return 'nulo'; var h1 = 0xdeadbeef ^ s.length, h2 = 0x41c6ce57 ^ s.length; for(var i = 0, c; i < s.length; i++){ c = s.charCodeAt(i); h1 = Math.imul(h1 ^ c, 2654435761); h2 = Math.imul(h2 ^ c, 1597334677); } h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909); h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909); return 4294967296 * (2097151 & h2) + (h1 >>> 0); }
   async function salvarDimensionamentoCliente(cid, dados){
     if(!dadosOk.dim){ avisarSalvamentoBloqueado(); return false; }
     dimPendente[cid] = dados;
     if(dimConflito[cid]) return false;                        // esperando a pessoa decidir o conflito
     var novo = textoCanonico(dados), base = dimBase[cid], forcar = !!dimForcar[cid], conflito = false, res, erro = null;
-    var meus = dimMeus[cid] = (dimMeus[cid] || []); meus.push(hashTexto(novo)); if(meus.length > 500) meus.shift();
+    var meus = dimMeus[cid] = (dimMeus[cid] || []); meus.push(hashDim(novo)); if(meus.length > 500) meus.shift();
     try{
       res = await _fbDb.ref('storage/clm-dimensionamentos').transaction(function(valorAtual){
         conflito = false;
@@ -5575,7 +5610,7 @@ function semAcento(t){ return String(t==null?'':t).normalize('NFD').replace(/[\u
         if(valorAtual === null || valorAtual === undefined || valorAtual === ''){ mapa[cid] = dados; return JSON.stringify(mapa); }   // cache vazio: o SDK confere com o servidor e repete
         try{ mapa = JSON.parse(valorAtual) || {}; }catch(err){ return; }
         var atual = (mapa[cid] === undefined || mapa[cid] === null) ? null : textoCanonico(mapa[cid]);
-        if(!forcar && base !== undefined && atual !== base && atual !== novo && meus.indexOf(hashTexto(atual)) === -1){ conflito = true; return; }
+        if(!forcar && base !== undefined && atual !== base && atual !== novo && meus.indexOf(hashDim(atual)) === -1){ conflito = true; return; }
         mapa[cid] = dados;
         return JSON.stringify(mapa);
       });
