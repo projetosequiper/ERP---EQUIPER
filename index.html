@@ -2093,7 +2093,7 @@ const pdfPastaPode = () => typeof window.showDirectoryPicker === 'function' && !
 /* 26/11 (Júlio): "precisamos ter 2 pastas diferentes para projetos e equipamentos" — qual = 'projeto' usa a pasta dos projetos;
    qualquer outro tipo (equipamento, serviço) usa a pasta dos equipamentos, que é a que já estava escolhida (chave 'pdf'). */
 const PASTAS_PDF = { projeto: ['pdf_projeto', 'PROJETOS', 'erp-pdf-projetos'], equip: ['pdf', 'EQUIPAMENTOS', 'erp-pdf-pedidos'] };
-async function pdfPasta(trocar, qual){ const [ch, rot, pid] = PASTAS_PDF[qual === 'projeto' ? 'projeto' : 'equip']; pdfPasta._hs = pdfPasta._hs || {}; pdfPasta._baixar = false;
+async function pdfPasta(trocar, qual, doc){ const [ch, rot, pid] = PASTAS_PDF[qual === 'projeto' ? 'projeto' : 'equip']; pdfPasta._hs = pdfPasta._hs || {}; pdfPasta._baixar = false;
   if(!pdfPastaPode()){ aviso('Só no computador', 'Gravar direto na pasta funciona no Chrome ou no Edge do computador. No celular use "Enviar ou salvar o PDF".'); return null; }
   let h = trocar ? null : (pdfPasta._hs[ch] || await pastaLe(ch));
   /* 04/12 (Júlio: "quando entra novamente pergunta a mesma coisa"): ao reabrir o ERP o Chrome esquece a LICENÇA da pasta (não a pasta).
@@ -2112,27 +2112,29 @@ async function pdfPasta(trocar, qual){ const [ch, rot, pid] = PASTAS_PDF[qual ==
       try{ h = await window.showDirectoryPicker({ id: pid, mode: 'readwrite' }); }
       catch(e){ const nm = String(e && e.name || ''), msg = String(e && e.message || e);
         const r = await modal('A pasta não foi escolhida', `${/AbortError/.test(nm) && !/system|sistema|blocked|bloque/i.test(msg) ? 'A janela da pasta foi fechada sem escolher (ou o navegador perguntou <b>"Permitir que o site edite os arquivos?"</b> e a resposta foi não).' : 'O navegador não deixou usar essa pasta.'}<br><br>Na janela do navegador, entre em <b>Y:\\!Comercial\\ORÇAMENTOS\\${rot}</b>, clique em <b>Selecionar pasta</b> e depois em <b>Ver arquivos</b> / <b>Salvar alterações</b>.<div class="muted" style="font-size:11.5px;margin-top:8px">Detalhe: ${esc(nm)} ${esc(msg)}</div>`,
-          [['Cancelar', false], ['Baixar o PDF', 'baixar'], ['Tentar de novo', true, 'pri']]);
+          [['Cancelar', false], ['Baixar o ' + (doc || 'PDF'), 'baixar'], ['Tentar de novo', true, 'pri']]);
         if(r === 'baixar'){ pdfPasta._baixar = true; return { baixar: true, name: 'Downloads' }; }
         if(!r) return null; }
     }
     if(!await pastaGuarda(ch, h)) pdfPasta._naoGuardou = true; }
   return pdfPasta._hs[ch] = h;
 }
-/* geradores: funções que devolvem (uma promessa de) arquivo PDF — ver pdfJanela({ emArquivo: true }) */
-async function pdfSalvarNaPasta(geradores, qual, opt){ opt = opt || {}; const rot = PASTAS_PDF[qual === 'projeto' ? 'projeto' : 'equip'][1];
+/* geradores: funções que devolvem (uma promessa de) arquivo PDF — ver pdfJanela({ emArquivo: true }).
+   10/12 (Júlio: "quando clica em excel tem que salvar automaticamente no mesmo caminho em que está salvando o PDF na pasta"): serve também
+   para o Excel do orçamento — opt.doc = 'Excel' troca a palavra nas mensagens; o tipo e a extensão vêm do próprio arquivo (.pdf, .xlsx). */
+async function pdfSalvarNaPasta(geradores, qual, opt){ opt = opt || {}; const rot = PASTAS_PDF[qual === 'projeto' ? 'projeto' : 'equip'][1], D = opt.doc || 'PDF';
   const h = pdfPasta._baixar ? { baixar: true } : await pdfPasta(false, qual); if(!h) return null;
   if(h.baixar){ pdfPasta._baixar = false;   // sem pasta: baixa os PDFs normalmente (vão para Downloads)
     const ok = [];
-    for(let i = 0; i < geradores.length; i++){ toast(`Gerando PDF ${i + 1} de ${geradores.length}…`);
+    for(let i = 0; i < geradores.length; i++){ toast(`Gerando ${D} ${i + 1} de ${geradores.length}…`);
       try{ const f = await geradores[i](); if(!f || !f.name) continue; const u = URL.createObjectURL(f), a = document.createElement('a'); a.href = u; a.download = f.name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 60000); ok.push(f.name); }catch(e){}
     }
-    await aviso('PDF baixado', ok.length ? `Baixado para a pasta Downloads:<br>${ok.map(n => '• ' + esc(n)).join('<br>')}<br><br>Copie para Y:\\!Comercial\\ORÇAMENTOS\\${rot}.` : 'Não foi possível gerar o PDF.');
+    await aviso(D + ' baixado', ok.length ? `Baixado para a pasta Downloads:<br>${ok.map(n => '• ' + esc(n)).join('<br>')}<br><br>Copie para Y:\\!Comercial\\ORÇAMENTOS\\${rot}.` : 'Não foi possível gerar o ' + D + '.');
     return ok;
   }
   const feitos = [], falhas = [];
   for(let i = 0; i < geradores.length; i++){
-    toast(`Gerando PDF ${i + 1} de ${geradores.length}…`);
+    toast(`Gerando ${D} ${i + 1} de ${geradores.length}…`);
     try{ let f = await geradores[i](); if(!f || !f.name) throw new Error('sem arquivo');
       /* 08/12 (Júlio: "quando eu crio um novo funciona; quando volto em um antigo não"): o PDF já estava na pasta com o mesmo nome e
          gravar por cima falhava (pasta da rede / arquivo aberto no leitor de PDF). Agora pergunta antes; se não der para substituir, diz por quê. */
@@ -2140,19 +2142,20 @@ async function pdfSalvarNaPasta(geradores, qual, opt){ opt = opt || {}; const ro
       let existe = await temNaPasta(f.name);
       /* 08/12 (Júlio: "se fiz uma alteração, adicionei um desconto, não pode ser o mesmo pdf, adicione Rev no final"): orçamento que mudou
          nunca grava por cima — o nome já ocupado ganha a próxima revisão livre (_R01, _R02…) */
-      const proxRev = async nm0 => { const m = nm0.match(/^(.*?)(?:_R(\d{2,}))?\.pdf$/i), base = m ? m[1] : nm0.replace(/\.pdf$/i, '');
-        let r = m && m[2] ? Number(m[2]) + 1 : 1, nm; do { nm = base + '_R' + String(r).padStart(2, '0') + '.pdf'; r++; } while(await temNaPasta(nm) && r < 100); return nm; };
+      const ext = (f.name.match(/\.[a-z0-9]+$/i) || ['.pdf'])[0], tipo = f.type || 'application/pdf';
+      const proxRev = async nm0 => { const m = nm0.match(/^(.*?)(?:_R(\d{2,}))?\.[a-z0-9]+$/i), base = m ? m[1] : nm0;
+        let r = m && m[2] ? Number(m[2]) + 1 : 1, nm; do { nm = base + '_R' + String(r).padStart(2, '0') + ext; r++; } while(await temNaPasta(nm) && r < 100); return nm; };
       if(existe && opt.revisa){   // o nome já existe na pasta (PDF de antes do registro): próxima revisão livre, conferindo só pelo nome
-        f = new File([f], await proxRev(f.name), { type: 'application/pdf' }); existe = null; }
+        f = new File([f], await proxRev(f.name), { type: tipo }); existe = null; }
       /* 09/12 (Júlio: "e se eu quiser fazer os 2? preciso ter a opção de criar uma REV1 e manter eles… preciso manter salvo todas as
          alterações, … temos como provar o que foi enviado na primeira versão"): terceira opção — revisão nova (_R01, _R02…), o de antes fica */
       if(existe){ const nr = await proxRev(f.name);
-        const r = await modal('Este PDF já está na pasta', `Já existe na pasta <b>${esc(h.name)}</b> o arquivo:<br>• ${esc(f.name)}<br><span class="muted" style="font-size:12.5px">(${Math.round(existe.size / 1024).toLocaleString('pt-BR')} KB, gravado em ${existe.lastModified ? new Date(existe.lastModified).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : '?'})</span><br><br>O que fazer com o PDF novo?<br><span class="muted" style="font-size:12.5px">Revisão nova: grava como <b>${esc(nr)}</b> e o de antes continua na pasta.</span>`,
+        const r = await modal('Este ' + D + ' já está na pasta', `Já existe na pasta <b>${esc(h.name)}</b> o arquivo:<br>• ${esc(f.name)}<br><span class="muted" style="font-size:12.5px">(${Math.round(existe.size / 1024).toLocaleString('pt-BR')} KB, gravado em ${existe.lastModified ? new Date(existe.lastModified).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : '?'})</span><br><br>O que fazer com o ${D} novo?<br><span class="muted" style="font-size:12.5px">Revisão nova: grava como <b>${esc(nr)}</b> e o de antes continua na pasta.</span>`,
           [['Criar revisão nova (' + (nr.match(/_R\d+/) || ['_R01'])[0].slice(1) + ')', 'rev', 'pri'], ['Manter só o que está lá', 'manter'], ['Gravar por cima', 'cima']]);
-        if(r === 'rev'){ f = new File([f], nr, { type: 'application/pdf' }); existe = null; }
+        if(r === 'rev'){ f = new File([f], nr, { type: tipo }); existe = null; }
         else if(r !== 'cima'){ feitos.push(f.name + ' (já estava na pasta, mantido)'); continue; } }
       try{ const fh = await h.getFileHandle(f.name, { create: true }), wr = await fh.createWritable(); await wr.write(f); await wr.close(); }
-      catch(e){ throw new Error(existe ? `não deu para gravar por cima de "${f.name}" — o PDF pode estar aberto em outro programa (feche e tente de novo)${e && e.name ? ' [' + e.name + ']' : ''}` : (e && e.message || e)); }
+      catch(e){ throw new Error(existe ? `não deu para gravar por cima de "${f.name}" — o ${D} pode estar aberto em outro programa (feche e tente de novo)${e && e.name ? ' [' + e.name + ']' : ''}` : (e && e.message || e)); }
       /* 04/12 (Júlio: "ainda não salva… no meu funcionou, no do Júlio não"): confere lendo de volta da pasta — só diz "salvo" se o arquivo
          está lá com o tamanho certo */
       const g = await (await h.getFileHandle(f.name)).getFile();
@@ -2162,9 +2165,9 @@ async function pdfSalvarNaPasta(geradores, qual, opt){ opt = opt || {}; const ro
   }
   const nav = ((navigator.userAgentData && navigator.userAgentData.brands || []).map(b => b.brand).find(b => /chrome|edge|opera|brave/i.test(b)) || navigator.userAgent.match(/(Edg|Chrome|Firefox|Safari)\/[\d.]+/)?.[0] || 'navegador');
   const guarda = pdfPasta._naoGuardou ? `<br><br><span style="color:#b45309">Este navegador não deixou guardar a escolha da pasta (${esc(pastaGuarda.erro || 'janela anônima ou bloqueio de dados')}): ele vai perguntar a pasta toda vez.</span>` : '';
-  const outra = await modal(falhas.length ? 'Nem tudo foi salvo' : 'PDF salvo na pasta', `${feitos.length ? `Gravado na pasta de ${rot} <b>${esc(h.name)}</b>:<br>${feitos.map(n => '• ' + esc(n)).join('<br>')}` : 'Nenhum arquivo foi gravado.'}${falhas.length ? `<br><br><span style="color:var(--verm)">${falhas.length} não deu certo: ${esc(falhas[0])}</span>` : ''}${guarda}`,
+  const outra = await modal(falhas.length ? 'Nem tudo foi salvo' : D + ' salvo na pasta', `${feitos.length ? `Gravado na pasta de ${rot} <b>${esc(h.name)}</b>:<br>${feitos.map(n => '• ' + esc(n)).join('<br>')}` : 'Nenhum arquivo foi gravado.'}${falhas.length ? `<br><br><span style="color:var(--verm)">${falhas.length} não deu certo: ${esc(falhas[0])}</span>` : ''}${guarda}`,
     [['OK', false, 'pri'], ['Trocar a pasta de ' + rot + '…', true]]);
-  if(outra){ const n = await pdfPasta(true, qual); if(n) toast('Pasta de ' + rot + ' trocada para "' + n.name + '". Vale a partir do próximo PDF.'); }
+  if(outra){ const n = await pdfPasta(true, qual); if(n) toast('Pasta de ' + rot + ' trocada para "' + n.name + '". Vale a partir do próximo ' + D + '.'); }
   return feitos;
 }
 
@@ -7765,7 +7768,7 @@ async function formOrc(id, pre){
       ${O.etapa === 'perdido' && O.motivo_perda ? `<p style="color:var(--verm)">Motivo da perda: ${esc(O.motivo_perda)}</p>` : ''}
       ${O.etapa === 'cancelado' && O.motivo_perda ? `<p style="color:#6e6e73">Motivo do cancelamento: ${esc(O.motivo_perda)}</p>` : ''}
       <div id="ocDestinos"></div></div>
-    <div class="rodape">${id ? '<button class="btn" id="ocPdf">📄 PDF</button>' + (typeof pdfPastaPode === 'function' && pdfPastaPode() ? '<button class="btn" id="ocPdfPasta" title="Grava o PDF direto na pasta (uma para projetos, outra para equipamentos), já com o nome no padrão">💾 PDF na pasta</button>' : '') + (T !== 'servico' && typeof excelCotacao === 'function' ? '<button class="btn" id="ocXls" title="Baixa um Excel no padrão planilha de cotação com este orçamento e as subdivisões dele (o mesmo do orçamento express)">📊 Excel</button>' : '') + '<button class="btn" id="ocOnline">🌐 Proposta online</button>' + (typeof formContatoCRM === 'function' && nivelTela('crm') >= 2 ? '<button class="btn" id="ocCrm" title="Registrar uma ligação ou conversa sobre este orçamento">📞 Contato</button>' : '') + '<button class="btn" id="ocDup">Duplicar</button>' : ''}
+    <div class="rodape">${id ? '<button class="btn" id="ocPdf">📄 PDF</button>' + (typeof pdfPastaPode === 'function' && pdfPastaPode() ? '<button class="btn" id="ocPdfPasta" title="Grava o PDF direto na pasta (uma para projetos, outra para equipamentos), já com o nome no padrão">💾 PDF na pasta</button>' : '') + (T !== 'servico' && typeof excelCotacao === 'function' ? '<button class="btn" id="ocXls" title="Excel no padrão planilha de cotação com este orçamento e as subdivisões dele (o mesmo do orçamento express). No computador, grava na mesma pasta do PDF na pasta">📊 Excel</button>' : '') + '<button class="btn" id="ocOnline">🌐 Proposta online</button>' + (typeof formContatoCRM === 'function' && nivelTela('crm') >= 2 ? '<button class="btn" id="ocCrm" title="Registrar uma ligação ou conversa sobre este orçamento">📞 Contato</button>' : '') + '<button class="btn" id="ocDup">Duplicar</button>' : ''}
       ${id && !travado && O.etapa === 'elaboracao' ? '<button class="btn" id="ocEnv">Marcar enviado</button>' : ''}
       ${id && podeOrc(T) && ['elaboracao','enviado','aprovado_parcial'].includes(O.etapa) ? '<button class="btn" id="ocPerd">Perdido</button><button class="btn" id="ocAprov" style="border-color:var(--verde);color:var(--verde)">✓ Cliente aprovou</button>' : ''}
       ${id && podeOrc(T) && nivelTela('orc') >= 3 && /^aprovado/.test(O.etapa) ? '<button class="btn" id="ocCancPed" style="border-color:#999;color:#6e6e73" title="Cancela o pedido aprovado (só sem nota emitida): as parcelas saem do A receber">Cancelar pedido</button>' : ''}
@@ -8065,11 +8068,23 @@ async function formOrc(id, pre){
     }catch(e){ console.error(e); aviso('Não deu para gravar o PDF na pasta', `Parou ao <b>${esc(etapa)}</b> do orçamento ${esc(numOrc(O.numero))}.<div class="muted" style="font-size:12px;margin-top:8px">Detalhe: ${esc(String(e && (e.message || e.name) || e))}</div><br>Tente de novo; se repetir, mande um print desta mensagem.`); }
     finally{ delete bt.dataset.ocupado; if(document.body.contains(bt)){ bt.disabled = false; bt.textContent = rot0; } } };
   /* 10/12 (Júlio): "cria o exportar Excel igualzinho do orçamento express para o orçamento normal de projetos e equipamentos" —
-     mesma planilha de cotação do express (mod/40d), só com este orçamento; salva antes, como o PDF; um clique por vez */
+     mesma planilha de cotação do express (mod/40d), só com este orçamento; salva antes, como o PDF; um clique por vez.
+     10/12 (Júlio: "quando clica em excel tem que salvar automaticamente no mesmo caminho em que está salvando o PDF na pasta"): no computador
+     grava na pasta do PDF (projetos ou equipamentos), com o nome do PDF em .xlsx; já existindo, pergunta como no PDF. No celular, baixa. */
   if($('#ocXls')) $('#ocXls').onclick = async () => { const bt = $('#ocXls'); if(bt.dataset.ocupado) return; bt.dataset.ocupado = '1'; const rot0 = bt.textContent;
-    try{ if(!travado){ bt.disabled = true; bt.textContent = 'Salvando…'; const oid = await salvar(true); if(!oid) return; }
-      bt.disabled = true; bt.textContent = 'Gerando…'; await excelCotacao([id]); }
-    catch(e){ console.error(e); aviso('Não deu para gerar o Excel', `Orçamento ${esc(numOrc(O.numero))}.<div class="muted" style="font-size:12px;margin-top:8px">Detalhe: ${esc(String(e && (e.message || e.name) || e))}</div>`); }
+    const passo = t => { bt.disabled = true; bt.textContent = t; }; let etapa = 'abrir a pasta';
+    try{ const naPasta = typeof pdfPastaPode === 'function' && pdfPastaPode();
+      if(naPasta && !await pdfPasta(false, O.tipo, 'Excel')) return;   // a pasta primeiro: o navegador só dá a licença logo depois do clique
+      if(!travado){ etapa = 'salvar o orçamento'; passo('Salvando…'); const oid = await salvar(true); if(!oid) return; }
+      etapa = 'gerar o Excel'; passo('Gerando…');
+      if(!naPasta){ await excelCotacao([id]); return; }
+      const [a, b] = await Promise.all([ sb.from('orcamentos').select('numero,tipo,referencia,pagador_id,obra_id').eq('id', id).single(), sb.from('orcamento_grupos').select('titulo').eq('orcamento_id', id).order('ordem') ]);
+      if(a.error || b.error) throw new Error(erroBanco(a.error || b.error));
+      const pgx = pessoa(a.data.pagador_id), obx = obra(a.data.obra_id) || {};
+      const nome = orcNomeArquivo([a.data], b.data || [], (pgx && pgx.nome) || obx.nome || '') + '.xlsx';
+      etapa = 'gravar o Excel na pasta';
+      await pdfSalvarNaPasta([() => excelCotacao([id], { arquivo: true, nome })], O.tipo, { doc: 'Excel' }); }
+    catch(e){ console.error(e); aviso('Não deu para gerar o Excel', `Parou ao <b>${esc(etapa)}</b> do orçamento ${esc(numOrc(O.numero))}.<div class="muted" style="font-size:12px;margin-top:8px">Detalhe: ${esc(String(e && (e.message || e.name) || e))}</div><br>Tente de novo; se repetir, mande um print desta mensagem.`); }
     finally{ delete bt.dataset.ocupado; if(document.body.contains(bt)){ bt.disabled = false; bt.textContent = rot0; } } };
   if($('#ocEnv')) $('#ocEnv').onclick = async () => { const oid = await salvar(true); if(!oid) return; try{ await exec(sb.from('orcamentos').update({ etapa:'enviado' }).eq('id', oid), 'Marcado como enviado ao cliente.'); fecharPainel(); telaOrc(); }catch(e){} };
   if($('#ocCrm')) $('#ocCrm').onclick = () => formContatoCRM({ pessoa_id: O.pagador_id, obra_id: O.obra_id, orcamento_id: id, assunto: 'Orçamento' }, () => formOrc(id));
@@ -8121,6 +8136,15 @@ async function orcConfirmaZerados(ids){
       [['Voltar e conferir', false], ['Gravar assim mesmo', true, 'pri']]);
   }catch(e){ return true; }   // se não deu para conferir, não trava o PDF
 }
+/* 26/11 (Júlio): nome do arquivo no padrão que a Equiper já usa — PEDIDO_010930_RONI ARGALJI_PENDENCIAS PREVENTIVA;
+       vários pedidos num PDF só — PEDIDO_010972_a_10975_CARLOS MIRANDA. Maiúsculas, sem acento. */
+/* 10/12: a mesma regra serve para o Excel do orçamento gravado na pasta (PEDIDO_….xlsx ao lado do PEDIDO_….pdf) */
+function orcNomeArquivo(OS, G, nomeCliente, sufixo){ const O = OS[0], variosOrc = OS.length > 1, n = numOrc(O.numero);
+  const limpo = t => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[\\/:*?"<>|]/g, ' ').replace(/\s+/g, ' ').trim().toUpperCase();
+  const nomeCli = limpo(nomeCliente), tits = [...new Set(G.map(g => limpo(g.titulo)).filter(t => t && t !== 'ITENS'))];
+  /* 04/12 (Júlio): proposta de projeto no mesmo padrão da pasta PROJETOS — PEDIDO_003595_MAIRA TORRES (sem os títulos dos grupos) */
+  const tit = variosOrc || O.tipo === 'projeto' ? '' : (tits.join(' + ') || limpo(O.referencia));
+  return ['PEDIDO', variosOrc ? (ns => numOrc(ns[0]) + '_a_' + ns[ns.length - 1])(OS.map(o => Number(o.numero)).sort((x, y) => x - y)) : n, nomeCli, tit].filter(Boolean).join('_').slice(0, 150) + (sufixo || ''); }
 async function pdfOrcamento(id, juntos, opt){   // opt.arquivo: devolve o arquivo PDF (sem abrir janela)
   const [a, b] = await Promise.all([ sb.from('orcamentos').select('*').eq('id', id).single(), sb.from('orcamento_grupos').select('*, orcamento_itens(*)').eq('orcamento_id', id).order('ordem') ]);
   if(a.error) return aviso('Erro', esc(erroBanco(a.error)));
@@ -8198,13 +8222,7 @@ async function pdfOrcamento(id, juntos, opt){   // opt.arquivo: devolve o arquiv
   }
   return pdfJanela({ emArquivo: !!(opt && opt.arquivo), titulo: tit, sub: `${variosOrc ? 'Orçamentos nº ' + nums.join(', ') : (O.tipo === 'projeto' ? 'Proposta' : 'Orçamento') + ' nº ' + n}${O.validade ? ' · válida até ' + dataBR(O.validade) : ''}`, emissao: dataBR(O.data_orcamento),
     faixa, corpo, direita: variosOrc ? `Nº ${nums[0]} a ${nums[nums.length - 1]}` : `Nº ${n}`,
-    /* 26/11 (Júlio): nome do arquivo no padrão que a Equiper já usa — PEDIDO_010930_RONI ARGALJI_PENDENCIAS PREVENTIVA;
-       vários pedidos num PDF só — PEDIDO_010972_a_10975_CARLOS MIRANDA. Maiúsculas, sem acento. */
-    arquivo: (() => { const limpo = t => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[\\/:*?"<>|]/g, ' ').replace(/\s+/g, ' ').trim().toUpperCase();
-      const nomeCli = limpo((pg && pg.nome) || ob.nome || cli), tits = [...new Set(G.map(g => limpo(g.titulo)).filter(t => t && t !== 'ITENS'))];
-      /* 04/12 (Júlio): proposta de projeto no mesmo padrão da pasta PROJETOS — PEDIDO_003595_MAIRA TORRES (sem os títulos dos grupos) */
-      const tit = variosOrc || O.tipo === 'projeto' ? '' : (tits.join(' + ') || limpo(O.referencia));
-      return ['PEDIDO', variosOrc ? (ns => numOrc(ns[0]) + '_a_' + ns[ns.length - 1])(OS.map(o => Number(o.numero)).sort((x, y) => x - y)) : n, nomeCli, tit].filter(Boolean).join('_').slice(0, 150) + ((opt && opt.sufixo) || ''); })() });   /* 07/12: sufixo = _R01, _R02… (revisão) */
+    arquivo: orcNomeArquivo(OS, G, (pg && pg.nome) || ob.nome || cli, opt && opt.sufixo) });   /* 07/12: sufixo = _R01, _R02… (revisão) */
 }
 /* ============ 07/12 (Júlio): "se for uma revisão de uma proposta que já tem emissão de pdf, adicionar _R01, _R02, _R03… no fim do nome" ============
    Cada PDF gravado na pasta fica registrado (orcamento_pdfs, script 125) com uma "impressão digital" do conteúdo do orçamento
@@ -8308,7 +8326,8 @@ Object.assign(TELAS, { orc: telaOrc, produtos: telaProdutos });
    Totais com fórmula (quantidade × unitário, somas): se o orçamentista mudar uma quantidade, a planilha refaz a conta.
    Usa o ExcelJS (carregado só na hora; o SheetJS que o ERP já usa não grava cor, borda nem imagem). */
 const EXCELJS_URL = 'https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js';
-async function excelCotacao(ids){
+/* 10/12: opt.arquivo = só devolve o arquivo, sem baixar (o orçamento grava na pasta do PDF); opt.nome = nome do arquivo (sem o padrão "Cotação …") */
+async function excelCotacao(ids, opt){ opt = opt || {};
   ids = (ids || []).filter(Boolean); if(!ids.length) return;
   try{ if(!window.ExcelJS) await carregarScript(EXCELJS_URL); }catch(_){ return aviso('Sem gerador de Excel', 'Não consegui carregar o gerador de Excel. Confira a internet e tente de novo.'); }
   let oo, gg;
@@ -8384,9 +8403,10 @@ async function excelCotacao(ids){
   co.alignment = { wrapText: true, vertical: 'top' }; co.border = borda;
   if(obs.length + 1 > fim.length) ws.getRow(ln).height = 15 * (obs.length + 2 - fim.length);   // espaço para o texto das observações
   // baixa o arquivo
-  const nome = ('Cotação ' + (nums.length > 2 ? nums[0] + ' a ' + nums[nums.length - 1] : nums.join(' e ')) + (cli ? ' - ' + cli : '')).replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120) + '.xlsx';
+  const nome = opt.nome || ('Cotação ' + (nums.length > 2 ? nums[0] + ' a ' + nums[nums.length - 1] : nums.join(' e ')) + (cli ? ' - ' + cli : '')).replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120) + '.xlsx';
   const buf = await wb.xlsx.writeBuffer();
   const arq = new File([buf], nome, { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+  if(opt.arquivo) return arq;
   const a = document.createElement('a'); a.href = URL.createObjectURL(arq); a.download = nome; document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 30000);
   toast('Excel baixado: ' + nome);
