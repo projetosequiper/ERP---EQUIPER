@@ -7291,7 +7291,11 @@ function pnLigaDicas(){
 
 const TIPOS_ORC = { projeto:['Projeto','📐'], equipamento:['Equipamento','⚙️'], servico:['Serviço','🔧'] };
 const TIPOS_PROD = { equipamento:'Equipamento', mao_obra:'Mão de obra', material:'Material auxiliar', projeto:'Projeto', consultoria:'Consultoria', visita:'Visita técnica', servico:'Serviço', titulo:'Título de seção', outro:'Outro' };
-const ETAPAS_ORC = { elaboracao:['Em elaboração','#6e6e73'], enviado:['Enviado ao cliente','#1d4ed8'], aprovado:['Aprovado','#1f8a4c'], aprovado_parcial:['Aprovado em parte','#1f8a4c'], perdido:['Perdido','#d0151b'], cancelado:['Cancelado','#999'] };
+const ETAPAS_ORC = { elaboracao:['Em elaboração','#6e6e73'], enviado:['Enviado ao cliente','#1d4ed8'], aprovado:['Aprovado','#1f8a4c'], aprovado_parcial:['Aprovado em parte','#1f8a4c'], perdido:['Perdido','#d0151b'], cancelado:['Cancelado','#999'],
+  a_faturar:['A faturar','#b45309'], faturado:['Faturado','#555'] };   // 10/12 (script 137): situação do pedido aprovado pelas notas
+/* 10/12 (Júlio: "quando tiver uma nota tirada de um item vira a faturar, quando tira nota de tudo vira faturado"): a etapa no banco continua
+   aprovado; a situação vem de _orc_fat_sit (notas do CIGAM com o nº do pedido + notas registradas no ERP) */
+const etapaVis = (etapa, sit) => /^aprovado/.test(etapa) && (sit === 'a_faturar' || sit === 'faturado') ? sit : etapa;
 const tagOrc = e => `<span class="tag" style="background:${ETAPAS_ORC[e][1]}1a;color:${ETAPAS_ORC[e][1]}">${ETAPAS_ORC[e][0]}</span>`;
 const fmt3 = n => Number(n || 0).toLocaleString('pt-BR', { minimumFractionDigits:2, maximumFractionDigits:3 });
 const numOrc = n => String(n || '').padStart(6, '0');
@@ -7666,13 +7670,13 @@ async function telaOrc(){
     <div class="card"><h2>Orçamentos</h2>
     <div class="chips" style="margin-bottom:10px">${[['','Todos'],...Object.entries(TIPOS_ORC).map(([k,[r,i]]) => [k, i + ' ' + r])].map(([k,r]) => `<button class="chip ${f.tipo===k?'on':''}" data-ft="${k}">${r}</button>`).join('')}</div>
     <div class="barra"><input type="search" id="busca" placeholder="Buscar nº, cliente, sistema…" value="${esc(ST.busca)}">
-      <select id="oEtapa" style="max-width:200px">${[['todos','Todos'],['abertos','Em aberto'],['elaboracao','Em elaboração'],['enviado','Enviados'],['aprovados','Aprovados'],['perdidos','Perdidos / cancelados']].map(([k,r]) => `<option value="${k}" ${f.etapa===k?'selected':''}>${r}</option>`).join('')}</select>
+      <select id="oEtapa" style="max-width:200px">${[['todos','Todos'],['abertos','Em aberto'],['elaboracao','Em elaboração'],['enviado','Enviados'],['aprovados','Aprovados (todos)'],['aprov_sem_nota','Aprovados · sem nota'],['a_faturar','A faturar'],['faturado','Faturados'],['cancelados','Cancelados'],['perdidos','Perdidos / cancelados']].map(([k,r]) => `<option value="${k}" ${f.etapa===k?'selected':''}>${r}</option>`).join('')}</select>
       <select id="oEmp" style="max-width:170px" title="Unidade de negócio">${[['','Todas as unidades'],['Equiper','Equiper'],['EQP','EQP'],['-','A definir']].map(([k,r]) => `<option value="${k}" ${(f.emp||'')===k?'selected':''}>${r}</option>`).join('')}</select>
       <label class="muted" style="display:flex;gap:6px;align-items:center;font-size:13px;white-space:nowrap"><input type="checkbox" id="vInat" style="width:auto" ${ST.mostrarInativos?'checked':''}> inativos</label>
       ${nivelTela('orc') === 4 ? '<button class="btn" id="btnRegPO" title="Aumento por item retirado na proposta online">⚙ Regras da proposta online</button>' : ''}<button class="btn pri" id="btnNovo">+ Novo orçamento</button></div>
     <table class="reg"><thead><tr><th>Nº</th><th>Tipo</th><th>Unidade</th><th>Cliente · obra</th><th>Título do pedido</th><th>Data</th><th style="text-align:right">Total</th><th>Situação</th></tr></thead><tbody>
     ${l.map(o => `<tr data-orc2="${o.id}" style="cursor:pointer"><td><b>${numOrc(o.numero)}</b></td><td>${TIPOS_ORC[o.tipo][1]} ${TIPOS_ORC[o.tipo][0]}</td><td>${o.empresa ? `<span class="tag" style="margin:0;${o.empresa === 'EQP' ? 'background:#1d4ed8;color:#fff' : 'background:var(--verm);color:#fff'}">${esc(o.empresa)}</span>` : '<span class="muted" style="font-size:12px">a definir</span>'}</td><td><b>${esc(o.pagador || o.obra)}</b>${tagStatus(o.status)}${o.obra && o.pagador ? `<div class="muted" style="font-size:12px">🏠 ${esc(o.obra)}</div>` : !o.obra ? '<div class="muted" style="font-size:12px">obra criada ao aprovar</div>' : ''}</td>
-      <td style="font-size:12px;font-weight:600">${(o.gruposHtml ? o.grupos : esc(o.grupos||'')).replace(/^Itens$/i, '<span class="muted" style="font-weight:400">sem título</span>')}</td><td>${dataBR(o.data_orcamento)}${o.etapa==='enviado'&&o.validade&&o.validade<hoje?'<div style="color:var(--verm);font-size:11px">validade vencida</div>':''}</td><td style="text-align:right">${R$(o.total)}${o.orcado != null ? '<div class="muted" style="font-size:11px">valor aprovado</div>' : ''}</td><td>${tagOrc(o.etapa)}${PO[o.id] && PO[o.id].situacao !== 'rascunho' && (PO[o.id].situacao !== 'confirmada' || !o.etapa.startsWith('aprovado')) ? '<div>' + tagPO(PO[o.id].situacao) + '</div>' : ''}</td></tr>`).join('') || '<tr><td colspan="8" class="vazio">Nenhum orçamento.</td></tr>'}</tbody></table>${totalL > l.length ? `<p class="muted" style="font-size:12px" id="orcResto">Mostrando os ${l.length} mais recentes de ${totalL.toLocaleString('pt-BR')} orçamentos. Para achar os outros, pesquise pelo nº, cliente, obra ou título. <button class="btn peq" id="orcMais">Mostrar mais ${Math.min(200, totalL - l.length)}</button></p>` : `<p class="muted" style="font-size:12px">${l.length.toLocaleString('pt-BR')} orçamento(s).</p>`}</div>`;
+      <td style="font-size:12px;font-weight:600">${(o.gruposHtml ? o.grupos : esc(o.grupos||'')).replace(/^Itens$/i, '<span class="muted" style="font-weight:400">sem título</span>')}</td><td>${dataBR(o.data_orcamento)}${o.etapa==='enviado'&&o.validade&&o.validade<hoje?'<div style="color:var(--verm);font-size:11px">validade vencida</div>':''}</td><td style="text-align:right">${R$(o.total)}${o.orcado != null ? '<div class="muted" style="font-size:11px">valor aprovado</div>' : ''}</td><td>${tagOrc(etapaVis(o.etapa, o.sit_fat))}${PO[o.id] && PO[o.id].situacao !== 'rascunho' && (PO[o.id].situacao !== 'confirmada' || !o.etapa.startsWith('aprovado')) ? '<div>' + tagPO(PO[o.id].situacao) + '</div>' : ''}</td></tr>`).join('') || '<tr><td colspan="8" class="vazio">Nenhum orçamento.</td></tr>'}</tbody></table>${totalL > l.length ? `<p class="muted" style="font-size:12px" id="orcResto">Mostrando os ${l.length} mais recentes de ${totalL.toLocaleString('pt-BR')} orçamentos. Para achar os outros, pesquise pelo nº, cliente, obra ou título. <button class="btn peq" id="orcMais">Mostrar mais ${Math.min(200, totalL - l.length)}</button></p>` : `<p class="muted" style="font-size:12px">${l.length.toLocaleString('pt-BR')} orçamento(s).</p>`}</div>`;
   if($('#orcMais')) $('#orcMais').onclick = () => { f.lim = l.length + 200; telaOrc(); };
   ligaBarra(() => novoOrcamento(null));
   if($('#btnRegPO')) $('#btnRegPO').onclick = formRegrasProposta;
@@ -7721,7 +7725,7 @@ async function formOrc(id, pre){
   if(!O.pagador_id && O.obra_id) O.pagador_id = pagadorPadrao(O.obra_id);
   const T = O.tipo, travado = !['elaboracao','enviado'].includes(O.etapa) || !podeOrc(T), multi = T !== 'projeto';
   const tit = `${TIPOS_ORC[T][1]} Orçamento de ${TIPOS_ORC[T][0].toLowerCase()}${id ? ' nº ' + numOrc(O.numero) : ' (novo)'}`;
-  abrirPainel(`<div class="cab"><h2>${tit}</h2>${tagOrc(O.etapa)}<button class="btn peq" style="margin-left:auto" data-fechar>Fechar</button></div>
+  abrirPainel(`<div class="cab"><h2>${tit}</h2><span id="ocSitTag">${tagOrc(O.etapa)}</span><button class="btn peq" style="margin-left:auto" data-fechar>Fechar</button></div>
     <div class="card"><div class="grade">
       <div class="campo largo"><span style="display:flex;align-items:center;gap:8px">Cliente *${travado ? '' : '<button type="button" class="btn peq" id="ocCliNovo" style="margin-left:auto">+ Nova empresa</button>'}</span><div style="position:relative"><input id="ocCli" autocomplete="off" placeholder="Digite o nome, apelido ou código do cliente…" value="${esc(pessoa(O.pagador_id)?.nome || pre?.cliente_texto || '')}"><div id="ocCliSug" class="sugestoes"></div></div>
         <div id="ocCliInfo" class="muted" style="font-size:12px;margin-top:3px"></div></div>
@@ -7759,12 +7763,27 @@ async function formOrc(id, pre){
       ${T === 'projeto' ? `<details class="secao-sens"><summary style="cursor:pointer;font-weight:600">Textos da proposta (padrão Equiper — pode ajustar só para este cliente)</summary>
         <div class="grade" style="margin-top:8px">${Object.entries(ROT_TEXTOS).map(([k, r]) => `<label class="campo largo">${r}<textarea data-tx="${k}" rows="${k==='apresentacao'||k==='vencimento'?2:4}">${esc(O.textos[k])}</textarea>${k === 'nao_incluso' ? '<span id="ocNaoTxt" class="muted" style="font-size:12.5px"></span>' : ''}</label>`).join('')}</div></details>` : ''}
       ${O.etapa === 'perdido' && O.motivo_perda ? `<p style="color:var(--verm)">Motivo da perda: ${esc(O.motivo_perda)}</p>` : ''}
+      ${O.etapa === 'cancelado' && O.motivo_perda ? `<p style="color:#6e6e73">Motivo do cancelamento: ${esc(O.motivo_perda)}</p>` : ''}
       <div id="ocDestinos"></div></div>
     <div class="rodape">${id ? '<button class="btn" id="ocPdf">📄 PDF</button>' + (typeof pdfPastaPode === 'function' && pdfPastaPode() ? '<button class="btn" id="ocPdfPasta" title="Grava o PDF direto na pasta (uma para projetos, outra para equipamentos), já com o nome no padrão">💾 PDF na pasta</button>' : '') + '<button class="btn" id="ocOnline">🌐 Proposta online</button>' + (typeof formContatoCRM === 'function' && nivelTela('crm') >= 2 ? '<button class="btn" id="ocCrm" title="Registrar uma ligação ou conversa sobre este orçamento">📞 Contato</button>' : '') + '<button class="btn" id="ocDup">Duplicar</button>' : ''}
       ${id && !travado && O.etapa === 'elaboracao' ? '<button class="btn" id="ocEnv">Marcar enviado</button>' : ''}
       ${id && podeOrc(T) && ['elaboracao','enviado','aprovado_parcial'].includes(O.etapa) ? '<button class="btn" id="ocPerd">Perdido</button><button class="btn" id="ocAprov" style="border-color:var(--verde);color:var(--verde)">✓ Cliente aprovou</button>' : ''}
+      ${id && podeOrc(T) && nivelTela('orc') >= 3 && /^aprovado/.test(O.etapa) ? '<button class="btn" id="ocCancPed" style="border-color:#999;color:#6e6e73" title="Cancela o pedido aprovado (só sem nota emitida): as parcelas saem do A receber">Cancelar pedido</button>' : ''}
       ${travado ? '' : '<button class="btn pri" id="bSalvar">Salvar</button>'}</div>`);
   $('#folha').style.width = 'min(1000px,100%)';
+  if(id && /^aprovado/.test(O.etapa)) (async () => { try{ const r = await sb.rpc('_orc_fat_sit', { p_ids: [id] }); const s = ((r && r.data) || [])[0];
+    if(s && $('#ocSitTag')) $('#ocSitTag').innerHTML = tagOrc(etapaVis(O.etapa, s.sit)); if(s && s.sit !== 'aprovado' && $('#ocCancPed')) $('#ocCancPed').remove(); }catch(e){} })();
+  /* 10/12 (Júlio: "tem que ter a opção de cancelado"): cancelar pedido aprovado sem nota (script 137) */
+  if($('#ocCancPed')) $('#ocCancPed').onclick = async () => {
+    const m = await pedirTexto('Cancelar o pedido ' + numOrc(O.numero), 'Motivo do cancelamento (o cliente desistiu, trocou o projeto…). As parcelas que ainda não foram recebidas saem do A receber; nada é apagado.');
+    if(m === null) return; if(!m.trim()) return aviso('Falta o motivo', 'Diga por que o pedido foi cancelado.');
+    let r; try{ r = await sb.rpc('orc_cancelar_pedido', { p_id: id, p_motivo: m.trim() }); }catch(e){ r = { error: e }; }
+    if(r.error) return aviso('Não deu para cancelar', esc(erroBanco(r.error)));
+    const d = r.data || {};
+    await aviso('Pedido cancelado', `O pedido ${esc(numOrc(O.numero))} ficou <b>Cancelado</b>.${d.pedidos || d.titulos ? `<br>Saíram do A receber as parcelas em aberto.` : ''}`
+      + (Number(d.recebido) > 0 ? `<br><br><b style="color:var(--verm)">Atenção: já tinha sido recebido ${R$(d.recebido)} deste pedido.</b> Combine com o cliente a devolução ou o acerto.` : '')
+      + (Number(d.os) > 0 ? `<br><br>Este pedido tem ${d.os} ordem(ns) de serviço: confira se precisam ser canceladas.` : ''));
+    fecharPainel(); telaOrc(); };
 
   /* cliente (empresa do cadastro de Empresas) e obra/local */
   let cliId = O.pagador_id || null, cliDados = null, jaEscolheu = !!cliId;
