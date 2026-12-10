@@ -8054,7 +8054,7 @@ window.addEventListener("message", e=>{ const m = e.data; if(!m) return;
   if(m.tipo==="anexar-na-tarefa-ok") aviso(m.ok ? `Salvo no quadro de tarefas: ${m.msg}` : (m.msg || "Não foi possível salvar na tarefa."), !m.ok);
 });
 document.addEventListener("click", e=>{ if(e.target.closest("[data-salvar-tarefa]")) salvarNaTarefaOrigem(); });
-function alDiagramaBloco(its){                              // bloco "diagrama" do .json do Revit: as caixas que o diagrama de alimentação desenha (mesmas regras do dmDiagrama), cada uma depois de quem a alimenta
+function alDiagramaBloco(its){                              // bloco "diagrama" do .json do Revit (formato do exemplo_bloco_diagrama.json): as caixas que o diagrama de alimentação desenha (mesmas regras do dmDiagrama), cada uma depois de quem a alimenta
   const D = S.dem, c = concDe(D.conc), AL = alRotulosDe(its) || {}, GG = dmGerDisj();
   const R = Object.fromEntries(D.quadros.map(q=>[q.id, calcDemQ(q.id)]));
   const hib = D.hib && D.quadros.some(q=>q.id===D.hibQ) ? D.hibQ : null, placas = hib && D.hibPlacas, hibPai = hib ? (D.quadros.find(x=>x.id===hib)?.pai || "") : "";
@@ -8062,36 +8062,37 @@ function alDiagramaBloco(its){                              // bloco "diagrama" 
   const qtaNo = D.gerador && D.gerQ && D.quadros.some(q=>q.id===D.gerQ) && !raizIds.has(D.gerQ) ? D.gerQ : null, qtaTopo = D.gerador && !qtaNo;
   const fvQ = D.fv && D.quadros.some(q=>q.id===D.fvLig) ? D.fvLig : null, fvNoQtaNo = D.fv && D.fvLig==="qta" && !!qtaNo;
   const fvNoQta = D.fv && qtaTopo && D.fvLig==="qta", fvEnt = D.fv && !fvNoQta && !fvNoQtaNo && !fvQ;
-  const L = (texto, estilo, chave) => ({texto, estilo, chave});
-  const alim = (dj, rot) => { const o = {}; if(dj) o.disjuntor = dj; if(rot){ o.cabo = rot.l1; o.detalhe = rot.l2; if(!rot.ok) o.alerta = true; } return Object.keys(o).length ? o : null; };   // o que vem escrito na ligação que chega na caixa
+  const QTA = String(D.qtaRevit || "").trim() || "QTA";           // o QTA tem o mesmo nome do bloco "quadros" (o do Revit, se veio de lá)
+  const L = (texto, estilo, chave) => ({texto, estilo, ...(chave ? {chave} : {})});    // o título da caixa vai em "nome"; "linhas" são os textos de baixo dele
+  const alim = (dj, rot) => { const o = {}; if(dj) o.disjuntor = dj; if(rot){ o.cabo = rot.l1; o.detalhe = rot.l2; } return Object.keys(o).length ? o : null; };   // o que vem escrito na ligação que chega na caixa
   const djG = d => GG && d && d.v ? `${GG.pol} ${d.v} A` : "";
-  const caixas = [], cx = (id, tipo, nome, por, op, linhas, al) => caixas.push({id, tipo, nome, alimentadoPor: por || "",
-    ...(op.lado ? {lado: op.lado} : {}), ...(op.previsto ? {previsto: true} : {}), ...(op.alerta ? {alerta: true} : {}), ...(op.grupo ? {grupo: op.grupo} : {}), ...(op.duplo ? {duplo: true} : {}),
-    linhas: linhas.filter(l=>l && l.texto), ...(al ? {alimentador: al} : {})});
-  const fv = (por, lado) => cx("fotovoltaico", "fotovoltaico", "Fotovoltaico", por, {lado, previsto:true}, [L("Fotovoltaico", "negrito", "nome"), L(`on grid${num(D.fvKwp)?` · ${fmt(num(D.fvKwp),2)} kWp`:""}`, "pequeno", "potencia")]);
-  const qta = por => { cx("qta", "qta", "QTA", por, {}, [L("QTA", "negrito", "nome"), L("transferência automática", "pequeno", "descricao")], alim(djG(GG?.rede), AL[AL_QTA.rede]));
-    cx("gerador", "gerador", "Gerador", "qta", {lado:"direita", previsto:true}, [L("Gerador (sugestão)", "negrito", "nome"), L(num(D.gerKva)?`${fmt(num(D.gerKva),1)} kVA`:"potência a definir", "normal", "potencia"),
-      L(num(D.gerMin)||num(D.gerMax)?`faixa ${num(D.gerMin)?fmt(num(D.gerMin),0):"—"} a ${num(D.gerMax)?fmt(num(D.gerMax),0):"—"} kVA`:"faixa a definir", "pequeno", "faixa"), L("validar com o fornecedor", "aviso", "aviso")], alim(djG(GG?.ger), AL[AL_QTA.ger])); };
-  cx("entrada", "entrada", "Entrada", "", {}, [L("Entrada · medidor", "negrito", "nome"), L(c?.nome?.replace(/ \(.*\)$/,"")||"", "normal", "concessionaria")]);
+  const caixas = [], cx = (id, tipo, nome, por, op, linhas, al) => { const ls = linhas.filter(l=>l && l.texto);
+    caixas.push({id, tipo, nome, alimentadoPor: por || "", ...(op.lado ? {lado: op.lado} : {}), ...(op.previsto ? {previsto: true} : {}), ...(op.alerta ? {alerta: true} : {}),
+      ...(op.grupo ? {grupo: op.grupo} : {}), ...(op.duplo ? {duplo: true} : {}), ...(ls.length ? {linhas: ls} : {}), ...(al ? {alimentador: al} : {})}); };
+  const fv = (por, lado) => cx("fotovoltaico", "fotovoltaico", "Fotovoltaico", por, {lado, previsto:true}, [L(`on grid${num(D.fvKwp)?` · ${fmt(num(D.fvKwp),2)} kWp`:""}`, "normal")]);
+  const qta = por => { cx(QTA, "qta", "QTA", por, {}, [L("transferência automática", "normal")], alim(djG(GG?.rede), AL[AL_QTA.rede]));
+    cx("gerador", "gerador", "Gerador (sugestão)", QTA, {lado:"direita", previsto:true}, [L(num(D.gerKva)?`${fmt(num(D.gerKva),1)} kVA`:"potência a definir", "negrito", "potencia"),
+      L(num(D.gerMin)||num(D.gerMax)?`faixa ${num(D.gerMin)?fmt(num(D.gerMin),0):"—"} a ${num(D.gerMax)?fmt(num(D.gerMax),0):"—"} kVA`:"faixa a definir", "normal"), L("validar com o fornecedor", "aviso", "aviso")], alim(djG(GG?.ger), AL[AL_QTA.ger])); };
+  cx("entrada", "entrada", "Entrada · medidor", "", {}, [L(c?.nome?.replace(/ \(.*\)$/,"")||"", "pequeno", "concessionaria")]);
   if(fvEnt) fv("entrada", "direita");
-  if(qtaTopo){ qta("entrada"); if(fvNoQta) fv("qta", "esquerda"); }
-  const vis = new Set(), nomeQ = q => q.nome || "";
+  if(qtaTopo){ qta("entrada"); if(fvNoQta) fv(QTA, "esquerda"); }
+  const vis = new Set(), idQ = q => q.nome || "";
   const arr = (q, mult, pai) => { if(vis.has(q.id)) return; vis.add(q.id); mult *= dmIguais(q);
     const r = R[q.id], rot = AL[q.id];
-    let por = pai ? nomeQ(pai) : qtaTopo ? "qta" : "entrada";
-    if(q.id===qtaNo){ qta(por); if(fvNoQtaNo) fv("qta", "esquerda"); por = "qta"; }
+    let por = pai ? idQ(pai) : qtaTopo ? QTA : "entrada";
+    if(q.id===qtaNo){ qta(por); if(fvNoQtaNo) fv(QTA, "esquerda"); por = QTA; }
     if(q.id===hib){                                           // chave by-pass entre quem alimenta e o quadro; inversor à esquerda dela (duas linhas), bateria embaixo do inversor, placas em cima
-      cx("bypass", "bypass", "Chave by-pass", por, {}, [L("Chave by-pass", "negrito", "nome"), L("sistema híbrido", "pequeno", "descricao")], alim("", rot));
-      cx("inversor", "inversor", "Inversor", "bypass", {lado:"esquerda", duplo:true}, [L(`Inversor${num(D.hibKw)?` · ${fmt(num(D.hibKw),1)} kW`:""}`, "normal", "nome")]);
-      cx("bateria", "bateria", "Bateria", "inversor", {lado:"abaixo"}, [L("Bateria", "negrito", "nome"), L(num(D.hibKwh)?`${fmt(num(D.hibKwh),1)} kWh`:"capacidade a definir", "pequeno", "capacidade")]);
-      if(placas) cx("placas", "fotovoltaico", "Placas fotovoltaicas", "inversor", {}, [L("Placas fotovoltaicas", "negrito", "nome"), L(num(D.hibKwp)?`${fmt(num(D.hibKwp),2)} kWp`:"potência a definir", "pequeno", "potencia")]);
+      cx("bypass", "bypass", "Chave by-pass", por, {}, [L("sistema híbrido", "normal")], alim("", rot));
+      cx("inversor", "inversor", `Inversor${num(D.hibKw)?` · ${fmt(num(D.hibKw),1)} kW`:""}`, "bypass", {lado:"esquerda", duplo:true}, []);
+      cx("bateria", "bateria", "Bateria", "inversor", {lado:"abaixo"}, [L(num(D.hibKwh)?`${fmt(num(D.hibKwh),1)} kWh`:"capacidade a definir", "normal")]);
+      if(placas) cx("placas", "fotovoltaico", "Placas fotovoltaicas", "inversor", {}, [L(num(D.hibKwp)?`${fmt(num(D.hibKwp),2)} kWp`:"potência a definir", "normal")]);
       por = "bypass"; }
-    cx(nomeQ(q), "quadro", nomeQ(q), por, {alerta: dmSituacaoQ(r).alerta, grupo: q.id===hib ? "cargas críticas" : hib && (q.pai||"")===hibPai ? "cargas não críticas" : ""},
-      [L(q.nome || "—", "negrito", "nome"), mult>1 ? L(`×${mult}`, "negrito", "iguais") : null, L((q.local||"").trim().slice(0,26) || "local não informado", "italico", "local"),
-       L(r ? `Inst. ${fmt(r.instT,1)} · Dem. ${fmt(r.Dt,1)} kVA` : "—", "normal", "potencia"),
-       r && r.disj ? L(`Disjuntor geral ${r.polos} ${r.disj} A`, "negrito", "disjuntor") : L(r && r.acima ? `acima da tabela · I = ${fmt(r.I,1)} A` : "sem demanda", "aviso", "aviso")],
+    cx(idQ(q), "quadro", q.nome || "—", por, {alerta: dmSituacaoQ(r).alerta, grupo: q.id===hib ? "cargas críticas" : hib && (q.pai||"")===hibPai ? "cargas não críticas" : ""},
+      [mult>1 ? L(`×${mult}`, "negrito", "iguais") : null, L((q.local||"").trim().slice(0,26) || "local não informado", "italico", "local"),
+       L(r ? `Inst. ${fmt(r.instT,1)} · Dem. ${fmt(r.Dt,1)} kVA` : "—", "negrito", "potencia"),
+       r && r.disj ? L(`Disjuntor geral ${r.polos} ${r.disj} A`, "pequeno", "disjuntor") : L(r && r.acima ? `acima da tabela · I = ${fmt(r.I,1)} A` : "sem demanda", "aviso", "aviso")],
       alim(r && r.disj ? `${r.polos} ${r.disj} A` : "", q.id===hib ? null : rot));
-    if(q.id===fvQ) fv(nomeQ(q), "direita");
+    if(q.id===fvQ) fv(idQ(q), "direita");
     dmFilhos(q.id).forEach(f=>arr(f, mult, q)); };
   dmRaizes().forEach(q=>arr(q, 1, null)); D.quadros.forEach(q=>{ if(!vis.has(q.id)) arr(q, 1, null); });
   return {titulo: "DIAGRAMA DE ALIMENTAÇÃO DOS QUADROS", caixas};
