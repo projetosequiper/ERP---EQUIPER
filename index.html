@@ -2445,15 +2445,14 @@ function telaInicio(){
 async function resumoInicio(){
   const g = $('#iniGrid'); if(!g) return;
   const l = LETRA[ST.eu.perfil], hoje = hojeISO(), sem = isoLocal(new Date(Date.now() + 7 * 864e5)), at = [], jobs = [];
-  let fin = null, orc = null;
+  let orc = null;
   if('DAS'.includes(l)) jobs.push(sb.from('atividades_servico').select('id,data,etapa,os_situacao,status').or(`data.eq.${hoje},os_situacao.eq.a_decidir`).then(r => {   /* 26/11: só o que entra na conta */ const a = (r.data || []).filter(x => x.status !== 'inativo');
     const dec = a.filter(x => x.os_situacao === 'a_decidir').length;
     at.push({ o:1, aba:'sv_agenda', ic:'pj_cal', n:a.filter(x => x.data === hoje).length, t:'Atividades de serviço hoje' }, { o:2, aba:'sv_os', ic:'sv_os', n:dec, t:'OS para decidir (cobrar?)', al:dec > 0 }); }));
   if('DAPG'.includes(l)) jobs.push(sb.from('tarefas_resumo').select('id,atrasada,etapa,status').then(r => { const t = (r.data || []).filter(x => x.status !== 'inativo' && !['Concluído','Fechar quadro'].includes(x.etapa)), atr = t.filter(x => x.atrasada).length;
     at.push({ o:3, aba:'pj_projetos', ic:'pasta', n:t.length, t:'Tarefas de projeto em aberto' }); if(atr) at.push({ o:4, aba:'pj_projetos', ic:'relogio', n:atr, t:'Tarefas de projeto atrasadas', al:true }); }));
-  if('DA'.includes(l)) jobs.push(sb.from('receber_geral').select('valor,situacao,vencimento').then(r => { const x = r.data || [], soma = f => x.filter(f).reduce((s, y) => s + Number(y.valor || 0), 0), aberto = y => !['recebido','nao_liberado','cancelado'].includes(y.situacao);
-    fin = { cobrar: soma(y => y.situacao === 'a_cobrar'), venc: soma(y => aberto(y) && y.vencimento && y.vencimento < hoje), semana: soma(y => aberto(y) && y.vencimento && y.vencimento >= hoje && y.vencimento <= sem), total: soma(aberto) }; }));
-  else if('PS'.includes(l)) jobs.push(sb.from('orcamentos_resumo').select('etapa,total,aprovado_em,status').then(r => { const x = (r.data || []).filter(y => y.status !== 'inativo'), d30 = new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10);
+  /* 10/12 (Júlio, foto do cartão): "tira esse mostrador de valores daqui" — saiu o Resumo Financeiro (a cobrar, vencidos, semana, em aberto) da tela inicial */
+  if('PS'.includes(l)) jobs.push(sb.from('orcamentos_resumo').select('etapa,total,aprovado_em,status').then(r => { const x = (r.data || []).filter(y => y.status !== 'inativo'), d30 = new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10);
     orc = { elab: x.filter(y => y.etapa === 'elaboracao').length, env: x.filter(y => y.etapa === 'enviado'), apr: x.filter(y => ['aprovado','aprovado_parcial'].includes(y.etapa) && (y.aprovado_em || '') >= d30) }; }));
   await Promise.all(jobs.map(j => j.catch(() => {})));
   if(!$('#iniGrid')) return;
@@ -2461,9 +2460,6 @@ async function resumoInicio(){
   const cards = [];
   if(at.length) cards.push(`<div class="card"><div class="cx-cab"><h2>Atividades</h2><button class="ver" data-ir="${at.sort((a, b) => a.o - b.o)[0].aba}">Ver todas ${ico('seta')}</button></div>
     ${at.map(a => `<div class="at-lin ${a.al ? 'alerta' : ''}" data-ir="${a.aba}">${ico(a.ic)}<b>${a.n}</b><span>${a.t}</span></div>`).join('')}</div>`);
-  if(fin) cards.push(`<div class="card"><div class="cx-cab"><h2>Resumo Financeiro</h2><button class="ver" data-ir="fn_receber">Ver detalhes ${ico('seta')}</button></div>
-    <div class="fin-topo" data-ir="fn_receber"><span class="fin-ic">${ico('pj_com')}</span><div><span class="muted">A cobrar agora</span><b>${R$(fin.cobrar)}</b></div></div>
-    <div class="fin-cols"><div><span class="r">${ico('alerta')} Vencidos</span><b class="${fin.venc ? 'neg' : ''}">${R$(fin.venc)}</b></div><div><span class="r">${ico('pj_cal')} Vencem esta semana</span><b>${R$(fin.semana)}</b></div><div><span class="r">${ico('fn_cnpj')} Total em aberto</span><b>${R$(fin.total)}</b></div></div></div>`);
   if(orc) cards.push(`<div class="card"><div class="cx-cab"><h2>Orçamentos</h2><button class="ver" data-ir="orc">Ver todos ${ico('seta')}</button></div>
     <div class="at-lin" data-ir="orc">${ico('orc')}<b>${orc.elab}</b><span>Em elaboração</span></div>
     <div class="at-lin" data-ir="orc">${ico('enviado')}<b>${orc.env.length}</b><span>Enviados, esperando o cliente · ${R$(orc.env.reduce((s, y) => s + Number(y.total || 0), 0))}</span></div>
