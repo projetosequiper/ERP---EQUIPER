@@ -828,9 +828,11 @@ function carregarSeVelho(ms = 120000){
   return Promise.resolve();
 }
 async function _carregar0(){
+  /* 11/12: empresas e obras guardadas neste aparelho — só baixa de novo quando o banco diz que a lista mudou (mod/02c_cache_tabelas.js, script 140) */
+  const guarda = (chave, f) => typeof cacheLista === 'function' ? cacheLista(chave, f) : f();
   const [p,o,c,pg,f] = await Promise.all([
-    tudo(() => sb.from(ST._pesTab || 'pessoas_leve').select('*').order('nome').order('id')).then(r => r.error && !ST._pesTab ? (ST._pesTab = 'pessoas', tudo(() => sb.from('pessoas').select('*').order('nome').order('id'))) : r),   // lista leve (sem foto/observações); a ficha completa vem ao abrir
-    tudo(() => sb.from('obras').select('*').order('nome').order('id')),
+    (ST._pesTab ? tudo(() => sb.from(ST._pesTab).select('*').order('nome').order('id')) : guarda('pessoas_leve', () => tudo(() => sb.from('pessoas_leve').select('*').order('nome').order('id')))).then(r => r.error && !ST._pesTab ? (ST._pesTab = 'pessoas', tudo(() => sb.from('pessoas').select('*').order('nome').order('id'))) : r),   // lista leve (sem foto/observações); a ficha completa vem ao abrir
+    guarda('obras', () => tudo(() => sb.from('obras').select('*').order('nome').order('id'))),
     tudo(() => sb.from('contatos').select('*').order('nome').order('id')),
     tudo(() => sb.from('obra_pagadores').select('*').order('obra_id').order('pessoa_id')),
     sb.from('fila_aprovacao').select('*')
@@ -2251,6 +2253,52 @@ const IC = {
   enviado:     '<path d="M21 3.5L10.5 14M21 3.5l-6.5 17-4-6.5-6.5-4z"/>'
 };
 function ico(k, cls = ''){ return `<svg class="ico ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${IC[k] || IC.orc}</svg>`; }
+
+/* 11/12 (aviso do Supabase: saída de dados acima da cota do plano grátis; Júlio: "Sim, pode seguir"): listas grandes guardadas
+   neste aparelho. Antes o ERP baixava a lista inteira de empresas (~1,3 MB) e de obras (~250 KB) a cada carga (ao entrar, depois de
+   salvar, a cada 2 minutos navegando) e a de materiais (~1,4 MB) ao abrir o express.
+   Agora pergunta antes ao banco a "versão" da lista (script 140: quantidade de linhas + md5 de todas elas, como cada um vê):
+     · igual à da cópia guardada → usa a cópia (nada baixado);
+     · diferente (alguém mudou algo), sem cópia ou cópia com mais de 7 dias → baixa tudo como antes e guarda com a versão.
+   A versão é pedida ANTES de baixar: se algo mudar no meio, a próxima carga vê versão diferente e baixa de novo (nunca fica velha).
+   A cópia é por usuário (cada um vê o que as regras de acesso deixam) e é apagada ao sair do ERP.
+   Sem a função no banco ou sem IndexedDB no navegador: baixa como antes.
+   Teste: teste/t203_cache_listas.py */
+const CACHE_LISTAS = { db: null, dias: 7, ultimo: {} };
+// o armazenamento do navegador nunca segura a abertura do ERP: se demorar, segue sem a cópia (baixa como antes)
+const cacheNoTempo = (pr, ms, valor) => Promise.race([pr, new Promise(ok => setTimeout(() => ok(valor), ms))]);
+function cacheDb(){
+  return CACHE_LISTAS.db || (CACHE_LISTAS.db = new Promise((ok, nao) => {
+    try{ const r = indexedDB.open('erp-cache', 1); r.onupgradeneeded = () => r.result.createObjectStore('listas'); r.onsuccess = () => ok(r.result); r.onerror = () => nao(r.error); r.onblocked = () => nao(new Error('bloqueado')); setTimeout(() => nao(new Error('demorou')), 3000); }
+    catch(e){ nao(e); }
+  }).catch(e => { CACHE_LISTAS.db = null; throw e; }));
+}
+async function cacheLer(k){
+  try{ const db = await cacheDb(); return await cacheNoTempo(new Promise(ok => { const q = db.transaction('listas').objectStore('listas').get(k); q.onsuccess = () => ok(q.result || null); q.onerror = () => ok(null); }), 3000, null); }
+  catch(e){ return null; }
+}
+async function cacheGravar(k, v){
+  try{ const db = await cacheDb(); await cacheNoTempo(new Promise(ok => { const t = db.transaction('listas', 'readwrite'); t.objectStore('listas').put(v, k); t.oncomplete = t.onerror = t.onabort = () => ok(); }), 3000); }
+  catch(e){}
+}
+async function cacheApagarTudo(){
+  try{ const db = await cacheDb(); await cacheNoTempo(new Promise(ok => { const t = db.transaction('listas', 'readwrite'); t.objectStore('listas').clear(); t.oncomplete = t.onerror = t.onabort = () => ok(); }), 3000); }
+  catch(e){}
+}
+/* chave = 'pessoas_leve' | 'obras' | 'produtos' (as listas do script 140); busca = a consulta de sempre (devolve { data, error }) */
+async function cacheLista(chave, busca){
+  const uid = (ST.eu && ST.eu.id) || '';
+  let v = null;
+  if(uid && window.indexedDB){ try{ const r = await sb.rpc('cache_versao', { p_tabela: chave }); if(!r.error && typeof r.data === 'string') v = r.data; }catch(e){} }
+  if(!v){ CACHE_LISTAS.ultimo[chave] = 'sem versão'; return busca(); }
+  const k = chave + '|' + uid, c = await cacheLer(k);
+  if(c && c.versao === v && Array.isArray(c.linhas) && Date.now() - (c.em || 0) < CACHE_LISTAS.dias * 864e5){ CACHE_LISTAS.ultimo[chave] = 'guardada'; return { data: c.linhas, error: null }; }
+  const r = await busca();
+  if(!r.error && Array.isArray(r.data)){ await cacheGravar(k, { versao: v, linhas: r.data, em: Date.now() }); CACHE_LISTAS.ultimo[chave] = 'baixada'; }
+  return r;
+}
+// ao sair do ERP (ou trocar de usuário) as cópias são apagadas
+(function(){ const s0 = sb.auth.signOut.bind(sb.auth); sb.auth.signOut = async (...a) => { await cacheNoTempo(cacheApagarTudo(), 3500); return s0(...a); }; })();
 
 /* =================== Topo (avisos e usuário) e tela Início =================== */
 const PERFIL_TXT = { diretoria:'Diretoria', administrativo:'Administrativo', projetos:'Projetos', servicos:'Serviços', tecnico:'Técnico', agente:'Agente (Claude)' };
@@ -8628,7 +8676,9 @@ const QTD_TIPOS = [['unid', 'por unidade ×'], ['cada', '1 a cada'], ['fixo', 'f
    por trás, alguns segundos depois de entrar no ERP — ao abrir o Express ele já está pronto. */
 function expCarregaProd(){
   if(EXP.prod) return Promise.resolve();
-  return EXP._pp || (EXP._pp = tudo(() => sb.from('produtos').select('id,codigo,descricao,preco,tipo,unidade,ativo').order('id')).then(r => { EXP._pp = null; if(r.error) return;
+  /* 11/12: materiais guardados neste aparelho — só baixa de novo quando o banco diz que a lista mudou (mod/02c_cache_tabelas.js, script 140) */
+  const busca = () => tudo(() => sb.from('produtos').select('id,codigo,descricao,preco,tipo,unidade,ativo').order('id'));
+  return EXP._pp || (EXP._pp = (typeof cacheLista === 'function' ? cacheLista('produtos', busca) : busca()).then(r => { EXP._pp = null; if(r.error) return;
     EXP.prod = Object.fromEntries((r.data || []).map(p => [p.codigo, p])); EXP.porId = Object.fromEntries((r.data || []).map(p => [p.id, p])); }, () => { EXP._pp = null; }));
 }
 async function expCarrega(forcar){
