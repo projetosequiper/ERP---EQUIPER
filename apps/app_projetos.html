@@ -13777,7 +13777,11 @@ var caixaPerguntar = (msg, o) => caixaDialogo(Object.assign({titulo: "Informe", 
     x = Math.max(8, Math.min(window.innerWidth - w - 8, x)); y = Math.max(8, Math.min(window.innerHeight - h - 8, y));
     j.style.left = x + 'px'; j.style.top = y + 'px';
   }
+  // 10/12 (Marcelo): dentro do ERP, no computador, o botão abre a calculadora do topo do ERP (a mesma de todas as telas, em janela própria,
+  // que fica aberta ao entrar no Dimensionamento); fora do ERP ou no celular, continua esta.
+  function calcDoErp(){ try{ var t = window.top; return t !== window && typeof t.calcAbre === 'function' && typeof t.calcNaPagina === 'function' && t.document.getElementById('btnCalc') && !t.calcNaPagina() ? t : null; }catch(e){ return null; } }
   function abrirCalculadora(){
+    var erp = calcDoErp(); if(erp){ try{ erp.calcAbre(); return; }catch(e){} }
     if(calcFora()){ try{ calcPip.focus(); }catch(e){} return; }       // está na janela própria: traz ela para a frente
     var j = calcDoc().getElementById('calcJanela');
     if(j){ var abrir = j.hidden; j.hidden = !abrir; if(abrir){ calcDesenharTeclas(); calcDesenharTela(); calcPosicionar(); try{ j.focus({preventScroll:true}); }catch(e){} } calcMarcarBotao(); return; }

@@ -2735,30 +2735,101 @@ const calcCient = () => [['ang', CALC.ang === 'deg' ? 'DEG' : 'RAD', 'a', 'Ângu
   ['ex','eˣ'],['10x','10ˣ'],['exp','EXP','',CALC.rpn ? 'Y × 10^X' : '× 10 elevado a'],['x3','x³'],['cbrt','∛x']];
 const calcTecla = ([k, r, c = '', t = '']) => `<button class="calc-k ${c}" data-k="${esc(k)}"${t ? ` title="${esc(t)}"` : ''}>${esc(r)}</button>`;
 
+/* ---------- janela própria (10/12, Marcelo: "não consigo levá-la para outro monitor") ----------
+   No computador, o botão do topo (ao lado do nome, em todas as telas, também em Projetos) abre a calculadora numa janela só dela:
+   o Picture-in-Picture de documento (Chrome/Edge: fica por cima e vai para outra tela) ou, sem ele, uma janela comum do navegador.
+   O próprio #calc é levado para lá (os botões e o teclado continuam ligados) e volta para a página quando a janela fecha.
+   Bloqueada a janela, ou no celular, abre na página como antes. A janela é da página principal: fica aberta ao trocar de tela. */
+const calcFora = () => !!(CALC.win && !CALC.win.closed);
+const calcEl = () => calcFora() ? CALC.win.document.getElementById('calc') : document.getElementById('calc');
+const calcQ = s => { const el = calcEl(); return !el ? null : s === '#calc' ? el : el.querySelector(s); };
+function calcNaPagina(){ return innerWidth <= 700 || (matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches); }
+const CALC_CSS_FORA = `html,body{margin:0;background:#121214;min-height:100%}
+#calc.fora,#calc.fora.cient{position:static!important;left:auto!important;right:auto!important;top:auto!important;bottom:auto!important;width:auto!important;max-height:none!important;
+  border-radius:0!important;box-shadow:none!important;overflow:visible!important;padding:10px!important;box-sizing:border-box}
+#calc.fora .calc-cab{cursor:default}#calc.fora .calc-corpo{flex-direction:row;gap:10px}#calc.fora .calc-base{width:298px;flex:0 0 298px}
+#calc.fora .calc-cient{grid-template-rows:repeat(5,1fr)}#calc.fora .calc-cient .calc-k{min-height:0;font-size:14px}#calc.fora .calc-k{min-height:46px}
+#calc.fora .calc-base .calc-k.m{min-height:30px}#calc.fora .calc-visor{min-height:104px}
+.calc-msg{margin:6px 0 0;padding:6px 10px;border-radius:10px;background:#1f3d27;color:#c9f2d3;font-size:12px;text-align:center}`;
 function montaCalc(){
   calcCarrega();
   const b = $('#btnCalc'); if(!b) return;
-  b.innerHTML = ico('calc');
-  b.onclick = ev => { ev.stopPropagation(); CALC.aberta ? calcFecha() : calcAbre(); };
+  b.innerHTML = ico('calc'); b.title = 'Calculadora (abre numa janela própria, que pode ir para outra tela)';
+  b.onclick = ev => { ev.stopPropagation(); calcFora() ? calcFrente() : CALC.aberta ? calcFecha() : calcAbre(); };
   calcLiga();
 }
-function calcAbre(){
+function calcFrente(){ try{ CALC.win.focus(); }catch(e){} }   // já está na janela própria: traz para a frente
+async function calcAbre(){
+  if(calcFora()) return calcFrente();
   CALC.aberta = true; $('#btnCalc').classList.add('on');
-  const el = $('#calc'); el.classList.remove('hidden'); calcMonta(); calcPosiciona();
+  const el = $('#calc'), soltar = !calcNaPagina();
+  if(soltar) el.style.visibility = 'hidden';                 // mede sem aparecer na página
+  el.classList.remove('hidden'); calcMonta(); calcPosiciona();
+  if(soltar){
+    const ok = await calcSolta();
+    el.style.visibility = '';
+    if(ok) return;
+    if(CALC.aberta) toast('O navegador não deixou abrir a janela da calculadora: ela abriu aqui na página. Para levá-la a outra tela, libere as janelas (pop-ups) deste site.');
+  }
   el.focus({ preventScroll: true });
 }
-function calcFecha(){ CALC.aberta = false; $('#calc').classList.add('hidden'); $('#btnCalc').classList.remove('on'); }
+async function calcSolta(){
+  const el = $('#calc'); if(!el) return false;
+  const w = Math.ceil(el.offsetWidth), h = Math.ceil(el.offsetHeight);
+  let win = null;
+  try{ if(window.documentPictureInPicture && documentPictureInPicture.requestWindow) win = await documentPictureInPicture.requestWindow({ width: w, height: h }); }catch(e){ win = null; }
+  if(!win){
+    try{ win = window.open('', 'calcEquiperErp', `popup=yes,width=${w},height=${h}`); }catch(e){ win = null; }
+    if(!win) return false;
+    try{ win.document.open(); win.document.write('<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><title>Calculadora</title></head><body></body></html>'); win.document.close(); }
+    catch(e){ try{ win.close(); }catch(x){} return false; }
+  }
+  if(!CALC.aberta){ try{ win.close(); }catch(e){} return false; }   // fechou enquanto a janela abria
+  const d = win.document; d.title = 'Calculadora · ERP Equiper';
+  document.querySelectorAll('style, link[rel="stylesheet"]').forEach(s => d.head.appendChild(s.cloneNode(true)));
+  const st = d.createElement('style'); st.textContent = CALC_CSS_FORA; d.head.appendChild(st);
+  CALC.casa = el.parentNode; CALC.win = win;
+  el.classList.add('fora'); el.style.left = el.style.top = el.style.right = '';
+  d.body.appendChild(el);
+  win.addEventListener('pagehide', () => calcVolta());
+  try{ el.focus({ preventScroll: true }); }catch(e){}
+  return true;
+}
+function calcVolta(){   // a janela própria fechou: a calculadora volta (escondida) para a página
+  if(!CALC.win) return;
+  const el = CALC.win.document && CALC.win.document.getElementById('calc'); CALC.win = null;
+  if(el){ el.classList.remove('fora'); (CALC.casa || document.body).appendChild(el); el.classList.add('hidden'); }
+  CALC.aberta = false; const b = $('#btnCalc'); if(b) b.classList.remove('on');
+}
+function calcAjustaJanela(){   // trocou básica/científica ou abriu o histórico: a janela própria acompanha o tamanho
+  if(!calcFora()) return; const w = CALC.win, el = calcEl(); if(!el) return;
+  const lw = CALC.modo === 'cientifica' ? 646 : 318;
+  el.style.width = lw + 'px'; const lh = el.offsetHeight; el.style.width = '';
+  const dw = lw - w.innerWidth, dh = lh - w.innerHeight;
+  if(Math.abs(dw) > 4 || Math.abs(dh) > 4) try{ w.resizeBy(dw, dh); }catch(e){}
+}
+function calcAviso(t){   // na janela própria o aviso aparece nela (o da página pode estar na outra tela)
+  if(!calcFora()) return toast(t);
+  const el = calcEl(); let m = el.querySelector('.calc-msg');
+  if(!m){ m = el.ownerDocument.createElement('div'); m.className = 'calc-msg'; el.appendChild(m); }
+  m.textContent = t; clearTimeout(m._t); m._t = setTimeout(() => m.remove(), 2600);
+}
+function calcFecha(){
+  if(calcFora()){ const w = CALC.win; calcVolta(); try{ w.close(); }catch(e){} return; }
+  CALC.aberta = false; $('#calc').classList.add('hidden'); $('#btnCalc').classList.remove('on');
+}
 function calcPosiciona(){
-  const el = $('#calc'); if(innerWidth <= 700){ el.style.left = el.style.top = el.style.right = ''; return; }
+  const el = calcQ('#calc'); if(!el) return;
+  if(calcFora() || innerWidth <= 700){ el.style.left = el.style.top = el.style.right = ''; return; }
   if(CALC.pos){ const w = el.offsetWidth, h = el.offsetHeight;
     el.style.left = Math.min(Math.max(8, CALC.pos.x), innerWidth - w - 8) + 'px'; el.style.top = Math.min(Math.max(8, CALC.pos.y), Math.max(8, innerHeight - h - 8)) + 'px'; el.style.right = 'auto'; return; }
   const r = $('#btnCalc').getBoundingClientRect();
   el.style.left = 'auto'; el.style.top = (r.bottom + 10) + 'px'; el.style.right = Math.max(8, innerWidth - r.right) + 'px';
 }
 function calcMonta(){
-  const el = $('#calc'), cient = CALC.modo === 'cientifica';
+  const el = calcQ('#calc'), cient = CALC.modo === 'cientifica';
   el.classList.toggle('cient', cient); el.classList.toggle('rpn', CALC.rpn);
-  el.innerHTML = `<div class="calc-cab" title="Arraste para mudar de lugar">
+  el.innerHTML = `<div class="calc-cab"${calcFora() ? '' : ' title="Arraste para mudar de lugar"'}>
       <div class="calc-seg"><button data-modo="basica" class="${cient ? '' : 'on'}">Básica</button><button data-modo="cientifica" class="${cient ? 'on' : ''}">Científica</button></div>
       <button class="calc-rpn ${CALC.rpn ? 'on' : ''}" id="calcRpn" title="RPN: digite o número, ENTER, o outro número e a operação (como a HP 12C)">RPN</button>
       <button class="calc-bt" id="calcHistBt" title="Histórico">${ico('relogio')}</button>
@@ -2769,20 +2840,20 @@ function calcMonta(){
     <div class="calc-corpo">${cient ? `<div class="calc-cient">${calcCient().map(calcTecla).join('')}</div>` : ''}
       <div class="calc-base ${CALC.rpn ? 'r' : ''}">${(CALC.rpn ? CALC_RPN : CALC_BASE).map(calcTecla).join('')}</div></div>`;
   el.querySelectorAll('[data-k]').forEach(b => b.onclick = () => calcAperta(b.dataset.k));
-  el.querySelectorAll('[data-modo]').forEach(b => b.onclick = () => { if(CALC.modo === b.dataset.modo) return; CALC.modo = b.dataset.modo; calcSalva(); calcMonta(); calcPosiciona(); });
-  $('#calcRpn').onclick = () => { const v = calcValor(), ok = typeof v === 'number' && isFinite(v);
+  el.querySelectorAll('[data-modo]').forEach(b => b.onclick = () => { if(CALC.modo === b.dataset.modo) return; CALC.modo = b.dataset.modo; calcSalva(); calcMonta(); calcPosiciona(); calcAjustaJanela(); });
+  calcQ('#calcRpn').onclick = () => { const v = calcValor(), ok = typeof v === 'number' && isFinite(v);
     CALC.rpn = !CALC.rpn; calcSalva();
     if(CALC.rpn){ CALC.X = ok ? v : 0; CALC.Y = CALC.Z = CALC.T = 0; CALC.ent = null; CALC.lift = true; }
     else { aLimpa(); if(ok && v !== 0){ CALC.res = v; CALC.fim = true; CALC.exprFeita = ''; } }
-    CALC.erro = ''; calcMonta(); };
-  $('#calcHistBt').onclick = () => { CALC.verHist = !CALC.verHist; $('#calcHist').classList.toggle('hidden', !CALC.verHist); calcVisor(); calcPosiciona(); };
-  $('#calcFechar').onclick = calcFecha;
-  $('#calcCopiar').onclick = calcCopia;
-  $('#calcInserir').onclick = calcInsere;
+    CALC.erro = ''; calcMonta(); calcAjustaJanela(); };
+  calcQ('#calcHistBt').onclick = () => { CALC.verHist = !CALC.verHist; calcQ('#calcHist').classList.toggle('hidden', !CALC.verHist); calcVisor(); calcPosiciona(); calcAjustaJanela(); };
+  calcQ('#calcFechar').onclick = calcFecha;
+  calcQ('#calcCopiar').onclick = calcCopia;
+  calcQ('#calcInserir').onclick = calcInsere;
   calcVisor();
 }
 function calcVisor(){
-  const v = $('#calcVisor'); if(!v) return;
+  const v = calcQ('#calcVisor'); if(!v) return;
   const ind = `<div class="calc-ind">${CALC.mem ? `<span title="Memória: ${esc(calcFmt(CALC.mem))}">M</span>` : ''}${CALC.modo === 'cientifica' ? `<span>${CALC.ang === 'deg' ? 'DEG' : 'RAD'}</span>` : ''}${CALC.rpn ? '<span>RPN</span>' : ''}</div>`;
   if(CALC.rpn){
     const lin = (r, x) => `<div class="calc-pl"><span>${r}</span><b>${esc(calcFmt(x))}</b></div>`;
@@ -2802,43 +2873,44 @@ function calcVisor(){
   const res = v.querySelector('.calc-res'); res.style.fontSize = '';
   const tam = res.textContent.length; if(tam > 14) res.style.fontSize = Math.max(18, 34 - (tam - 14) * 1.4) + 'px';
   // histórico
-  const h = $('#calcHist');
+  const h = calcQ('#calcHist');
   if(h && CALC.verHist){
     h.innerHTML = CALC.hist.length ? CALC.hist.map((x, i) => `<div class="calc-h" data-h="${i}" title="Usar este resultado"><span>${esc(x.e)} =</span><b>${esc(calcFmt(x.v))}</b></div>`).join('')
       + '<button class="calc-hl" id="calcHistLimpa">Limpar histórico</button>' : '<div class="calc-hv">Nenhuma conta ainda.</div>';
     h.querySelectorAll('[data-h]').forEach(d => d.onclick = () => { const x = CALC.hist[+d.dataset.h]; if(!x) return; CALC.rpn ? rPoe(x.v) : aValor(x.v); calcVisor(); });
-    const l = $('#calcHistLimpa'); if(l) l.onclick = () => { CALC.hist = []; calcSalva(); calcVisor(); };
+    const l = calcQ('#calcHistLimpa'); if(l) l.onclick = () => { CALC.hist = []; calcSalva(); calcVisor(); };
   }
   // "Inserir no campo"
-  const ins = $('#calcInserir'), alvo = CALC.alvo && document.body.contains(CALC.alvo) && CALC.alvo.offsetParent !== null ? CALC.alvo : null;
+  const ins = calcQ('#calcInserir'), alvo = CALC.alvo && CALC.alvo.isConnected && CALC.alvo.offsetParent !== null ? CALC.alvo : null;
   if(ins){ ins.disabled = !alvo; ins.title = alvo ? 'Põe o resultado em: ' + calcRotulo(alvo) : 'Clique antes no campo do ERP onde quer pôr o valor'; }
 }
 function calcRotulo(el){
-  const lab = el.closest('label'); let t = lab ? [...lab.childNodes].filter(n => n.nodeType === 3).map(n => n.textContent).join(' ').trim() : '';
-  return (t || el.placeholder || el.getAttribute('aria-label') || 'campo').replace(/\s+/g, ' ').slice(0, 60);
+  const lab = el.closest('label') || (el.labels && el.labels[0]); let t = lab ? [...lab.childNodes].filter(n => n.nodeType === 3).map(n => n.textContent).join(' ').trim() : '';
+  return (t || el.getAttribute('title') || el.placeholder || el.getAttribute('aria-label') || 'campo').replace(/\s+/g, ' ').slice(0, 60);
 }
 async function calcCopia(){
   const v = calcValor(); if(typeof v !== 'number' || !isFinite(v)) return;
   const t = calcPlano(v);
-  try{ await navigator.clipboard.writeText(t); }
-  catch(e){ const a = document.createElement('textarea'); a.value = t; a.style.cssText = 'position:fixed;opacity:0'; document.body.appendChild(a); a.select(); try{ document.execCommand('copy'); }catch(x){} a.remove(); }
-  toast('Copiado: ' + t); $('#calc').focus({ preventScroll: true });
+  const el = calcQ('#calc'), d = el ? el.ownerDocument : document, w = d.defaultView || window;   // na janela própria, copia por ela (é a que está em foco)
+  try{ await w.navigator.clipboard.writeText(t); }
+  catch(e){ const a = d.createElement('textarea'); a.value = t; a.style.cssText = 'position:fixed;opacity:0'; d.body.appendChild(a); a.select(); try{ d.execCommand('copy'); }catch(x){} a.remove(); }
+  calcAviso('Copiado: ' + t); if(el) el.focus({ preventScroll: true });
 }
 function calcInsere(){
-  const el = CALC.alvo; if(!el || !document.body.contains(el) || el.disabled || el.readOnly) return toast('Clique antes no campo do ERP onde quer pôr o valor.');
+  const el = CALC.alvo; if(!el || !el.isConnected || el.disabled || el.readOnly) return calcAviso('Clique antes no campo do ERP onde quer pôr o valor.');
   if(!CALC.rpn && !CALC.fim && !aIgual()) return calcVisor();
   const v = calcValor(); if(typeof v !== 'number' || !isFinite(v)) return;
   const t = el.type === 'number' ? String(Number(v.toPrecision(13))) : calcPlano(v);
-  el.value = t; el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true }));
-  calcVisor(); toast(`${t} inserido em “${calcRotulo(el)}”.`);
+  const Ev = (el.ownerDocument.defaultView || window).Event;   // o campo pode estar no Dimensionamento ou num app (outro documento)
+  el.value = t; el.dispatchEvent(new Ev('input', { bubbles: true })); el.dispatchEvent(new Ev('change', { bubbles: true }));
+  calcVisor(); calcAviso(`${t} inserido em “${calcRotulo(el)}”.`);
 }
 // teclado, arrastar e o último campo usado — liga uma vez só
 function calcLiga(){
-  const el = $('#calc'); if(!el || calcLiga.feito) return; calcLiga.feito = true;
-  document.addEventListener('focusin', ev => { const t = ev.target;   // lembra o último campo do ERP em que a pessoa clicou (para "Inserir no campo")
-    if(!(t instanceof HTMLInputElement) || t.closest('#calc') || t.closest('#login')) return;
-    if(['text','number','tel',''].includes(t.type) && !t.readOnly && !t.disabled && t.id !== 'busca'){ CALC.alvo = t; if(CALC.aberta) calcVisor(); } });
-  addEventListener('resize', () => { if(CALC.aberta) calcPosiciona(); });
+  const el = calcQ('#calc'); if(!el || calcLiga.feito) return; calcLiga.feito = true;
+  calcVigia(document);
+  addEventListener('resize', () => { if(CALC.aberta && !calcFora()) calcPosiciona(); });
+  addEventListener('pagehide', () => { if(calcFora()) try{ CALC.win.close(); }catch(e){} });   // saiu do ERP: a janela da calculadora fecha junto
   el.addEventListener('mousedown', ev => { if(ev.target.closest('button')){ ev.preventDefault(); el.focus({ preventScroll: true }); } });   // a tecla não "rouba" o foco: o teclado continua na calculadora
   el.addEventListener('keydown', ev => {
     if(ev.altKey) return;
@@ -2855,12 +2927,23 @@ function calcLiga(){
     const b = el.querySelector(`[data-k="${CSS.escape(k === '=' && CALC.rpn ? 'enter' : k)}"]`); if(b){ b.classList.add('apertada'); setTimeout(() => b.classList.remove('apertada'), 110); }
   });
   let arr = null;
-  el.addEventListener('pointerdown', ev => { if(innerWidth <= 700 || !ev.target.closest('.calc-cab') || ev.target.closest('button')) return;
+  el.addEventListener('pointerdown', ev => { if(calcFora() || innerWidth <= 700 || !ev.target.closest('.calc-cab') || ev.target.closest('button')) return;
     const r = el.getBoundingClientRect(); arr = { dx: ev.clientX - r.left, dy: ev.clientY - r.top }; el.setPointerCapture(ev.pointerId); el.classList.add('arrastando'); });
   el.addEventListener('pointermove', ev => { if(!arr) return; CALC.pos = { x: ev.clientX - arr.dx, y: ev.clientY - arr.dy }; calcPosiciona(); });
   const solta = () => { if(!arr) return; arr = null; el.classList.remove('arrastando'); };
   el.addEventListener('pointerup', solta); el.addEventListener('pointercancel', solta);
 }
+
+// lembra o último campo em que a pessoa clicou (para "Inserir no campo"), também dentro do Dimensionamento e dos apps (iframes do mesmo site)
+function calcVigia(doc){
+  if(!doc || doc.__calcVigia) return; doc.__calcVigia = true;
+  doc.addEventListener('focusin', ev => { const t = ev.target;
+    if(!t || t.tagName !== 'INPUT' || t.closest('#calc') || t.closest('#login')) return;
+    if(['text','number','tel',''].includes(t.type) && !t.readOnly && !t.disabled && t.id !== 'busca'){ CALC.alvo = t; if(CALC.aberta) calcVisor(); } });
+  doc.addEventListener('load', ev => { if(ev.target && ev.target.tagName === 'IFRAME') calcVigiaFrame(ev.target); }, true);
+  doc.querySelectorAll('iframe').forEach(calcVigiaFrame);
+}
+function calcVigiaFrame(f){ try{ const d = f.contentDocument; if(d) calcVigia(d); }catch(e){} }
 
 /* =================== Início · fluxograma vivo do ERP ===================
    Ciclo: Vendas → Projetos → Equipamentos → Serviços → Financeiro → Relatórios → (decisões) Vendas.
@@ -3752,8 +3835,8 @@ function escolherSetor(inicial){
 /* ---------- Setor em app: tela cheia, sem o menu do ERP ---------- */
 (function(){ const st = document.createElement('style'); st.textContent =
   'body.modoApp #menu{display:none!important}body.modoApp #appWrap{left:0!important}body.modoApp #btnMenu{display:none!important}' +
-  // nas bases Serviços, Projetos, Técnico e Oficina a barra do topo fica só com a marca, a área (para trocar) e a conta — nada que leve para dentro do ERP
-  'body.modoApp #btnVoltar,body.modoApp #btnInicio,body.modoApp #btnBusca,body.modoApp #btnCalc,body.modoApp #btnChat,body.modoApp #btnSino,body.modoApp .topo h1,body.modoApp .topo .amb,body.modoApp .hd-dir .hd-sep{display:none!important}' +
+  // nas bases Serviços, Projetos, Técnico e Oficina a barra do topo fica só com a marca, a área (para trocar), a calculadora (10/12, Marcelo: ao lado do nome, em todas as telas) e a conta — nada que leve para dentro do ERP
+  'body.modoApp #btnVoltar,body.modoApp #btnInicio,body.modoApp #btnBusca,body.modoApp #btnChat,body.modoApp #btnSino,body.modoApp .topo h1,body.modoApp .topo .amb,body.modoApp .hd-dir .hd-sep{display:none!important}' +
   'body.modoApp .setorChip span{display:inline!important}' +
   // a marca (a mesma do aplicativo de Serviços) fica sempre na barra de cima, também no celular; sem o texto pequeno embaixo
   'body.modoApp .topo .marca{display:flex!important}.topo .marca small{display:none!important}@media (max-width:860px){.topo .marca img{height:30px!important}body.modoApp .setorChip{margin-left:6px}}' +
