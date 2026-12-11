@@ -390,6 +390,23 @@ const CALC_CSS_FORA = `html,body{margin:0;background:#121214;min-height:100%}
 #calc.fora .calc-cient{grid-template-rows:repeat(5,1fr)}#calc.fora .calc-cient .calc-k{min-height:0;font-size:14px}#calc.fora .calc-k{min-height:46px}
 #calc.fora .calc-base .calc-k.m{min-height:30px}#calc.fora .calc-visor{min-height:104px}
 .calc-msg{margin:6px 0 0;padding:6px 10px;border-radius:10px;background:#1f3d27;color:#c9f2d3;font-size:12px;text-align:center}`;
+// (10/12, Marcelo: "quando arrasto para a outra tela aparece essas barras laterais, parece que ela ficou maior do que a janela")
+// Na janela própria do ERP a calculadora ocupa a janela e as teclas acompanham o tamanho dela. Antes as teclas tinham tamanho fixo:
+// noutra tela (outra escala do Windows, ou o Chrome limitando a janela por cima) a janela ficava menor que a calculadora e surgiam barras de rolagem.
+const CALC_CSS_ENCHE = `html,body{height:100%;overflow:hidden}
+#calc.fora.enche{height:100vh;display:flex;flex-direction:column;overflow:hidden!important}
+#calc.fora.enche .calc-corpo{flex:1 1 auto;min-height:0}
+#calc.fora.enche .calc-base{flex:1 1 0;width:auto;min-width:0;grid-template-rows:auto;grid-auto-rows:minmax(0,1fr)}
+#calc.fora.enche.cient .calc-cient{flex:1 1 0;min-width:0;grid-template-rows:repeat(5,minmax(0,1fr))}
+#calc.fora.enche.cient .calc-base{flex:1.25 1 0}
+#calc.fora.enche .calc-k,#calc.fora.enche .calc-cient .calc-k,#calc.fora.enche.cient .calc-base .calc-k:not(.m){min-height:0}
+#calc.fora.enche .calc-base .calc-k.m{min-height:24px}
+#calc.fora.enche .calc-visor{flex:none;min-height:min(104px,18vh)}
+#calc.fora.enche .calc-hist{flex:none;max-height:min(170px,24vh)}
+#calc.fora.enche .calc-cab{min-width:0;gap:min(6px,1.8vw)}
+#calc.fora.enche .calc-seg button,#calc.fora.enche .calc-rpn{padding-left:min(10px,2.2vw);padding-right:min(10px,2.2vw);font-size:min(12px,4.2vw)}
+#calc.fora.enche .calc-bt{width:min(30px,9vw);min-width:0}
+#calc.fora.enche .calc-acoes button{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;font-size:min(12px,4vw)}`;
 function montaCalc(){
   calcCarrega();
   const b = $('#btnCalc'); if(!b) return;
@@ -426,9 +443,9 @@ async function calcSolta(){
   if(!CALC.aberta){ try{ win.close(); }catch(e){} return false; }   // fechou enquanto a janela abria
   const d = win.document; d.title = 'Calculadora · ERP Equiper';
   document.querySelectorAll('style, link[rel="stylesheet"]').forEach(s => d.head.appendChild(s.cloneNode(true)));
-  const st = d.createElement('style'); st.textContent = CALC_CSS_FORA; d.head.appendChild(st);
+  const st = d.createElement('style'); st.textContent = CALC_CSS_FORA + '\n' + CALC_CSS_ENCHE; d.head.appendChild(st);
   CALC.casa = el.parentNode; CALC.win = win;
-  el.classList.add('fora'); el.style.left = el.style.top = el.style.right = '';
+  el.classList.add('fora', 'enche'); el.style.left = el.style.top = el.style.right = '';
   d.body.appendChild(el);
   win.addEventListener('pagehide', () => calcVolta());
   try{ el.focus({ preventScroll: true }); }catch(e){}
@@ -437,14 +454,15 @@ async function calcSolta(){
 function calcVolta(){   // a janela própria fechou: a calculadora volta (escondida) para a página
   if(!CALC.win) return;
   const el = CALC.win.document && CALC.win.document.getElementById('calc'); CALC.win = null;
-  if(el){ el.classList.remove('fora'); (CALC.casa || document.body).appendChild(el); el.classList.add('hidden'); }
+  if(el){ el.classList.remove('fora', 'enche'); (CALC.casa || document.body).appendChild(el); el.classList.add('hidden'); }
   CALC.aberta = false; const b = $('#btnCalc'); if(b) b.classList.remove('on');
 }
 function calcAjustaJanela(){   // trocou básica/científica ou abriu o histórico: a janela própria acompanha o tamanho
   if(CALC.solo) return calcSoloAjusta();
   if(!calcFora()) return; const w = CALC.win, el = calcEl(); if(!el) return;
   const lw = CALC.modo === 'cientifica' ? 646 : 318;
-  el.style.width = lw + 'px'; const lh = el.offsetHeight; el.style.width = '';
+  el.classList.remove('enche'); el.style.setProperty('width', lw + 'px', 'important');   // mede o tamanho natural (sem esticar para a janela)
+  const lh = el.offsetHeight; el.style.removeProperty('width'); el.classList.add('enche');
   const dw = lw - w.innerWidth, dh = lh - w.innerHeight;
   if(Math.abs(dw) > 4 || Math.abs(dh) > 4) try{ w.resizeBy(dw, dh); }catch(e){}
 }
