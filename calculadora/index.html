@@ -60,6 +60,21 @@ body{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Helve
   .calc-cient{grid-template-rows:none}.calc-cient .calc-k{min-height:32px;font-size:13px}.calc-k{min-height:50px}.calc-visor{min-height:92px}
   #calc.cient .calc-base .calc-k:not(.m){min-height:42px}#calc.cient .calc-acoes{margin:6px 0}
 }
+/* (10/12, Marcelo: "um 3d nela para ela soltar da tela") corpo em relevo, visor fundo (LCD) e teclas que afundam ao apertar */
+#calc{background:linear-gradient(160deg,#36363c 0%,#1c1c1f 42%,#0f0f11 100%);border:1px solid #000;box-shadow:inset 1px 1px 0 rgba(255,255,255,.13),inset -2px -3px 0 rgba(0,0,0,.65),0 30px 60px rgba(0,0,0,.55),0 10px 18px rgba(0,0,0,.4)}
+#calc .calc-visor{background:linear-gradient(180deg,#05150c,#0c2c19);border-color:#000;box-shadow:inset 0 5px 12px rgba(0,0,0,.9),inset 0 -1px 0 rgba(255,255,255,.07)}
+#calc .calc-res,#calc .calc-pl b{color:#c8ffd9;text-shadow:0 0 7px rgba(140,255,180,.45)}
+#calc .calc-res.apag{color:#5f9a75;text-shadow:none}#calc .calc-res.err{color:#ff7a7a;text-shadow:none}
+#calc .calc-expr{color:#7fb894}#calc .calc-fant{color:#3d6b4e}#calc .calc-pl span,#calc .calc-xl{color:#4b7a5c}
+#calc .calc-k{background:linear-gradient(180deg,#48484f,#2b2b30);box-shadow:0 4px 0 #111114,0 6px 9px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.18);transform:translateY(-2px);transition:transform .06s,box-shadow .06s,filter .08s}
+#calc .calc-k.f,#calc .calc-k.o{background:linear-gradient(180deg,#55555d,#36363c)}
+#calc .calc-k.o{color:#ff5c5c}
+#calc .calc-k.ig{background:linear-gradient(180deg,#ff3d43,#c0080f);box-shadow:0 4px 0 #6d0005,0 6px 9px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.35)}
+#calc .calc-k.m{background:linear-gradient(180deg,#2a2a2f,#1b1b1e);border-color:#000;box-shadow:0 3px 0 #0a0a0b,inset 0 1px 0 rgba(255,255,255,.1)}
+#calc .calc-cient .calc-k{background:linear-gradient(180deg,#36363c,#222226)}
+#calc .calc-k:active,#calc .calc-k.apertada{transform:translateY(2px);filter:brightness(1.12);box-shadow:0 1px 0 #111114,inset 0 2px 5px rgba(0,0,0,.6)}
+#calc .calc-k.ig:active,#calc .calc-k.ig.apertada{box-shadow:0 1px 0 #6d0005,inset 0 2px 5px rgba(0,0,0,.45)}
+#calc .calc-base,#calc .calc-cient{row-gap:9px}
 /* avulsa */
 #calc.solo.fora{margin:0 auto;max-width:318px}#calc.solo.fora.cient{max-width:646px}
 /* celular (tela de toque): a calculadora ocupa a tela toda e as teclas crescem até o fim */
@@ -75,6 +90,11 @@ body{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Helve
 #calc.solo:not(.fora) .calc-visor{min-height:110px;display:flex;flex-direction:column;justify-content:flex-end}
 #calc.solo:not(.fora) .calc-res{font-size:42px}
 #calc.solo:not(.fora) .calc-hist{max-height:30vh}
+/* instalada no computador (janela): a científica fica ao lado da básica, as duas crescendo com a janela */
+#calc.solo.janela.cient .calc-corpo{flex-direction:row;gap:10px}
+#calc.solo.janela.cient .calc-cient{flex:1 1 0;grid-template-rows:repeat(5,1fr)}
+#calc.solo.janela.cient .calc-base{flex:1.25 1 0}
+#calc.solo.janela .calc-hist{max-height:24vh}
 </style>
 </head>
 <body>
@@ -578,7 +598,11 @@ const calcToque = () => matchMedia('(pointer: coarse)').matches && !matchMedia('
 function calcSoloInicia(){
   CALC.solo = true; calcCarrega(); CALC.aberta = true;
   const el = $('#calc');
-  if(!calcToque()){ const st = document.createElement('style'); st.textContent = CALC_CSS_FORA; document.head.appendChild(st); el.classList.add('fora'); }
+  // (10/12, Marcelo: "margens estranhas") instalada no computador: ocupa a janela inteira e as teclas acompanham o tamanho dela
+  // (o Windows nem sempre deixa a janela encolher até a calculadora, e sobravam faixas dos lados). No navegador comum continua o cartão no meio.
+  const janela = !calcToque() && ['standalone', 'window-controls-overlay', 'minimal-ui'].some(m => matchMedia(`(display-mode: ${m})`).matches);
+  if(janela) el.classList.add('janela');
+  else if(!calcToque()){ const st = document.createElement('style'); st.textContent = CALC_CSS_FORA; document.head.appendChild(st); el.classList.add('fora'); }
   el.classList.remove('hidden'); calcMonta(); calcLiga();
   el.focus({ preventScroll: true });
   calcSoloAjusta();
