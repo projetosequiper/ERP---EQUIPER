@@ -2291,6 +2291,7 @@ function montaTopo(){
   document.addEventListener('click', ev => { if(!ev.target.closest('#drop')) fecharDrop(); });
   clearInterval(ST.tSino); ST.tSino = setInterval(atualizaSino, 120000);
 }
+document.addEventListener('visibilitychange', () => { if(!document.hidden && ST._sinoAtrasado) atualizaSino(); });
 /* ---------- app instalável (PWA) ---------- */
 let _pedidoInstalar = null;
 window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); _pedidoInstalar = e; });
@@ -2407,12 +2408,20 @@ async function atualizaSino(){
   if(!ST.eu) return;
   // (18/11) dentro de um aplicativo (Serviços, Projetos, Técnico, Oficina) ou na escolha da base o sino não aparece: não gasta ~25 consultas ao banco
   if(typeof setorEmApp === 'function' && (setorEmApp() || ST._escolhendo)) return;
+  // (11/12) aba ou janela escondida (minimizada, outra aba na frente) não consulta: atualiza assim que voltar a aparecer
+  if(document.hidden){ ST._sinoAtrasado = true; return; }
+  ST._sinoAtrasado = false;
   const p = ST.eu.perfil, l = LETRA[p], hoje = hojeISO(), itens = [], jobs = [];
   if(ST.fila.length && l !== 'T') itens.push({ ord:1, aba:'fila', ic:'fila', txt:`<b>${ST.fila.length}</b> cadastro(s) esperando aprovação` });
   if(nivelTela('chat') >= 1) jobs.push(contaChatNaoLidas().then(n => { marcaChatN(n); if(n) itens.push({ ord:2, aba:'chat', ic:'chat', txt:`<b>${n}</b> mensagem(ns) não lida(s) no chat` }); }));
   if('DAS'.includes(l)) jobs.push(sb.from('atividades_servico').select('id,status').eq('os_situacao', 'a_decidir').then(r => { const n = (r.data || []).filter(a => a.status !== 'inativo').length; if(n) itens.push({ ord:3, aba:'sv_os', ic:'sv_os', txt:`<b>${n}</b> OS para decidir (cobrar?)` }); }));
-  if('DA'.includes(l)) jobs.push(sb.from('receber_geral').select('valor,situacao,vencimento').then(r => { const v = (r.data || []).filter(x => !['recebido','nao_liberado','cancelado'].includes(x.situacao) && x.vencimento && x.vencimento < hoje);
-    if(v.length) itens.push({ ord:4, aba:'fn_receber', ic:'alerta', txt:`<b>${v.length}</b> título(s) vencido(s) · ${R$(v.reduce((s, x) => s + Number(x.valor), 0))}` }); }));
+  /* 11/12 (aviso do Supabase: saída de dados acima da cota; Júlio: "Sim, os dois"): o banco conta as vencidas e soma (script 139) —
+     antes vinha a lista inteira (~108 KB) a cada 2 minutos. Sem a função no banco, faz como antes. */
+  if('DA'.includes(l)) jobs.push((async () => { let n = 0, tot = 0;
+    try{ const r = await sb.rpc('sino_vencidos', { p_hoje: hoje }); if(r.error) throw r.error; n = Number(r.data && r.data.n) || 0; tot = Number(r.data && r.data.valor) || 0; }
+    catch(e){ const r = await sb.from('receber_geral').select('valor,situacao,vencimento'); const v = (r.data || []).filter(x => !['recebido','nao_liberado','cancelado'].includes(x.situacao) && x.vencimento && x.vencimento < hoje);
+      n = v.length; tot = v.reduce((s, x) => s + Number(x.valor), 0); }
+    if(n) itens.push({ ord:4, aba:'fn_receber', ic:'alerta', txt:`<b>${n}</b> título(s) vencido(s) · ${R$(tot)}` }); })());
   if('DAPG'.includes(l)) jobs.push(sb.from('tarefas_resumo').select('id,atrasada,etapa,status,quadro_fechado').then(r => { const ts = (r.data || []).filter(t => t.status !== 'inativo'), n = ts.filter(t => !['Concluído','Fechar quadro'].includes(t.etapa) && t.atrasada).length;
     if(n) itens.push({ ord:5, aba:'pj_projetos', ic:'relogio', txt:`<b>${n}</b> tarefa(s) de projeto atrasada(s)` });
     const fc = ts.filter(t => t.etapa === 'Fechado').length;
@@ -6365,8 +6374,9 @@ async function telaGerencial(){
 /* ---------- sino ---------- */
 async function avisosFinanceiro(){
   const out = [], hoje = hojeISO();
-  const [c, p] = await Promise.all([ sb.from('fin_cobranca').select('id,proximo,combinado'), sb.from('titulos_pagar').select('id,valor,vencimento').eq('situacao', 'aberto').eq('vencimento', hoje) ]);
-  if(!c.error){ const n = (c.data || []).filter(x => (x.proximo && x.proximo <= hoje) || (x.combinado && x.combinado < hoje)).length; if(n) out.push({ ord: 3.5, aba:'fn_cobranca', ic:'fn_cobranca', txt:`<b>${n}</b> cobrança(s) para fazer hoje` }); }
+  /* 11/12 (aviso do Supabase: saída de dados acima da cota): o banco só conta as cobranças para fazer hoje — antes vinha a lista inteira (~127 KB) a cada 2 minutos */
+  const [c, p] = await Promise.all([ sb.from('fin_cobranca').select('id', { count: 'exact', head: true }).or(`proximo.lte.${hoje},combinado.lt.${hoje}`), sb.from('titulos_pagar').select('id,valor,vencimento').eq('situacao', 'aberto').eq('vencimento', hoje) ]);
+  if(!c.error){ const n = c.count || 0; if(n) out.push({ ord: 3.5, aba:'fn_cobranca', ic:'fn_cobranca', txt:`<b>${n}</b> cobrança(s) para fazer hoje` }); }
   if(!p.error && (p.data || []).length) out.push({ ord: 3.6, aba:'fn_fluxo', ic:'fn_fluxo', txt:`<b>${p.data.length}</b> conta(s) a pagar vencendo hoje · ${R$(p.data.reduce((s, x) => s + Number(x.valor), 0))}` });
   return out;
 }
@@ -14446,7 +14456,9 @@ async function telaPrecosCompraLista(topo, liga){
 /* ---------- sino ---------- */
 async function avisosCompras(){
   const out = [];
-  const [p, o, e] = await Promise.all([ sb.from('pedidos_servico').select('id,andamento_interno,em_deposito,status,aprovado_em,criado_em').in('andamento_interno', ['aguardando_compra','liberado_entrega']),
+  /* 11/12 (aviso do Supabase: saída de dados acima da cota): o banco já tira os pedidos antigos (antes de CMP_PEDIDOS_DESDE) — vinham ~360 a cada 2 minutos; a conta abaixo continua igual */
+  const [p, o, e] = await Promise.all([ sb.from('pedidos_servico').select('id,andamento_interno,em_deposito,status,aprovado_em,criado_em').in('andamento_interno', ['aguardando_compra','liberado_entrega'])
+      .or(`aprovado_em.gte.${CMP_PEDIDOS_DESDE},and(aprovado_em.is.null,criado_em.gte.${CMP_PEDIDOS_DESDE})`),
     sb.from('compras_resumo').select('id,atrasada').eq('atrasada', true), sb.from('estoque_saldos').select('id').eq('abaixo_minimo', true) ]);
   const ps = (p.data || []).filter(x => x.status !== 'inativo' && cmpPedNovo(x));
   const comprar = ps.filter(x => x.andamento_interno === 'aguardando_compra').length, chegou = ps.filter(x => x.andamento_interno === 'liberado_entrega' && !x.em_deposito).length;
