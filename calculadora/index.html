@@ -626,8 +626,21 @@ function calcSoloInicia(){
   calcSoloAjusta();
   if('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
 }
-function calcSoloAjusta(){   // instalada no computador: a janela fica do tamanho da calculadora (se o navegador deixar mudar o tamanho)
-  const el = $('#calc'); if(!el || !el.classList.contains('fora') || !matchMedia('(display-mode: standalone)').matches) return;
+function calcSoloAjusta(){   // instalada no computador: ao trocar básica/científica a janela muda de largura (lembra a de cada modo)
+  const el = $('#calc'); if(!el) return;
+  // (10/12, TAMANHO-AO-TROCAR-MODO) com a classe "janela" (instalada, ocupando a janela) a função saía sem fazer nada:
+  // a troca de modo nunca pedia para a janela mudar de tamanho. Agora guarda a largura que a pessoa deixou em cada modo e muda só a largura.
+  if(el.classList.contains('janela')){
+    let L = {}; try{ L = JSON.parse(localStorage.getItem('erp-calc-larg') || '{}') || {}; }catch(e){}
+    const ant = CALC._modoJan;
+    if(ant && ant !== CALC.modo){
+      L[ant] = outerWidth; try{ localStorage.setItem('erp-calc-larg', JSON.stringify(L)); }catch(e){}
+      const alvo = L[CALC.modo] || Math.round(CALC.modo === 'cientifica' ? outerWidth * 2.03 : outerWidth / 2.03);
+      try{ resizeTo(Math.max(300, Math.min(alvo, screen.availWidth)), outerHeight); }catch(e){}   // o navegador comum recusa; a janela do app instalado deixa
+    }
+    CALC._modoJan = CALC.modo; return;
+  }
+  if(!el.classList.contains('fora') || !matchMedia('(display-mode: standalone)').matches) return;
   const lw = CALC.modo === 'cientifica' ? 646 : 318;
   el.style.setProperty('width', lw + 'px', 'important'); const lh = el.offsetHeight; el.style.removeProperty('width');
   const dw = lw - innerWidth, dh = lh - innerHeight;
