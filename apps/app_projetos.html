@@ -13466,14 +13466,13 @@ var caixaPerguntar = (msg, o) => caixaDialogo(Object.assign({titulo: "Informe", 
 
     document.getElementById('sidebarDesktopRodape').innerHTML =
       '<button class="btn secondary small sidebar-calc-btn" id="sidebarVersao" title="Versão do programa — clique para atualizar (busca a versão mais nova publicada)">⟳ '+escapeHtml(versaoNoBotao())+'</button>'+
-      '<button class="btn secondary small sidebar-calc-btn" id="sidebarDesktopCalc" title="Calculadora comum ou científica, com ou sem RPN">🧮 Calculadora</button>'+
       '<div class="sidebar-desktop-usuario">'+
         '<div class="sidebar-desktop-avatar">'+escapeHtml(inicial)+'</div>'+
         '<div class="sidebar-desktop-usuario-info"><div class="sidebar-desktop-usuario-nome">'+escapeHtml(nomeAtual)+'</div><div class="sidebar-desktop-usuario-papel">'+escapeHtml(papelAtual)+'</div></div>'+
       '</div>'+
       '<button class="btn secondary small" id="sidebarDesktopBloquear">🔒 Bloquear</button>';
     document.getElementById('sidebarDesktopBloquear').onclick = funcaoBloquear;
-    document.getElementById('sidebarDesktopCalc').onclick = abrirCalculadora;
+    // (10/12, Marcelo) saiu o botão "🧮 Calculadora" daqui: a calculadora fica no topo do ERP, ao lado do nome (e no menu do celular)
     document.getElementById('sidebarVersao').onclick = function(){ this.textContent = 'Atualizando…'; atualizarAppAgora(); };
     lerVersaoErp();
     calcMarcarBotao();
