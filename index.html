@@ -2797,7 +2797,7 @@ const CALC_BASE = [['mc','MC','m','Zera a memória'],['mr','MR','m','Traz o valo
   ['7','7'],['8','8'],['9','9'],['*','×','o'],['4','4'],['5','5'],['6','6'],['-','−','o'],['1','1'],['2','2'],['3','3'],['+','+','o'],
   ['±','±','f','Troca o sinal'],['0','0'],[',',','],['=','=','ig']];
 const CALC_RPN = [['mc','MC','m','Zera a memória'],['mr','MR','m','Traz o valor da memória para X'],['m+','M+','m','Soma X na memória'],['m-','M−','m','Tira X da memória'],
-  ['pct','%','f','Y × X ÷ 100 (o Y continua na pilha)'],['dpct','Δ%','f','Diferença em % de Y para X'],['tpct','%T','f','Quanto X é de Y, em %'],['⌫','⌫','f','Apaga o último número (CLx)'],
+  ['pct','%','f','Y × X ÷ 100 (o Y continua na pilha)'],['sqrt','√x','f','Raiz quadrada de X'],['inv','1/x','f','1 dividido por X'],['⌫','⌫','f','Apaga o último número (CLx)'],
   ['C','C','f','Limpa a pilha toda'],['swap','x↔y','f','Troca X e Y'],['rdown','R↓','f','Gira a pilha para baixo'],['/','÷','o'],
   ['7','7'],['8','8'],['9','9'],['*','×','o'],['4','4'],['5','5'],['6','6'],['-','−','o'],['1','1'],['2','2'],['3','3'],['+','+','o'],
   ['0','0'],[',',','],['±','CHS','f','Troca o sinal de X'],['enter','ENTER','ig','Põe X na pilha']];
@@ -2805,7 +2805,9 @@ const calcCient = () => [['ang', CALC.ang === 'deg' ? 'DEG' : 'RAD', 'a', 'Ângu
   CALC.rpn ? ['rup','R↑','','Gira a pilha para cima'] : ['(','('], CALC.rpn ? ['lastx','LSTx','','Traz o X de antes da última conta'] : [')',')'], ['fat','n!'], ['abs','|x|'],
   ['sin','sin'],['cos','cos'],['tan','tan'],['pi','π'],['e','e'],
   ['asin','sin⁻¹'],['acos','cos⁻¹'],['atan','tan⁻¹'],['ln','ln'],['log','log'],
-  ['x2','x²'],['^','xʸ','',CALC.rpn ? 'Y elevado a X' : 'Elevado a'],['sqrt','√x'],['yroot','ʸ√x','',CALC.rpn ? 'Raiz X de Y' : 'Raiz: 27 ʸ√x 3 = 3'],['inv','1/x'],
+  // (11/12, Marcelo) em RPN, √x e 1/x ficam na básica, ao lado do %; aqui entram no lugar deles o Δ% e o %T (que saíram da básica)
+  ['x2','x²'],['^','xʸ','',CALC.rpn ? 'Y elevado a X' : 'Elevado a'], CALC.rpn ? ['dpct','Δ%','','Diferença em % de Y para X'] : ['sqrt','√x'],
+  ['yroot','ʸ√x','',CALC.rpn ? 'Raiz X de Y' : 'Raiz: 27 ʸ√x 3 = 3'], CALC.rpn ? ['tpct','%T','','Quanto X é de Y, em %'] : ['inv','1/x'],
   ['ex','eˣ'],['10x','10ˣ'],['exp','EXP','',CALC.rpn ? 'Y × 10^X' : '× 10 elevado a'],['x3','x³'],['cbrt','∛x']];
 const calcTecla = ([k, r, c = '', t = '']) => `<button class="calc-k ${c}" data-k="${esc(k)}"${t ? ` title="${esc(t)}"` : ''}>${esc(r)}</button>`;
 
