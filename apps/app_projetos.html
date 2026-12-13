@@ -12578,17 +12578,20 @@ var caixaPerguntar = (msg, o) => caixaDialogo(Object.assign({titulo: "Informe", 
   try{ window.matchMedia('(max-width:720px)').addEventListener('change', function(){ renderBoard(); }); }catch(e){}
   document.getElementById('btnAtualizar').onclick = function(){ loadAll(); };
   document.getElementById('btnBuscaGlobal').onclick = function(){ abrirBuscaGlobal(); };
-  var VERSAO_APP = 'v109';   // AUMENTAR A CADA ENTREGA (v101, v102…): é o que aparece no botão da versão e o que dispara o aviso "há versão nova"
+  var VERSAO_APP = 'v110';   // AUMENTAR A CADA ENTREGA (v101, v102…): é o que aparece no botão da versão e o que dispara o aviso "há versão nova"
   // 08/12 (Marcelo): dentro do ERP, o botão da versão mostra a versão do ERP que está neste aparelho (ex.: 08-30, do cache "erp-2026-12-08-30"
   // que o sw.js guarda), não o número interno do app. Fora do ERP (sem esse cache) continua mostrando o VERSAO_APP.
   var VERSAO_ERP = null;
   function versaoNoBotao(){ return VERSAO_ERP || VERSAO_APP; }
-  function lerVersaoErp(){
+  // 13/12 (Marcelo): logo depois do ⟳ o ERP ainda está guardando a cópia nova no aparelho; se não achou, tenta de novo (1,5 s, até 12 vezes)
+  var lerVersaoTimer = null;
+  function lerVersaoErp(tent){
+    tent = tent || 0; clearTimeout(lerVersaoTimer);
     var cs = null; try{ cs = window.top.caches; }catch(e){} if(!cs){ try{ cs = window.caches; }catch(e){} }
     if(!cs || typeof cs.keys !== 'function') return Promise.resolve(null);
     return Promise.resolve().then(function(){ return cs.keys(); }).then(function(ks){
       var vs = (ks || []).map(function(k){ var m = /^erp-(\d{4})-(\d{2})-(\d{2})-(\d+)$/.exec(k); return m ? { n: [+m[1], +m[2], +m[3], +m[4]], txt: m[3] + '-' + m[4] } : null; }).filter(Boolean);
-      if(!vs.length) return null;
+      if(!vs.length){ if(tent < 12) lerVersaoTimer = setTimeout(function(){ lerVersaoErp(tent + 1); }, 1500); return null; }
       vs.sort(function(a, b){ for(var i = 0; i < 4; i++){ if(a.n[i] !== b.n[i]) return a.n[i] - b.n[i]; } return 0; });
       VERSAO_ERP = vs[vs.length - 1].txt;
       var sb = document.getElementById('sidebarVersao'); if(sb && sb.textContent.indexOf('Atualizando') < 0) sb.textContent = '⟳ ' + VERSAO_ERP;
