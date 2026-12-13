@@ -476,6 +476,22 @@
   .vf-item-bts{display:flex; gap:4px; flex-wrap:wrap;}
   .vf-mini{font-family:inherit; font-size:12px; padding:5px 9px; border-radius:8px; border:1px solid var(--border); background:var(--paper); color:var(--ink); cursor:pointer; white-space:nowrap;}
   .vf-plantas-cab{display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;}
+  /* croquis com a trena (app Equiper Medição) */
+  .croq-area{margin-top:10px;}
+  .croq-cab{display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:6px;}
+  .croq-card{border:1px solid var(--border); border-radius:var(--r-sm, 8px); background:var(--sheet, #fff); padding:10px; margin-top:8px;}
+  .croq-card.pendente{border-style:dashed;}
+  .croq-imgs{display:flex; gap:8px; flex-wrap:wrap; margin-bottom:8px;}
+  .croq-imgs img{height:170px; max-width:100%; object-fit:contain; border:1px solid var(--border); border-radius:6px; background:#fff; cursor:zoom-in;}
+  .croq-amb{margin-top:6px; font-size:12.5px;}
+  .croq-amb b{font-size:13px;}
+  .croq-amb .linhas{color:var(--ink-soft, #555); margin-top:2px;}
+  .croq-acoes{display:flex; gap:6px; flex-wrap:wrap; margin-top:8px;}
+  #croqOverlay a.btn{text-decoration:none; text-align:center; justify-content:center;}
+  .croq-texto{white-space:pre-wrap; font:12px/1.4 ui-monospace, Menlo, Consolas, monospace; background:#f6f6f6; border-radius:6px; padding:8px; margin-top:6px; max-height:260px; overflow:auto;}
+  .croq-pdf-img{break-inside:avoid; page-break-inside:avoid; text-align:center; margin:6px 0;}
+  .croq-pdf-img img{max-width:100%; max-height:165mm; object-fit:contain;}
+  .croq-pdf-txt{white-space:pre-wrap; font-size:10.5px; line-height:1.35; color:#333; margin-top:4px;}
   .vf-planta{border:1px solid var(--border); border-radius:var(--r-sm); padding:10px; margin-top:10px; background:var(--sheet);}
   .vf-planta-cab{display:flex; align-items:center; gap:8px; margin-bottom:6px;}
   .vf-planta-nome{flex:1; min-width:0; font:inherit; font-weight:600; font-size:14px; padding:6px 8px; border:1px solid var(--border); border-radius:8px; background:var(--paper); color:var(--ink);}
@@ -4710,10 +4726,185 @@ function semAcento(t){ return String(t==null?'':t).normalize('NFD').replace(/[\u
     }).catch(function(){ return false; });
   }
 
+  /* ===================== Croquis com a trena (12/12, Marcelo; script 141) =====================
+     O croqui é feito no app Equiper Medição (repositório Trena-, sempre a versão publicada mais nova), aberto com
+     ?erp=<código>. No iPhone o app só conecta na trena dentro do Bluefy: o ERP abre bluefy://open?url=…
+     O desenho vai e volta pela tabela croquis (o app grava sem login, com o código do link, que vale 24 h).
+     O relatório e o levantamento não guardam o desenho: aqui se buscam os croquis da obra / do relatório (sem as fotos). */
+  var CROQ = { cache: {}, montados: [], ouvindo: false };
+  function croqSb(){ try{ return window.top.__erpSupabase || null; }catch(e){ return null; } }
+  function croqUrlApp(cod){
+    var base = null; try{ base = window.top.__erpTrenaUrl || null; }catch(e){}
+    return (base || (location.origin + '/Trena-/')) + '?erp=' + cod;
+  }
+  function croqEhIOS(){ var u = navigator.userAgent || ''; return /iPhone|iPad|iPod/.test(u) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1); }
+  function croqQuando(iso){ if(!iso) return ''; var d = new Date(iso); return isNaN(d) ? '' : d.toLocaleDateString('pt-BR') + ' ' + d.toLocaleTimeString('pt-BR', {hour:'2-digit', minute:'2-digit'}); }
+  function croqChave(origem, ref){ return origem + '|' + ref; }
+  function croqCarregar(origem, ref){
+    var sb = croqSb(), k = croqChave(origem, ref);
+    if(!sb) return Promise.reject(new Error('sem conexão com o banco do ERP'));
+    return sb.from('croquis').select('id,origem,ref,cliente,obra,resumo,imagens,versao,criado_em,criado_nome,salvo_em,salvo_nome,excluido_em,excluido_nome')
+      .eq('origem', origem).eq('ref', String(ref)).order('criado_em').then(function(r){
+        if(r.error) throw new Error(r.error.message);
+        CROQ.cache[k] = { lista: r.data || [], em: Date.now() };
+        return CROQ.cache[k].lista;
+      });
+  }
+  function croqDaCache(origem, ref){ var c = CROQ.cache[croqChave(origem, ref)]; return c ? c.lista : null; }
+  function croqNomes(c){ var r = (c.resumo || []).map(function(a){ return a.nome; }).filter(Boolean); return r.length ? r.join(' · ') : 'Croqui'; }
+  // Monta a seção de croquis num elemento. opts: {origem, ref(), cab(), semBotao}
+  function croqMontar(el, opts){
+    if(!el) return;
+    el.__croq = opts;
+    CROQ.montados = CROQ.montados.filter(function(x){ return document.body.contains(x) && x !== el; });
+    CROQ.montados.push(el);
+    croqRender(el);
+    var ref = opts.ref(), c = CROQ.cache[croqChave(opts.origem, ref)];
+    if(!c || Date.now() - c.em > 30000) croqAtualizar(el);
+    if(!CROQ.ouvindo){
+      CROQ.ouvindo = true;
+      // voltou do app de medição (outra aba, ou o Bluefy no iPhone): busca de novo
+      var volta = function(){ if(document.visibilityState === 'visible') CROQ.montados.forEach(function(x){ if(document.body.contains(x)) croqAtualizar(x); }); };
+      document.addEventListener('visibilitychange', volta);
+      window.addEventListener('focus', volta);
+    }
+  }
+  function croqAtualizar(el){
+    var o = el.__croq; if(!o) return;
+    var ref = o.ref();
+    if(!ref) return;
+    el.__croqCarregando = true; croqRender(el);
+    croqCarregar(o.origem, ref).then(function(){ el.__croqErro = null; }, function(e){ el.__croqErro = e.message || String(e); })
+      .then(function(){ el.__croqCarregando = false; if(document.body.contains(el)) croqRender(el); });
+  }
+  function croqRender(el){
+    var o = el.__croq, ref = o.ref(), lista = croqDaCache(o.origem, ref) || [];
+    var ativos = lista.filter(function(c){ return !c.excluido_em; }), exc = lista.filter(function(c){ return c.excluido_em; });
+    var h = '';
+    if(!o.semBotao || ativos.length || exc.length || el.__croqErro){
+      h += '<div class="croq-cab"><b style="font-size:14px;">📐 Croquis com a trena</b><div style="display:flex; gap:6px; flex-wrap:wrap;">'+
+        (o.semBotao ? '' : '<button type="button" class="btn small secondary" data-croq-novo="1">📐 Croqui com trena</button>')+
+        '<button type="button" class="btn small secondary" data-croq-atualizar="1" title="Buscar de novo os croquis salvos no app">↻</button></div></div>';
+    }
+    if(el.__croqErro) h += '<div class="hint" style="color:#b3261e;">Não consegui buscar os croquis: '+escapeHtml(el.__croqErro)+'</div>';
+    else if(el.__croqCarregando && !croqDaCache(o.origem, ref)) h += '<div class="hint">Buscando os croquis…</div>';
+    ativos.forEach(function(c){
+      var imgs = (c.imagens || []).map(function(im, i){ return '<img src="'+im.img+'" alt="'+escapeHtml(im.nome || '')+'" data-croq-img="'+c.id+'" data-i="'+i+'">'; }).join('');
+      var ambs = (c.resumo || []).map(function(a){
+        var faltam = a.faltam ? ' <span style="color:#9a5300;">· faltam '+a.faltam+' medida'+(a.faltam > 1 ? 's' : '')+'</span>' : '';
+        return '<div class="croq-amb"><b>'+escapeHtml(a.nome || 'Ambiente')+'</b> <span class="hint">'+escapeHtml(a.tipo || '')+'</span>'+faltam+
+          '<div class="linhas">'+(a.linhas || []).slice(0, 3).map(escapeHtml).join('<br>')+'</div></div>';
+      }).join('');
+      var pend = !c.versao;
+      h += '<div class="croq-card'+(pend ? ' pendente' : '')+'" data-croq="'+c.id+'">'+
+        (pend ? '<div><b>⏳ Croqui aguardando o desenho</b><div class="hint">Criado por '+escapeHtml(c.criado_nome || '')+' em '+croqQuando(c.criado_em)+'. Abra no app de medição, meça e toque em “✓ Salvar no ERP”; ao voltar para cá ele aparece.</div></div>'
+              : (imgs ? '<div class="croq-imgs">'+imgs+'</div>' : '') + ((c.resumo || []).length > 1 ? '<div><b>'+escapeHtml(croqNomes(c))+'</b></div>' : '') + ambs +
+                '<div class="hint" style="margin-top:6px;">Salvo por '+escapeHtml(c.salvo_nome || '')+' em '+croqQuando(c.salvo_em)+'</div>')+
+        '<div class="croq-acoes">'+
+          '<button type="button" class="btn small" data-croq-abrir="'+c.id+'">'+(pend ? '📐 Abrir no app de medição' : '✏️ Editar no app (PDF, DXF, 3D)')+'</button>'+
+          (pend ? '' : '<button type="button" class="btn small secondary" data-croq-texto="'+c.id+'">Medidas e itens</button>')+
+          '<button type="button" class="btn small secondary" data-croq-excluir="'+c.id+'">Excluir</button>'+
+        '</div><div class="croq-texto" data-croq-txt="'+c.id+'" style="display:none;"></div></div>';
+    });
+    if(exc.length){
+      h += '<details style="margin-top:8px;"><summary class="hint" style="cursor:pointer;">Croquis excluídos · '+exc.length+'</summary>'+exc.map(function(c){
+        return '<div class="croq-card" style="opacity:.75;"><b>'+escapeHtml(croqNomes(c))+'</b> <span class="hint">excluído por '+escapeHtml(c.excluido_nome || '')+' em '+croqQuando(c.excluido_em)+'</span>'+
+          '<div class="croq-acoes"><button type="button" class="btn small secondary" data-croq-restaurar="'+c.id+'">Restaurar</button></div></div>';
+      }).join('')+'</details>';
+    }
+    el.innerHTML = h;
+    var achar = function(id){ return lista.find(function(c){ return c.id === id; }); };
+    el.querySelectorAll('[data-croq-novo]').forEach(function(b){ b.onclick = function(){ croqAbrir(el, null); }; });
+    el.querySelectorAll('[data-croq-atualizar]').forEach(function(b){ b.onclick = function(){ croqAtualizar(el); }; });
+    el.querySelectorAll('[data-croq-abrir]').forEach(function(b){ b.onclick = function(){ croqAbrir(el, b.getAttribute('data-croq-abrir')); }; });
+    el.querySelectorAll('[data-croq-img]').forEach(function(im){ im.onclick = function(){
+      var c = achar(im.getAttribute('data-croq-img')); if(!c) return;
+      abrirVisualizadorImagens((c.imagens || []).map(function(x){ return x.img; }), parseInt(im.getAttribute('data-i'), 10) || 0);
+    }; });
+    el.querySelectorAll('[data-croq-texto]').forEach(function(b){ b.onclick = function(){
+      var id = b.getAttribute('data-croq-texto'), c = achar(id), box = el.querySelector('[data-croq-txt="'+id+'"]'); if(!c || !box) return;
+      if(box.style.display === 'none'){ box.textContent = (c.resumo || []).map(function(a){ return '== ' + (a.nome || '') + ' (' + (a.tipo || '') + ') ==\n' + (a.linhas || []).join('\n') + '\n\n' + (a.texto || ''); }).join('\n\n'); box.style.display = ''; }
+      else box.style.display = 'none';
+    }; });
+    el.querySelectorAll('[data-croq-excluir]').forEach(function(b){ b.onclick = async function(){
+      var c = achar(b.getAttribute('data-croq-excluir')); if(!c) return;
+      if(!(await caixaConfirmar('Excluir o croqui “' + croqNomes(c) + '”?\n\nEle fica guardado em “Croquis excluídos”, aqui mesmo, e dá para restaurar.', { titulo:'Excluir croqui', ok:'Excluir', cancelar:'Cancelar' }))) return;
+      croqExcluir(el, c.id, true);
+    }; });
+    el.querySelectorAll('[data-croq-restaurar]').forEach(function(b){ b.onclick = function(){ croqExcluir(el, b.getAttribute('data-croq-restaurar'), false); }; });
+  }
+  function croqExcluir(el, id, excluir){
+    var sb = croqSb(); if(!sb){ avisar('Sem conexão com o banco do ERP.'); return; }
+    sb.rpc('croqui_excluir', { p_id: id, p_excluir: !!excluir }).then(function(r){
+      if(r.error){ avisar('Não consegui ' + (excluir ? 'excluir' : 'restaurar') + ' o croqui: ' + r.error.message); return; }
+      croqAtualizar(el);
+    });
+  }
+  // Cria (id nulo) ou reabre um croqui e mostra os botões para abrir o app de medição.
+  function croqAbrir(el, id){
+    var o = el.__croq, sb = croqSb(); if(!sb){ avisar('Sem conexão com o banco do ERP.'); return; }
+    var ref = o.ref(); if(!ref){ avisar('Escolha a obra antes de fazer o croqui.'); return; }
+    var cab = o.cab() || {};
+    var pedido = id ? sb.rpc('croqui_link', { p_id: id }).then(function(r){ if(r.error) throw new Error(r.error.message); return { id: id, codigo: r.data }; })
+                    : sb.rpc('croqui_novo', { p_origem: o.origem, p_ref: String(ref), p_cliente: cab.cliente || '', p_obra: cab.obra || '', p_cab: cab }).then(function(r){ if(r.error) throw new Error(r.error.message); return r.data; });
+    croqJanela('<div class="hint">Preparando o croqui…</div>');
+    pedido.then(function(r){
+      if(!id) croqAtualizar(el);
+      var url = croqUrlApp(r.codigo), ios = croqEhIOS(), bluefy = 'bluefy://open?url=' + url, noBluefy = ios && !!navigator.bluetooth;
+      croqJanela(
+        '<p style="margin:0 0 12px;">O app de medição abre com os dados da obra. Meça com a trena e toque em <b>“✓ Salvar no ERP”</b>. Ao voltar para cá, o croqui aparece sozinho.</p>'+
+        '<div style="display:flex; flex-direction:column; gap:8px;">'+
+          (ios && !noBluefy ? '<a class="btn" data-croq-ir="1" href="'+escapeHtml(bluefy)+'">📱 Abrir no Bluefy (trena)</a>'+
+                              '<a class="btn secondary" data-croq-ir="1" href="'+escapeHtml(url)+'" target="_blank" rel="noopener">Abrir neste navegador (sem trena)</a>'
+                            : '<a class="btn" data-croq-ir="1" href="'+escapeHtml(url)+'" target="_blank" rel="noopener">📐 Abrir o app de medição</a>')+
+          '<button type="button" class="btn small secondary" data-croq-copiar="1">Copiar o link</button>'+
+        '</div>'+
+        '<p class="hint" style="margin:10px 0 0;">'+(ios && !noBluefy ? 'No iPhone a trena só conecta pelo Bluefy. ' : 'No computador, o Chrome e o Edge conectam na trena. ')+'O link vale 24 horas, só para este croqui.</p>',
+        { url: url, bluefy: ios && !noBluefy ? bluefy : null });
+    }, function(e){
+      croqJanela('<div style="color:#b3261e;">Não consegui preparar o croqui: '+escapeHtml(e.message || String(e))+'</div>');
+    });
+  }
+  function croqJanela(html, links){
+    var ov = document.getElementById('croqOverlay');
+    if(!ov){
+      ov = document.createElement('div'); ov.id = 'croqOverlay';
+      ov.style.cssText = 'position:fixed; inset:0; z-index:2147483000; background:rgba(0,0,0,.45); display:flex; align-items:center; justify-content:center; padding:16px;';
+      ov.addEventListener('click', function(e){ if(e.target === ov) ov.remove(); });
+      document.body.appendChild(ov);
+    }
+    ov.innerHTML = '<div style="background:var(--sheet, #fff); color:var(--ink, #111); border-radius:14px; max-width:420px; width:100%; padding:18px; box-shadow:0 12px 40px rgba(0,0,0,.25);">'+
+      '<div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;"><h3 style="margin:0;">📐 Croqui com trena</h3><button type="button" class="btn small secondary" data-croq-fechar="1">Fechar</button></div>'+
+      html + '</div>';
+    ov.querySelector('[data-croq-fechar]').onclick = function(){ ov.remove(); };
+    ov.querySelectorAll('[data-croq-ir]').forEach(function(a){ a.addEventListener('click', function(){ setTimeout(function(){ if(ov.parentNode) ov.remove(); }, 400); }); });
+    var cp = ov.querySelector('[data-croq-copiar]');
+    if(cp && links) cp.onclick = function(){
+      var t = links.bluefy || links.url;
+      (navigator.clipboard && navigator.clipboard.writeText ? navigator.clipboard.writeText(t) : Promise.reject()).then(function(){ cp.textContent = 'Link copiado'; }, function(){ window.prompt('Copie o link:', t); });
+    };
+  }
+  // Parte do PDF (levantamento ou relatório): uma seção por ambiente, com a(s) imagem(ns) e as medidas.
+  function croqPdfHtml(lista){
+    return (lista || []).filter(function(c){ return !c.excluido_em && c.versao; }).map(function(c){
+      return (c.resumo || []).map(function(a){
+        var imgs = (c.imagens || []).filter(function(im){ return im.amb === a.amb; });
+        if(!imgs.length && !(a.linhas || []).length) return '';
+        return '<div class="eq-secao"><h2>Croqui — '+escapeHtml(a.nome || 'Ambiente')+(a.tipo ? ' <span style="font-weight:400; font-size:.8em;">('+escapeHtml(a.tipo)+')</span>' : '')+'</h2>'+
+          imgs.map(function(im){ return '<div class="croq-pdf-img"><img src="'+im.img+'"></div>'; }).join('')+
+          ((a.linhas || []).length ? '<div class="eq-obs"><div class="txt">'+(a.linhas || []).map(escapeHtml).join('<br>')+'</div></div>' : '')+
+          (a.texto ? '<div class="croq-pdf-txt">'+escapeHtml(a.texto)+'</div>' : '')+
+          (a.faltam ? '<div class="hint" style="color:#9a5300;">Faltam '+a.faltam+' medida'+(a.faltam > 1 ? 's' : '')+' neste ambiente.</div>' : '')+
+        '</div>';
+      }).join('');
+    }).join('');
+  }
+
   function abrirFormRelatorioVisita(existenteId, projetoIdPre){
     var pjPre = (!existenteId && projetoIdPre) ? state.projetos.find(function(x){ return x.id === projetoIdPre; }) : null;
     var existente = existenteId ? state.relatoriosVisita.find(function(x){ return x.id === existenteId; }) : null;
     var chaveRascunho = 'rv-' + (existente ? existente.id : 'novo');
+    var relIdForm = existente ? existente.id : uid('relv');   // os croquis deste relatório apontam para este id
     var relAtualizarHint = function(){};
     var overlay = document.getElementById('diaModalOverlay');
     var box = document.getElementById('diaModalBox');
@@ -4755,6 +4946,11 @@ function semAcento(t){ return String(t==null?'':t).normalize('NFD').replace(/[\u
           '<div class="hint" style="margin-bottom:8px;">Cole ou anexe o print da planta de cada pavimento, depois clique em cima do desenho pra marcar onde cada foto foi tirada.</div>'+
           '<div id="relPlantasLista"></div>'+
           '<button type="button" class="btn small secondary" id="btnAddPlanta">+ Adicionar pavimento</button>'+
+        '</div>'+
+        '<div class="full" style="border-top:1px solid var(--border); padding-top:14px; margin-top:6px;">'+
+          '<label>Croquis com a trena (opcional)</label>'+
+          '<div class="hint" style="margin-bottom:4px;">Sauna, cisterna, piscina, edícula… desenhados e medidos com a trena Bosch no app de medição.</div>'+
+          '<div id="relCroquis" class="croq-area"></div>'+
         '</div>'+
         '<div class="form-actions" style="align-items:center; flex-wrap:wrap;"><button class="btn" id="btnSalvarRelatorio">Salvar relatório</button><span class="hint" id="relRascunhoInfo" style="font-size:11px;">💾 Backup automático neste aparelho ativado.</span></div>'+
       '</div>';
@@ -5152,6 +5348,11 @@ function semAcento(t){ return String(t==null?'':t).normalize('NFD').replace(/[\u
       });
       e.target.value = '';
     });
+    var relCroqOpts = { origem:'relatorio', ref: function(){ return relIdForm; }, cab: function(){
+      var pjC = projetoSelId ? state.projetos.find(function(p){ return p.id === projetoSelId; }) : null;
+      return { cliente: (pjC && pjC.nome) || document.getElementById('relClienteBusca').value.trim(), obra: '', endereco: pjC ? vfEnderecoCadastro(pjC.id) : '', data: todayISO(), tecnico: nomeLogado() };
+    } };
+    croqMontar(document.getElementById('relCroquis'), relCroqOpts);
     // ----- Rascunho automático: guarda tudo (texto, itens, fotos, plantas) a cada poucos segundos -----
     var rascunhoPronto = false, rascunhoAssinatura = '';
     function coletarRascunho(){
@@ -5160,6 +5361,7 @@ function semAcento(t){ return String(t==null?'':t).normalize('NFD').replace(/[\u
       return {
         v: 1,
         existenteId: existente ? existente.id : null,
+        relId: relIdForm,
         atualizadoEm: Date.now(),
         clienteTexto: document.getElementById('relClienteBusca').value,
         projetoSelId: projetoSelId,
@@ -5182,6 +5384,7 @@ function semAcento(t){ return String(t==null?'':t).normalize('NFD').replace(/[\u
     }
     function aplicarRascunho(d){
       var inp = document.getElementById('relClienteBusca');
+      if(!existente && d.relId && d.relId !== relIdForm){ relIdForm = d.relId; croqMontar(document.getElementById('relCroquis'), relCroqOpts); }
       inp.value = d.clienteTexto || '';
       projetoSelId = d.projetoSelId || null;
       relAtualizarHint();
@@ -5225,7 +5428,7 @@ function semAcento(t){ return String(t==null?'':t).normalize('NFD').replace(/[\u
       var pj = projetoSelId ? state.projetos.find(function(p){ return p.id === projetoSelId; }) : null;
       if(!pj){ pj = state.projetos.find(function(p){ return normBusca(p.nome) === normBusca(clienteDigitado); }) || null; }
       var registro = {
-        id: existente ? existente.id : uid('relv'),
+        id: existente ? existente.id : relIdForm,
         projetoId: pj ? pj.id : null,
         clienteNome: pj ? pj.nome : clienteDigitado,
         modo: modo,
@@ -5272,6 +5475,12 @@ function semAcento(t){ return String(t==null?'':t).normalize('NFD').replace(/[\u
   }
 
   function mostrarPdfRelatorioVisita(registro){
+    if(!croqDaCache('relatorio', registro.id)){
+      var segue = function(){ if(!croqDaCache('relatorio', registro.id)) CROQ.cache[croqChave('relatorio', registro.id)] = { lista: [], em: Date.now() }; mostrarPdfRelatorioVisita(registro); };
+      croqCarregar('relatorio', registro.id).then(segue, segue);
+      return;
+    }
+    var croquisHtml = croqPdfHtml(croqDaCache('relatorio', registro.id));
     function fotosEq(lista){
       return (lista && lista.length) ? '<div class="eq-fotos">'+lista.map(function(f){
         var url = (typeof f === 'string') ? f : f.url;
@@ -5323,6 +5532,7 @@ function semAcento(t){ return String(t==null?'':t).normalize('NFD').replace(/[\u
       '</div>'+
       corpoHtml+
       plantasHtml+
+      croquisHtml+
       '<div class="eq-rodape"><b>EQUIPER</b>Projetos de Instalações Prediais · projetos@equiper.com.br</div>'+
     '</div>';
 
@@ -9377,11 +9587,18 @@ function semAcento(t){ return String(t==null?'':t).normalize('NFD').replace(/[\u
         '<div style="display:flex; gap:6px; flex-wrap:wrap;">'+
           '<button type="button" class="btn small secondary" data-nova-planta="situacao">+ Planta de situação</button>'+
           '<button type="button" class="btn small secondary" data-nova-planta="pavimento">+ Planta de pavimento</button>'+
+          '<button type="button" class="btn small secondary" id="vfCroquiNovo">📐 Croqui com trena</button>'+
           (maps ? '<a class="btn small secondary" href="'+maps+'" target="_blank" rel="noopener">🗺️ Abrir no Google Maps</a>' : '')+
         '</div></div>'+
       '<div class="vf-dica">Marque nas plantas onde ficam o transformador, o padrão, o hidrômetro, a cisterna, a rede de esgoto… Use o botão “📍 Planta” de cada item, ou toque direto na planta. Sem planta? Abra o endereço no Google Maps (vista satélite), tire um print e cole aqui.</div>'+
       (lista.length ? lista.map(function(p){ return '<div class="vf-planta" data-planta="'+p.id+'"></div>'; }).join('') : '<div class="vf-planta-vazia" style="margin-top:10px;">Nenhuma planta ainda.</div>');
     box.querySelectorAll('[data-nova-planta]').forEach(function(b){ b.onclick = function(){ vfNovaPlanta(b.getAttribute('data-nova-planta')); }; });
+    var croqEl = document.createElement('div'); croqEl.id = 'vfCroquis'; croqEl.className = 'croq-area'; box.appendChild(croqEl);
+    var vfCroqOpts = { origem:'levantamento', semBotao:true, ref: function(){ return vf && vf.pid; }, cab: function(){
+      return { cliente: (vf && vf.pj && vf.pj.nome) || '', obra: '', endereco: vfEndereco() || '', data: todayISO(), tecnico: nomeLogado() };
+    } };
+    croqMontar(croqEl, vfCroqOpts);
+    document.getElementById('vfCroquiNovo').onclick = function(){ croqAbrir(croqEl, null); };
     lista.forEach(function(p){ vfRedesenharPlanta(p.id); });
     vfAtualizarResumoUI();
   }
@@ -9559,6 +9776,11 @@ function semAcento(t){ return String(t==null?'':t).normalize('NFD').replace(/[\u
 
   // ---------- PDF (padrão Equiper) ----------
   function vfMostrarPdf(){
+    if(!croqDaCache('levantamento', vf.pid)){   // os croquis entram no PDF: busca antes, se ainda não buscou
+      var pidC = vf.pid, segueC = function(){ if(!croqDaCache('levantamento', pidC)) CROQ.cache[croqChave('levantamento', pidC)] = { lista: [], em: Date.now() }; if(vf && vf.pid === pidC) vfMostrarPdf(); };
+      croqCarregar('levantamento', pidC).then(segueC, segueC);
+      return;
+    }
     var d = vf.dados, c = vfCtx(d), rs = vfResumo(d);
     function cel(rot, val, dest){ return '<div class="cel'+(dest?' destaque':'')+'"><span class="rot">'+rot+'</span><span class="val">'+escapeHtml(val||'—')+'</span></div>'; }
     function quando(iso){ if(!iso) return ''; var dt = new Date(iso); return isNaN(dt) ? '' : dt.toLocaleDateString('pt-BR') + ' ' + dt.toLocaleTimeString('pt-BR', {hour:'2-digit', minute:'2-digit'}); }
@@ -9580,6 +9802,7 @@ function semAcento(t){ return String(t==null?'':t).normalize('NFD').replace(/[\u
     var plantas = vfPlantasOrdenadas().filter(function(p){ return p.img && vf.fotos[p.img]; }).map(function(p){
       return '<div class="eq-secao"><h2>Planta — '+escapeHtml(p.nome || (p.tipo === 'situacao' ? 'Situação' : 'Pavimento'))+'</h2><div style="break-inside:avoid; page-break-inside:avoid;"><div class="eq-planta"><img src="'+vf.fotos[p.img]+'">'+vfPinsHtml(p, true)+'</div>'+vfLegendaHtml(p, true)+'</div></div>';
     }).join('');
+    var croquisHtml = croqPdfHtml(croqDaCache('levantamento', vf.pid));
     var gp = vfListaPendencias();
     var pendHtml = gp.length ? '<div class="eq-secao"><h2>Pendências</h2>'+gp.map(function(x){
       return '<div class="eq-sub">'+escapeHtml(x.sec.nome)+'</div>'+x.linhas.map(function(t){ return '<div class="eq-campo item"><span class="eq-marca"></span><span class="txt">'+escapeHtml(t)+'</span></div>'; }).join('');
@@ -9588,7 +9811,7 @@ function semAcento(t){ return String(t==null?'':t).normalize('NFD').replace(/[\u
       '<div class="eq-cabecalho"><img src="'+LOGO_EQUIPER_PDF+'" alt="Equiper"><div class="titulos"><h1>Levantamento do local</h1><p>O que existe na obra</p><p>Emissão: '+new Date().toLocaleDateString('pt-BR')+'</p></div></div>'+
       '<div class="eq-dados">'+cel('Cliente', vf.pj.nome, true)+cel('Endereço', vfEndereco())+cel('Tipo de imóvel', tipo)+'</div>'+
       '<div class="eq-dados eq-quatro">'+cel('Verificados', rs.feitos+' de '+rs.total)+cel('Pendentes', String(rs.pend + rs.vazio))+cel('Atualizado em', quando(d.atualizadoEm) || quando(vfAgora()))+cel('Responsável', nomeCanon(d.atualizadoPor || nomeLogado()))+'</div>'+
-      corpo + plantas + pendHtml +
+      corpo + plantas + croquisHtml + pendHtml +
       '<div class="eq-rodape"><b>EQUIPER</b>Projetos de Instalações Prediais · projetos@equiper.com.br</div>'+
     '</div>';
     var faltamFotos = Object.keys(d.fotos).filter(function(f){ return !vf.fotos[f]; }).length;
