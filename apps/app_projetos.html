@@ -4763,11 +4763,10 @@ function semAcento(t){ return String(t==null?'':t).normalize('NFD').replace(/[\u
       botao: function(el){ var it = el.closest ? el.closest('.vf-item') : null; return it ? it.querySelector('[data-acao="croqui"]') : null; } };
   }
   function croqSb(){ try{ return window.top.__erpSupabase || null; }catch(e){ return null; } }
-  function croqUrlApp(cod){
-    var base = null; try{ base = window.top.__erpTrenaUrl || null; }catch(e){}
-    // 13/12: endereço fixo do app publicado. Dentro do ERP (iframe srcdoc) location.origin é "null" e o link dava 404.
-    return (base || 'https://projetosequiper.github.io/Trena-/') + '?erp=' + cod;
-  }
+  // 13/12: endereço fixo do app publicado, sem depender de location, de configuração nem do banco. Dentro do ERP o app de Projetos
+  // roda num iframe srcdoc, onde location.origin é "null": o link saía ".../ERP---EQUIPER/null/Trena-/?erp=…" (404).
+  var CROQ_APP_URL = 'https://projetosequiper.github.io/Trena-/?erp=';
+  function croqUrlApp(cod){ return CROQ_APP_URL + cod; }
   function croqEhIOS(){ var u = navigator.userAgent || ''; return /iPhone|iPad|iPod/.test(u) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1); }
   function croqQuando(iso){ if(!iso) return ''; var d = new Date(iso); return isNaN(d) ? '' : d.toLocaleDateString('pt-BR') + ' ' + d.toLocaleTimeString('pt-BR', {hour:'2-digit', minute:'2-digit'}); }
   function croqChave(origem, ref){ return origem + '|' + ref; }
@@ -4942,7 +4941,7 @@ function semAcento(t){ return String(t==null?'':t).normalize('NFD').replace(/[\u
     ov.querySelectorAll('[data-croq-ir]').forEach(function(a){ a.addEventListener('click', function(){ setTimeout(function(){ if(ov.parentNode) ov.remove(); }, 400); }); });
     var cp = ov.querySelector('[data-croq-copiar]');
     if(cp && links) cp.onclick = function(){
-      var t = links.bluefy || links.url;
+      var t = links.url;   // sempre o https:// (cola no Bluefy, no Chrome ou numa mensagem)
       (navigator.clipboard && navigator.clipboard.writeText ? navigator.clipboard.writeText(t) : Promise.reject()).then(function(){ cp.textContent = 'Link copiado'; }, function(){ window.prompt('Copie o link:', t); });
     };
   }
@@ -12579,7 +12578,7 @@ var caixaPerguntar = (msg, o) => caixaDialogo(Object.assign({titulo: "Informe", 
   try{ window.matchMedia('(max-width:720px)').addEventListener('change', function(){ renderBoard(); }); }catch(e){}
   document.getElementById('btnAtualizar').onclick = function(){ loadAll(); };
   document.getElementById('btnBuscaGlobal').onclick = function(){ abrirBuscaGlobal(); };
-  var VERSAO_APP = 'v112';   // AUMENTAR A CADA ENTREGA (v101, v102…): é o que aparece no botão da versão e o que dispara o aviso "há versão nova"
+  var VERSAO_APP = 'v113';   // AUMENTAR A CADA ENTREGA (v101, v102…): é o que aparece no botão da versão e o que dispara o aviso "há versão nova"
   // 08/12 (Marcelo): dentro do ERP, o botão da versão mostra a versão do ERP que está neste aparelho (ex.: 08-30, do cache "erp-2026-12-08-30"
   // que o sw.js guarda), não o número interno do app. Fora do ERP (sem esse cache) continua mostrando o VERSAO_APP.
   var VERSAO_ERP = null;
