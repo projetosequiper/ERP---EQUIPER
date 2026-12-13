@@ -12578,7 +12578,7 @@ var caixaPerguntar = (msg, o) => caixaDialogo(Object.assign({titulo: "Informe", 
   try{ window.matchMedia('(max-width:720px)').addEventListener('change', function(){ renderBoard(); }); }catch(e){}
   document.getElementById('btnAtualizar').onclick = function(){ loadAll(); };
   document.getElementById('btnBuscaGlobal').onclick = function(){ abrirBuscaGlobal(); };
-  var VERSAO_APP = 'v110';   // AUMENTAR A CADA ENTREGA (v101, v102…): é o que aparece no botão da versão e o que dispara o aviso "há versão nova"
+  var VERSAO_APP = 'v111';   // AUMENTAR A CADA ENTREGA (v101, v102…): é o que aparece no botão da versão e o que dispara o aviso "há versão nova"
   // 08/12 (Marcelo): dentro do ERP, o botão da versão mostra a versão do ERP que está neste aparelho (ex.: 08-30, do cache "erp-2026-12-08-30"
   // que o sw.js guarda), não o número interno do app. Fora do ERP (sem esse cache) continua mostrando o VERSAO_APP.
   var VERSAO_ERP = null;
@@ -12604,6 +12604,10 @@ var caixaPerguntar = (msg, o) => caixaDialogo(Object.assign({titulo: "Informe", 
       if('serviceWorker' in navigator){ var regs = await navigator.serviceWorker.getRegistrations(); for(var i=0;i<regs.length;i++){ await regs[i].unregister(); } }
       if(window.caches){ var ks = await caches.keys(); for(var j=0;j<ks.length;j++){ await caches.delete(ks[j]); } }
     }catch(e){}
+    // 13/12 (Marcelo): dentro do ERP: recarrega o ERP inteiro. Recarregar só este app (o iframe) repetia a cópia antiga que o ERP
+    // guarda na memória; o ERP, ao abrir de novo, baixa a versão publicada e volta a guardar a cópia no aparelho.
+    var topo = null; try{ if(window.top !== window && window.top.__erpSupabase) topo = window.top; }catch(e){}
+    if(topo){ topo.location.reload(); return; }
     location.reload();
   }
   // avisa quando há versão nova publicada (aparelho com o app aberto há dias continua na versão antiga)
