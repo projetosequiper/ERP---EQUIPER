@@ -478,6 +478,12 @@
   .vf-plantas-cab{display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;}
   /* croquis com a trena (app Equiper Medição) */
   .croq-area{margin-top:10px;}
+  .croq-item{margin-top:6px;}
+  .croq-item:empty{display:none;}
+  .croq-item .croq-card{margin-top:6px;}
+  .croq-item .croq-imgs img{height:120px;}
+  .croq-locais{display:flex; flex-direction:column; gap:6px;}
+  .croq-locais .btn{justify-content:flex-start; text-align:left;}
   .croq-cab{display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:6px;}
   .croq-card{border:1px solid var(--border); border-radius:var(--r-sm, 8px); background:var(--sheet, #fff); padding:10px; margin-top:8px;}
   .croq-card.pendente{border-style:dashed;}
@@ -4731,7 +4737,31 @@ function semAcento(t){ return String(t==null?'':t).normalize('NFD').replace(/[\u
      ?erp=<código>. No iPhone o app só conecta na trena dentro do Bluefy: o ERP abre bluefy://open?url=…
      O desenho vai e volta pela tabela croquis (o app grava sem login, com o código do link, que vale 24 h).
      O relatório e o levantamento não guardam o desenho: aqui se buscam os croquis da obra / do relatório (sem as fotos). */
-  var CROQ = { cache: {}, montados: [], ouvindo: false };
+  var CROQ = { cache: {}, montados: [], ouvindo: false, pend: {} };
+  /* 13/12 (Marcelo; script 142): o croqui fica no item do levantamento em que foi feito (croquis.local = chave do item).
+     '' = Plantas / outro local (sauna, edícula…). Itens com botão próprio: */
+  var CROQ_LOCAIS = [
+    { chave:'energia.ramal', rot:'Medidor de energia', sub:'ramal e padrão de entrada', ic:'⚡' },
+    { chave:'energia.disj', rot:'Disjuntor de entrada', ic:'⚡' },
+    { chave:'gas.medidor', rot:'Medidor / abrigo de gás', ic:'🔥' },
+    { chave:'agua.hidro', rot:'Hidrômetro', sub:'medidor de água', ic:'💧' },
+    { chave:'agua.cisterna', rot:'Cisterna', ic:'💧' },
+    { chave:'piscina.cm', rot:'Piscina', sub:'casa de máquinas', ic:'🏊' }
+  ];
+  function croqLocalDe(chave){ for(var i = 0; i < CROQ_LOCAIS.length; i++){ if(CROQ_LOCAIS[i].chave === chave) return CROQ_LOCAIS[i]; } return null; }
+  // o item existe nesta obra (ex.: sem piscina, o item da piscina não aparece)? Se não, o croqui dele aparece em Plantas.
+  function croqLocalVisivel(local){
+    if(!local || !croqLocalDe(local) || !vf || !vf.dados) return false;
+    var def = vfDef(local); if(!def) return false;
+    var c = vfCtx(vf.dados); return vfVisivel(def.sec, c) && vfVisivel(def, c);
+  }
+  function croqContarLocal(local){ var l = vf ? croqDaCache('levantamento', vf.pid) : null; return (l || []).filter(function(c){ return !c.excluido_em && (c.local || '') === local; }).length; }
+  function croqCabLev(){ return { cliente: (vf && vf.pj && vf.pj.nome) || '', obra: '', endereco: vfEndereco() || '', data: todayISO(), tecnico: nomeLogado() }; }
+  function croqOptsItem(chave){
+    return { origem:'levantamento', semBotao:true, compacto:true, local: chave, ref: function(){ return vf && vf.pid; }, cab: croqCabLev,
+      filtro: function(c){ return (c.local || '') === chave; },
+      botao: function(el){ var it = el.closest ? el.closest('.vf-item') : null; return it ? it.querySelector('[data-acao="croqui"]') : null; } };
+  }
   function croqSb(){ try{ return window.top.__erpSupabase || null; }catch(e){ return null; } }
   function croqUrlApp(cod){
     var base = null; try{ base = window.top.__erpTrenaUrl || null; }catch(e){}
@@ -4743,12 +4773,17 @@ function semAcento(t){ return String(t==null?'':t).normalize('NFD').replace(/[\u
   function croqCarregar(origem, ref){
     var sb = croqSb(), k = croqChave(origem, ref);
     if(!sb) return Promise.reject(new Error('sem conexão com o banco do ERP'));
-    return sb.from('croquis').select('id,origem,ref,cliente,obra,resumo,imagens,versao,criado_em,criado_nome,salvo_em,salvo_nome,excluido_em,excluido_nome')
-      .eq('origem', origem).eq('ref', String(ref)).order('criado_em').then(function(r){
+    if(CROQ.pend[k]) return CROQ.pend[k];   // vários itens na tela pedem juntos: um pedido só
+    var pr = Promise.resolve(sb.from('croquis').select('id,origem,ref,local,cliente,obra,resumo,imagens,versao,criado_em,criado_nome,salvo_em,salvo_nome,excluido_em,excluido_nome')
+      .eq('origem', origem).eq('ref', String(ref)).order('criado_em')).then(function(r){
         if(r.error) throw new Error(r.error.message);
         CROQ.cache[k] = { lista: r.data || [], em: Date.now() };
         return CROQ.cache[k].lista;
       });
+    CROQ.pend[k] = pr;
+    var fim = function(){ if(CROQ.pend[k] === pr) delete CROQ.pend[k]; };
+    pr.then(fim, fim);
+    return pr;
   }
   function croqDaCache(origem, ref){ var c = CROQ.cache[croqChave(origem, ref)]; return c ? c.lista : null; }
   function croqNomes(c){ var r = (c.resumo || []).map(function(a){ return a.nome; }).filter(Boolean); return r.length ? r.join(' · ') : 'Croqui'; }
@@ -4775,19 +4810,27 @@ function semAcento(t){ return String(t==null?'':t).normalize('NFD').replace(/[\u
     if(!ref) return;
     el.__croqCarregando = true; croqRender(el);
     croqCarregar(o.origem, ref).then(function(){ el.__croqErro = null; }, function(e){ el.__croqErro = e.message || String(e); })
-      .then(function(){ el.__croqCarregando = false; if(document.body.contains(el)) croqRender(el); });
+      .then(function(){
+        el.__croqCarregando = false;
+        var k = croqChave(o.origem, ref);
+        CROQ.montados.forEach(function(x){ if(x !== el && x.__croq && document.body.contains(x) && croqChave(x.__croq.origem, x.__croq.ref()) === k){ x.__croqErro = el.__croqErro; x.__croqCarregando = false; croqRender(x); } });
+        if(document.body.contains(el)) croqRender(el);
+      });
   }
   function croqRender(el){
     var o = el.__croq, ref = o.ref(), lista = croqDaCache(o.origem, ref) || [];
+    if(o.filtro) lista = lista.filter(o.filtro);
     var ativos = lista.filter(function(c){ return !c.excluido_em; }), exc = lista.filter(function(c){ return c.excluido_em; });
     var h = '';
-    if(!o.semBotao || ativos.length || exc.length || el.__croqErro){
+    var bt = o.botao ? o.botao(el) : null;   // botão "📐 Croqui" do item: mostra quantos tem
+    if(bt) bt.textContent = '📐 Croqui' + (ativos.length ? ' · ' + ativos.length : '');
+    if(!o.compacto && (!o.semBotao || ativos.length || exc.length || el.__croqErro)){
       h += '<div class="croq-cab"><b style="font-size:14px;">📐 Croquis com a trena</b><div style="display:flex; gap:6px; flex-wrap:wrap;">'+
         (o.semBotao ? '' : '<button type="button" class="btn small secondary" data-croq-novo="1">📐 Croqui com trena</button>')+
         '<button type="button" class="btn small secondary" data-croq-atualizar="1" title="Buscar de novo os croquis salvos no app">↻</button></div></div>';
     }
     if(el.__croqErro) h += '<div class="hint" style="color:#b3261e;">Não consegui buscar os croquis: '+escapeHtml(el.__croqErro)+'</div>';
-    else if(el.__croqCarregando && !croqDaCache(o.origem, ref)) h += '<div class="hint">Buscando os croquis…</div>';
+    else if(el.__croqCarregando && !croqDaCache(o.origem, ref) && !o.compacto) h += '<div class="hint">Buscando os croquis…</div>';
     ativos.forEach(function(c){
       var imgs = (c.imagens || []).map(function(im, i){ return '<img src="'+im.img+'" alt="'+escapeHtml(im.nome || '')+'" data-croq-img="'+c.id+'" data-i="'+i+'">'; }).join('');
       var ambs = (c.resumo || []).map(function(a){
@@ -4800,6 +4843,7 @@ function semAcento(t){ return String(t==null?'':t).normalize('NFD').replace(/[\u
         (pend ? '<div><b>⏳ Croqui aguardando o desenho</b><div class="hint">Criado por '+escapeHtml(c.criado_nome || '')+' em '+croqQuando(c.criado_em)+'. Abra no app de medição, meça e toque em “✓ Salvar no ERP”; ao voltar para cá ele aparece.</div></div>'
               : (imgs ? '<div class="croq-imgs">'+imgs+'</div>' : '') + ((c.resumo || []).length > 1 ? '<div><b>'+escapeHtml(croqNomes(c))+'</b></div>' : '') + ambs +
                 '<div class="hint" style="margin-top:6px;">Salvo por '+escapeHtml(c.salvo_nome || '')+' em '+croqQuando(c.salvo_em)+'</div>')+
+        (o.mostrarLocal && c.local && croqLocalDe(c.local) ? '<div class="hint">Feito no item: '+escapeHtml(croqLocalDe(c.local).rot)+'</div>' : '')+
         '<div class="croq-acoes">'+
           '<button type="button" class="btn small" data-croq-abrir="'+c.id+'">'+(pend ? '📐 Abrir no app de medição' : '✏️ Editar no app (PDF, DXF, 3D)')+'</button>'+
           (pend ? '' : '<button type="button" class="btn small secondary" data-croq-texto="'+c.id+'">Medidas e itens</button>')+
@@ -4846,7 +4890,7 @@ function semAcento(t){ return String(t==null?'':t).normalize('NFD').replace(/[\u
     var ref = o.ref(); if(!ref){ avisar('Escolha a obra antes de fazer o croqui.'); return; }
     var cab = o.cab() || {};
     var pedido = id ? sb.rpc('croqui_link', { p_id: id }).then(function(r){ if(r.error) throw new Error(r.error.message); return { id: id, codigo: r.data }; })
-                    : sb.rpc('croqui_novo', { p_origem: o.origem, p_ref: String(ref), p_cliente: cab.cliente || '', p_obra: cab.obra || '', p_cab: cab }).then(function(r){ if(r.error) throw new Error(r.error.message); return r.data; });
+                    : sb.rpc('croqui_novo', { p_origem: o.origem, p_ref: String(ref), p_cliente: cab.cliente || '', p_obra: cab.obra || '', p_cab: cab, p_local: o.local || '' }).then(function(r){ if(r.error) throw new Error(r.error.message); return r.data; });
     croqJanela('<div class="hint">Preparando o croqui…</div>');
     pedido.then(function(r){
       if(!id) croqAtualizar(el);
@@ -4864,6 +4908,23 @@ function semAcento(t){ return String(t==null?'':t).normalize('NFD').replace(/[\u
     }, function(e){
       croqJanela('<div style="color:#b3261e;">Não consegui preparar o croqui: '+escapeHtml(e.message || String(e))+'</div>');
     });
+  }
+  // Botão "📐 Croqui" no alto do levantamento: pergunta em que item guardar e abre o croqui nele.
+  function croqEscolherLocal(){
+    if(!vf || !vf.dados) return;
+    var locais = CROQ_LOCAIS.filter(function(L){ return croqLocalVisivel(L.chave) && document.querySelector('.vf-item[data-item="'+L.chave+'"] [data-croq-item]'); });
+    croqJanela('<p style="margin:0 0 10px;">Onde fica este croqui?</p><div class="croq-locais">'+
+      locais.map(function(L){ return '<button type="button" class="btn secondary" data-croq-local="'+L.chave+'">'+L.ic+' '+escapeHtml(L.rot)+(L.sub ? ' <span class="hint">('+escapeHtml(L.sub)+')</span>' : '')+'</button>'; }).join('')+
+      '<button type="button" class="btn secondary" data-croq-local="">🗺️ Plantas / outro local <span class="hint">(sauna, edícula…)</span></button></div>');
+    document.querySelectorAll('#croqOverlay [data-croq-local]').forEach(function(b){ b.onclick = function(){
+      var ch = b.getAttribute('data-croq-local');
+      var el = ch ? document.querySelector('.vf-item[data-item="'+ch+'"] [data-croq-item]') : document.getElementById('vfCroquis');
+      if(!el || !el.__croq){ avisar('Não achei esse lugar na tela. Feche e abra o levantamento de novo.'); return; }
+      var det = el.closest ? el.closest('details.vf-sec') : null;
+      if(det && !det.open){ det.open = true; if(vf && vf.abertas) vf.abertas[det.getAttribute('data-sec')] = true; }
+      try{ (el.closest('.vf-item') || el).scrollIntoView({ block:'center' }); }catch(e){}
+      croqAbrir(el, null);
+    }; });
   }
   function croqJanela(html, links){
     var ov = document.getElementById('croqOverlay');
@@ -4885,12 +4946,14 @@ function semAcento(t){ return String(t==null?'':t).normalize('NFD').replace(/[\u
     };
   }
   // Parte do PDF (levantamento ou relatório): uma seção por ambiente, com a(s) imagem(ns) e as medidas.
-  function croqPdfHtml(lista){
+  function croqPdfHtml(lista, rotulo){   // rotulo: nome do item (ou função do croqui) para o título
     return (lista || []).filter(function(c){ return !c.excluido_em && c.versao; }).map(function(c){
+      var rot = typeof rotulo === 'function' ? rotulo(c) : (rotulo || '');
       return (c.resumo || []).map(function(a){
         var imgs = (c.imagens || []).filter(function(im){ return im.amb === a.amb; });
         if(!imgs.length && !(a.linhas || []).length) return '';
-        return '<div class="eq-secao"><h2>Croqui — '+escapeHtml(a.nome || 'Ambiente')+(a.tipo ? ' <span style="font-weight:400; font-size:.8em;">('+escapeHtml(a.tipo)+')</span>' : '')+'</h2>'+
+        var nomeA = a.nome || 'Ambiente', tit = rot ? (String(nomeA).trim().toLowerCase() === String(rot).trim().toLowerCase() ? rot : rot + ' · ' + nomeA) : nomeA;
+        return '<div class="eq-secao"><h2>Croqui — '+escapeHtml(tit)+(a.tipo ? ' <span style="font-weight:400; font-size:.8em;">('+escapeHtml(a.tipo)+')</span>' : '')+'</h2>'+
           imgs.map(function(im){ return '<div class="croq-pdf-img"><img src="'+im.img+'"></div>'; }).join('')+
           ((a.linhas || []).length ? '<div class="eq-obs"><div class="txt">'+(a.linhas || []).map(escapeHtml).join('<br>')+'</div></div>' : '')+
           (a.texto ? '<div class="croq-pdf-txt">'+escapeHtml(a.texto)+'</div>' : '')+
@@ -9360,6 +9423,7 @@ function semAcento(t){ return String(t==null?'':t).normalize('NFD').replace(/[\u
       '<textarea class="vf-obs" data-obs="1" rows="2" placeholder="Observação (o que falta, onde fica, quem informou…)"'+(abrirObs ? '' : ' hidden')+'>'+escapeHtml(it.obs || '')+'</textarea>'+
       (fotos.length ? '<div class="vf-fotos">'+fotos.map(function(fid){ var m = vf.dados.fotos[fid] || {}; var src = vf.fotos[fid];
         return '<span class="vf-foto"><img data-vf-img="'+fid+'" data-vf-ver="'+fid+'"'+(src ? ' src="'+src+'"' : ' class="vf-carregando" alt="carregando"')+'>'+(m.gps ? '<i class="gps" title="'+m.gps.la+', '+m.gps.lo+'">📍</i>' : '')+'<button type="button" class="rm" data-vf-rmfoto="'+fid+'" title="Remover foto">×</button></span>'; }).join('')+'</div>' : '')+
+      (croqLocalDe(def.chave) ? '<div class="croq-area croq-item" data-croq-item="'+def.chave+'"></div>' : '')+
       '<div class="vf-item-rod">'+
         '<div class="vf-chips">'+
           ['ok','pend','na'].map(function(s){ return '<button type="button" class="vf-chip '+s+(it.stm === s ? ' on' : '')+'" data-st="'+s+'" title="'+(it.stm === s ? 'Toque de novo para voltar ao automático' : 'Marcar à mão')+'">'+{ok:'✓ Verificado', pend:'⏳ Pendente', na:'— Não se aplica'}[s]+'</button>'; }).join('')+
@@ -9368,6 +9432,7 @@ function semAcento(t){ return String(t==null?'':t).normalize('NFD').replace(/[\u
           '<button type="button" class="vf-mini" data-acao="foto">📷 Foto'+(fotos.length ? ' · '+fotos.length : '')+'</button>'+
           '<button type="button" class="vf-mini" data-acao="obs">📝 Obs.</button>'+
           (def.sigla ? '<button type="button" class="vf-mini" data-acao="pin">📍 Planta'+(marcas ? ' · '+marcas : '')+'</button>' : '')+
+          (croqLocalDe(def.chave) ? '<button type="button" class="vf-mini" data-acao="croqui" title="Croqui com a trena deste item">📐 Croqui'+(croqContarLocal(def.chave) ? ' · '+croqContarLocal(def.chave) : '')+'</button>' : '')+
         '</div>'+
       '</div>'+
     '</div>';
@@ -9394,6 +9459,7 @@ function semAcento(t){ return String(t==null?'':t).normalize('NFD').replace(/[\u
     var secs = VF_SECOES.filter(function(s){ return vfVisivel(s, c); });
     raiz.innerHTML = cab +
         '<div class="vf-acoes"><span class="vf-salvo" id="vfSalvo"></span>'+
+          '<button type="button" class="btn small secondary" id="vfCroqui" title="Croqui com a trena: escolha em que item guardar">📐 Croqui</button>'+
           '<button type="button" class="btn small secondary" id="vfPend">📲 Pendências</button>'+
           '<button type="button" class="btn small secondary" id="vfPdf">📄 PDF</button>'+
           '<button type="button" class="btn small" id="vfSalvar">Salvar</button></div>'+
@@ -9414,6 +9480,7 @@ function semAcento(t){ return String(t==null?'':t).normalize('NFD').replace(/[\u
     document.getElementById('vfSalvar').onclick = function(){ clearTimeout(vfTimerSalvar); vfSalvar(false); };
     document.getElementById('vfPdf').onclick = function(){ vfMostrarPdf(); };
     document.getElementById('vfPend').onclick = function(){ vfMostrarPendencias(); };
+    document.getElementById('vfCroqui').onclick = function(){ croqEscolherLocal(); };
     document.getElementById('vfGps').onchange = function(e){ vfGpsLigado = e.target.checked; try{ localStorage.setItem('equiper-vf-gps', vfGpsLigado ? '1' : '0'); }catch(er){} };
     if(document.getElementById('vfExcluir')) document.getElementById('vfExcluir').onclick = vfExcluir;
     document.querySelectorAll('#vfNav [data-ir]').forEach(function(b){ b.onclick = function(){ var el = document.getElementById(b.getAttribute('data-ir')); if(!el) return; if(el.tagName === 'DETAILS'){ el.open = true; vf.abertas[el.getAttribute('data-sec')] = true; } el.scrollIntoView({behavior:'smooth', block:'start'}); }; });
@@ -9492,6 +9559,8 @@ function semAcento(t){ return String(t==null?'':t).normalize('NFD').replace(/[\u
       el.querySelector('[data-acao="foto"]').onclick = function(){ vf.alvoFoto = chave; document.getElementById('vfFotoInput').click(); };
       el.querySelector('[data-acao="obs"]').onclick = function(){ (vf.obsAbertas = vf.obsAbertas || {})[chave] = true; obs.hidden = false; obs.focus(); };
       var bp = el.querySelector('[data-acao="pin"]'); if(bp) bp.onclick = function(){ vfIniciarPin(chave); };
+      var ccq = el.querySelector('[data-croq-item]');
+      if(ccq){ croqMontar(ccq, croqOptsItem(chave)); var bcq = el.querySelector('[data-acao="croqui"]'); if(bcq) bcq.onclick = function(){ croqAbrir(ccq, null); }; }
       el.querySelectorAll('[data-vf-ver]').forEach(function(img){ img.onclick = function(){
         var lista = vfFotosDoItem(vf.dados, chave).filter(function(f){ return vf.fotos[f]; });
         var i = lista.indexOf(img.getAttribute('data-vf-ver')); if(i < 0) return;
@@ -9594,9 +9663,8 @@ function semAcento(t){ return String(t==null?'':t).normalize('NFD').replace(/[\u
       (lista.length ? lista.map(function(p){ return '<div class="vf-planta" data-planta="'+p.id+'"></div>'; }).join('') : '<div class="vf-planta-vazia" style="margin-top:10px;">Nenhuma planta ainda.</div>');
     box.querySelectorAll('[data-nova-planta]').forEach(function(b){ b.onclick = function(){ vfNovaPlanta(b.getAttribute('data-nova-planta')); }; });
     var croqEl = document.createElement('div'); croqEl.id = 'vfCroquis'; croqEl.className = 'croq-area'; box.appendChild(croqEl);
-    var vfCroqOpts = { origem:'levantamento', semBotao:true, ref: function(){ return vf && vf.pid; }, cab: function(){
-      return { cliente: (vf && vf.pj && vf.pj.nome) || '', obra: '', endereco: vfEndereco() || '', data: todayISO(), tecnico: nomeLogado() };
-    } };
+    var vfCroqOpts = { origem:'levantamento', semBotao:true, local:'', mostrarLocal:true, ref: function(){ return vf && vf.pid; }, cab: croqCabLev,
+      filtro: function(c){ return !croqLocalVisivel(c.local || ''); } };
     croqMontar(croqEl, vfCroqOpts);
     document.getElementById('vfCroquiNovo').onclick = function(){ croqAbrir(croqEl, null); };
     lista.forEach(function(p){ vfRedesenharPlanta(p.id); });
@@ -9797,12 +9865,16 @@ function semAcento(t){ return String(t==null?'':t).normalize('NFD').replace(/[\u
       defs.forEach(function(def){ vfFotosDoItem(d, def.chave).forEach(function(fid){ if(vf.fotos[fid]) fotos.push({ fid:fid, def:def }); }); });
       var fotosHtml = fotos.length ? '<div class="eq-fotos">'+fotos.map(function(f){ var m = d.fotos[f.fid] || {};
         return '<figure class="eq-foto"><div class="quadro"><img src="'+vf.fotos[f.fid]+'"></div><figcaption>'+escapeHtml(f.def.nome)+(m.em ? ' · '+escapeHtml(quando(m.em)) : '')+(m.gps ? ' · GPS '+m.gps.la+', '+m.gps.lo+(m.gps.pr ? ' (±'+m.gps.pr+' m)' : '') : '')+'</figcaption></figure>'; }).join('')+'</div>' : '';
-      return '<div class="eq-secao"><h2>'+escapeHtml(s.nome)+'</h2>'+linhas+fotosHtml+'</div>';
+      var croqSec = defs.filter(function(def){ return croqLocalDe(def.chave); }).map(function(def){
+        return croqPdfHtml((croqDaCache('levantamento', vf.pid) || []).filter(function(cq){ return (cq.local || '') === def.chave; }), croqLocalDe(def.chave).rot);
+      }).join('');
+      return '<div class="eq-secao"><h2>'+escapeHtml(s.nome)+'</h2>'+linhas+fotosHtml+'</div>' + croqSec;
     }).join('');
     var plantas = vfPlantasOrdenadas().filter(function(p){ return p.img && vf.fotos[p.img]; }).map(function(p){
       return '<div class="eq-secao"><h2>Planta — '+escapeHtml(p.nome || (p.tipo === 'situacao' ? 'Situação' : 'Pavimento'))+'</h2><div style="break-inside:avoid; page-break-inside:avoid;"><div class="eq-planta"><img src="'+vf.fotos[p.img]+'">'+vfPinsHtml(p, true)+'</div>'+vfLegendaHtml(p, true)+'</div></div>';
     }).join('');
-    var croquisHtml = croqPdfHtml(croqDaCache('levantamento', vf.pid));
+    var croquisHtml = croqPdfHtml((croqDaCache('levantamento', vf.pid) || []).filter(function(cq){ return !croqLocalVisivel(cq.local || ''); }),
+      function(cq){ var L = cq.local ? croqLocalDe(cq.local) : null; return L ? L.rot : ''; });
     var gp = vfListaPendencias();
     var pendHtml = gp.length ? '<div class="eq-secao"><h2>Pendências</h2>'+gp.map(function(x){
       return '<div class="eq-sub">'+escapeHtml(x.sec.nome)+'</div>'+x.linhas.map(function(t){ return '<div class="eq-campo item"><span class="eq-marca"></span><span class="txt">'+escapeHtml(t)+'</span></div>'; }).join('');
