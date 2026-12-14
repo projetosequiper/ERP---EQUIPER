@@ -8682,7 +8682,7 @@ function renderCgl(){
     if(OPS.length > 1){ $("gl-vao2").placeholder = String(CG_VAO[OPS[1].R.sel.id] || 0.5); if(document.activeElement!==$("gl-vao2")) $("gl-vao2").value = G.vao2 ?? "";
       $("gl-fil2").value = String(Math.max(1, Math.min(3, Math.round(num(G.fil2 || G.fil) || 2)))); }
     $("gl-des").innerHTML = OPS.map(o=>{ const d = desenhoCgl(o.R, o.G, o.n); if(!d) return "";
-      return `${o.n?`<p class="cg-op-tit" style="font-weight:700;margin:${o.n>1?18:0}px 0 6px">${cglOpTit(o)}</p>`:""}<div class="diag-caixa"><div class="diag-rolar">${d.svg(false)}</div></div><p class="fonte" style="margin-top:8px">${esc(d.txt)} Fileira da frente ligada ao coletor pelos flexíveis, como no desenho do projeto.</p>`; }).join(""); }
+      return `${o.n?`<p class="cg-op-tit" style="font-weight:700;margin:${o.n>1?18:0}px 0 6px">${cglOpTit(o)}</p>`:""}<div class="diag-caixa"><div class="diag-rolar">${d.svg(false)}</div></div><p class="fonte" style="margin-top:8px">${esc(d.txt)} Cada cilindro ligado ao coletor por um flexível; os das fileiras de trás passam entre os cilindros da frente.</p>`; }).join(""); }
 }
 /* 14/12 (Júlio): desenho da casa de gás com a quantidade de cilindros, no padrão do desenho do projeto (16 × P45: cada cilindro
    ocupa 0,50 × 0,50 m, duas fileiras, em uso à esquerda e reserva à direita, coletor na frente com as válvulas e o regulador no
@@ -8722,13 +8722,20 @@ function desenhoCgl(R, G, op){
   const frente = []; bancos.forEach(b=>{ for(let c=0; c<Math.min(b.cols, b.n); c++) frente.push(b.x0 + (c+0.5)*vao); });
   const xa = Math.min(...frente, xv) - 0.2*vao, xb = bancos.length > 1 ? Math.max(...frente, xv) + 0.2*vao : xv;   // sem reserva: o coletor termina no regulador
   o.push(`<line x1="${f1(xa)}" y1="${f1(yM)}" x2="${f1(xb)}" y2="${f1(yM)}" stroke="${CON}" stroke-width="5.4"/><line x1="${f1(xa)}" y1="${f1(yM)}" x2="${f1(xb)}" y2="${f1(yM)}" stroke="${AM}" stroke-width="3.2"/>`);
-  // cilindros (a fileira da frente primeiro) e os flexíveis da fileira da frente
-  bancos.forEach(b=>{ for(let i=0; i<b.n; i++){
-    const fr = Math.floor(i/b.cols), c = i % b.cols, cx = f1(b.x0 + (c+0.5)*vao), cy = f1(prof - (fr+0.5)*vao);
-    o.push(`<g><circle cx="${cx}" cy="${cy}" r="${f1(rC)}" fill="#fff" stroke="#000" stroke-width="1.3"/><circle cx="${cx}" cy="${cy}" r="${f1(0.27*vao)}" fill="none" stroke="#000" stroke-width="1"/><circle cx="${cx}" cy="${cy}" r="${f1(0.13*vao)}" fill="none" stroke="#000" stroke-width="1.3"/><circle cx="${cx}" cy="${cy}" r="${f1(Math.max(1.5, 0.03*vao))}" fill="#000"/></g>`);
-    if(fr===0){ const a = 0.12*vao, y0 = cy + 0.14*vao, d = `M${f1(cx-a)} ${f1(y0)}C${f1(cx-a)} ${f1(cy)} ${f1(cx+a)} ${f1(cy)} ${f1(cx+a)} ${f1(y0)}L${f1(cx+a)} ${f1(yM)}`;
-      o.push(`<path d="${d}" fill="none" stroke="${CON}" stroke-width="4.4"/><path d="${d}" fill="none" stroke="${AM}" stroke-width="2.4"/><rect x="${f1(cx+a-5)}" y="${f1(yM-3.5)}" width="10" height="7" fill="#fff" stroke="#000" stroke-width="1"/>`); }
-  } });
+  // cilindros (a fileira da frente primeiro) e um flexível para cada cilindro (Júlio, 14/12: "tem que colocar os tubos flexíveis nas duas fileiras"):
+  // o da frente desce direto ao coletor; os de trás descem pelo vão entre as colunas (em uso: vão da direita · reserva: vão da esquerda, para nunca encostar na parede)
+  const flex = [];
+  bancos.forEach((b, bi)=>{ const lado = bi===0 ? 1 : -1, nTras = b.f - 1;
+    for(let i=0; i<b.n; i++){
+      const fr = Math.floor(i/b.cols), c = i % b.cols, cx = f1(b.x0 + (c+0.5)*vao), cy = f1(prof - (fr+0.5)*vao);
+      o.push(`<g><circle cx="${cx}" cy="${cy}" r="${f1(rC)}" fill="#fff" stroke="#000" stroke-width="1.3"/><circle cx="${cx}" cy="${cy}" r="${f1(0.27*vao)}" fill="none" stroke="#000" stroke-width="1"/><circle cx="${cx}" cy="${cy}" r="${f1(0.13*vao)}" fill="none" stroke="#000" stroke-width="1.3"/><circle cx="${cx}" cy="${cy}" r="${f1(Math.max(1.5, 0.03*vao))}" fill="#000"/></g>`);
+      const a = 0.12*vao, y0 = cy + 0.14*vao, gancho = `M${f1(cx-a)} ${f1(y0)}C${f1(cx-a)} ${f1(cy)} ${f1(cx+a)} ${f1(cy)} ${f1(cx+a)} ${f1(y0)}`;
+      if(fr===0){ flex.push([`${gancho}L${f1(cx+a)} ${f1(yM)}`, cx+a]); continue; }
+      const gx = cx + lado*0.5*vao + ((fr - 1 + 0.5) - nTras/2)*0.12*vao, yh = cy + 0.5*vao, r = Math.min(0.06*vao, Math.abs(gx - cx - a)/2);
+      const sx = Math.sign(gx - (cx + a)) || 1;
+      flex.push([`${gancho}L${f1(cx+a)} ${f1(yh - r)}Q${f1(cx+a)} ${f1(yh)} ${f1(cx+a + sx*r)} ${f1(yh)}L${f1(gx - sx*r)} ${f1(yh)}Q${f1(gx)} ${f1(yh)} ${f1(gx)} ${f1(yh + r)}L${f1(gx)} ${f1(yM)}`, gx]);
+    } });
+  flex.forEach(([d, x])=>o.push(`<path d="${d}" fill="none" stroke="${CON}" stroke-width="4.4"/><path d="${d}" fill="none" stroke="${AM}" stroke-width="2.4"/><rect x="${f1(x-5)}" y="${f1(yM-3.5)}" width="10" height="7" fill="#fff" stroke="#000" stroke-width="1"/>`));
   // válvulas e regulador no vão do meio
   const valv = x => `<path d="M${f1(x-7)} ${f1(yM-6)}L${f1(x+7)} ${f1(yM+6)}V${f1(yM-6)}L${f1(x-7)} ${f1(yM+6)}Z" fill="#fff" stroke="#000" stroke-width="1.2"/>`;
   o.push(valv(xv - 20) + (bancos.length > 1 ? valv(xv + 20) : "") + `<rect x="${xv-8}" y="${f1(yM-8)}" width="16" height="16" fill="#fff" stroke="#000" stroke-width="1.3"/><circle cx="${xv}" cy="${f1(yM)}" r="3.5" fill="#000"/>`);
