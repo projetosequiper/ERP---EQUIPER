@@ -11158,7 +11158,8 @@ function expAuxProjDe(D){
     return D[m] ? [{ nome: '', d: D[m] }] : []; };
   const obsDe = (casa, nome, varias) => { const n = String(nome || '').trim(); return (varias && casa && !norm(n).includes(norm(casa)) ? casa + (n ? ' · ' : '') : '') + n; };
   const famDe = eq => { for(const [re, f, nm] of AUX_PROJ_FAM){ const m = String(eq || '').match(re); if(m) return f ? { f, nm } : { f: 'e' + m[1], nm: 'Rinnai E' + m[1] }; } return null; };
-  if(!na.gas){ const Lg = insts('gas'), Lc = insts('cgl'), L = Lg.some(x => Array.isArray(x.d.pontos) && x.d.pontos.length) ? Lg.map(x => ({ ...x, its: x.d.pontos })) : Lc.map(x => ({ ...x, its: x.d.itens }));
+  /* 14/12: tela única de gás no Dimensionamento — obra GLP pode ter só a casa de gás (tubulação "não se aplica"); obra GN tem a casa de gás "não se aplica" */
+  if(!na.gas || !na.cgl){ const Lg = na.gas ? [] : insts('gas'), Lc = na.cgl ? [] : insts('cgl'), L = Lg.some(x => Array.isArray(x.d.pontos) && x.d.pontos.length) ? Lg.map(x => ({ ...x, its: x.d.pontos })) : Lc.map(x => ({ ...x, its: x.d.itens }));
     const varias = L.length > 1;
     L.forEach(x => (Array.isArray(x.its) ? x.its : []).forEach(p => { const F = famDe(p.equip);
       if(!F){ const t = [p.nome, p.equip].map(v => String(v || '').trim()).filter((v, i, a) => v && a.indexOf(v) === i).join(' · '); if(t) r.fora.push((varias && x.nome ? x.nome + ' · ' : '') + t); return; }

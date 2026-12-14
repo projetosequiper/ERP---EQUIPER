@@ -645,7 +645,12 @@ body.m-inicio .lat-atual{visibility:hidden}
 .mod-na .chave{font-size:15px;color:var(--cinza-4)}
 .mod-na-msg{display:none;margin:12px 0 0;padding:14px 16px;border:1px dashed var(--cinza-3);border-radius:4px;color:var(--cinza-4);max-width:70ch}
 .modulo.na .mod-na-msg{display:block}
-.modulo.na > :not(h1):not(.sub):not(.mod-na){display:none}
+.modulo.na > :not(h1):not(.sub):not(.mod-na):not(.gas-topo){display:none}
+/* 14/12: Gás num item só do menu — tipo de gás da obra (GN / GLP / não terá) e, na obra GLP, as abas casa de gás · tubulação */
+.gas-topo{display:flex;flex-direction:column;gap:8px;margin:0 0 20px;padding:10px 12px;border:1px solid var(--cinza-2);border-radius:3px;background:var(--cinza-1)}
+.gas-linha{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.gas-linha small{min-width:122px;color:var(--cinza-4);font-size:13px;font-weight:600}
+.chave[hidden],label.campo[hidden]{display:none!important}
 .abrev.pend{background:var(--branco);color:var(--cinza-4);box-shadow:inset 0 0 0 1px var(--cinza-3)}
 .abrev.na{background:var(--cinza-1);color:var(--cinza-3);text-decoration:line-through}
 .cli-disc{list-style:none;margin:10px 0 0;padding:0}
@@ -838,13 +843,7 @@ table.r-t{width:100%;border-collapse:collapse;font-size:8.8pt;break-inside:auto}
         <button class="nav-it nsub" type="button" data-mod="elv">Elevatória</button>
       </div>
     </div>
-    <div class="nav-g" data-g="gas">
-      <button class="nav-grupo" type="button" data-toggle-g="gas" aria-expanded="true"><i aria-hidden="true">GÁS</i>Gás<span class="nav-seta" aria-hidden="true">▾</span></button>
-      <div class="nav-sub">
-        <button class="nav-it nsub" type="button" data-mod="gas">Tubulação - RIP</button>
-        <button class="nav-it nsub" type="button" data-mod="cgl">Casa de gás (GLP)</button>
-      </div>
-    </div>
+    <button class="nav-it" type="button" data-mod="gas" title="Obra GN: tubulação (RIP). Obra GLP: casa de gás e tubulação."><i aria-hidden="true">GÁS</i>Gás</button>
     <button class="nav-it" type="button" data-mod="plu"><i aria-hidden="true">PLU</i>Água pluvial</button>
     <div class="nav-g" data-g="ele">
       <button class="nav-grupo" type="button" data-toggle-g="ele" aria-expanded="true"><i aria-hidden="true">ELE</i>Elétrica<span class="nav-seta" aria-hidden="true">▾</span></button>
@@ -1643,9 +1642,10 @@ table.r-t{width:100%;border-collapse:collapse;font-size:8.8pt;break-inside:auto}
 
   <!-- ================= GÁS · CASA DE GÁS (GLP) ================= -->
   <section class="modulo" id="mod-cgl" hidden>
+    <div class="gas-topo" data-gas-topo></div>
     <h1>Gás · casa de gás (GLP)</h1>
     <p class="sub">Consumo calculado e adotado dos equipamentos (NBR 13932), consumo em kg/h e quantidade de cilindros pela capacidade de vaporização.</p>
-    <div class="mod-na"><label class="chave"><input type="checkbox" data-na="cgl"> Esta obra não terá casa de gás (GLP)</label>
+    <div class="mod-na"><label class="chave" hidden><input type="checkbox" data-na="cgl"> Esta obra não terá casa de gás (GLP)</label>
       <p class="mod-na-msg">Marcado como <b>não se aplica</b> nesta obra. O dimensionamento não entra no relatório e aparece como “não se aplica” na área de clientes. Desmarque para voltar a dimensionar.</p></div>
     <section class="bloco-dados">
       <h2>Equipamentos a gás da casa</h2>
@@ -1795,15 +1795,16 @@ table.r-t{width:100%;border-collapse:collapse;font-size:8.8pt;break-inside:auto}
 
   <!-- ================= GÁS ================= -->
   <section class="modulo" id="mod-gas" hidden>
+    <div class="gas-topo" data-gas-topo></div>
     <h1>Gás · tubulação (RIP)</h1>
     <p class="sub">Soma dos consumos por trecho (Pc), potência adotada pela tabela de simultaneidade (Pa) e diâmetro pela tabela de comprimento e consumo.</p>
-    <div class="mod-na"><label class="chave"><input type="checkbox" data-na="gas"> Esta obra não terá instalação de gás</label>
+    <div class="mod-na"><label class="chave" id="g-na-lb" hidden><input type="checkbox" data-na="gas"> Esta obra GLP não terá a tubulação dimensionada aqui (só a casa de gás)</label>
       <p class="mod-na-msg">Marcado como <b>não se aplica</b> nesta obra. O dimensionamento não entra no relatório e aparece como “não se aplica” na área de clientes. Desmarque para voltar a dimensionar.</p></div>
 
     <section class="bloco-dados">
       <h2>Dados de projeto</h2>
       <div class="grade">
-        <label class="campo c2">Gás<select id="g-gas"><option value="GN">Gás natural (GN)</option><option value="GLP">Gás liquefeito de petróleo (GLP)</option></select></label>
+        <label class="campo c2" hidden>Gás<select id="g-gas"><option value="GN">Gás natural (GN)</option><option value="GLP">Gás liquefeito de petróleo (GLP)</option></select></label>
         <label class="campo c2">Material<select id="g-material"><option value="cobre">Cobre</option><option value="multicamada">Multicamada</option></select></label>
         <label class="campo c2" id="g-classe-campo">Classe do tubo de cobre<select id="g-classe"><option value="E">Classe E</option><option value="A">Classe A</option><option value="I">Classe I</option></select></label>
       </div>
@@ -2224,6 +2225,30 @@ function estadoNovo(){
   };
 }
 // Aceita o formato novo (v2) e o antigo do BioCalc (v1)
+/* 14/12 (Júlio): "Gás" virou um item só do menu. Obra GN: só a tubulação (RIP). Obra GLP: casa de gás + tubulação (RIP em GLP).
+   Por dentro continuam as duas partes (gas e cgl: relatório, revisões, Visão da obra, edificações); a casa de gás só se aplica em obra GLP.
+   O tipo sai de gas.gas ("GN"/"GLP") e dos "não se aplica": os dois marcados = obra sem gás.
+   Obras de antes: casa de gás preenchida e tubulação vazia (ou marcada como não se aplica) = GLP (o padrão do tipo era GN).
+   Escolher GN marca a casa de gás como "não se aplica": é isso que impede a regra acima de voltar a obra para GLP. */
+function gasTipo(d){
+  d = d || S; const na = d.naoAplica || {}, g = d.gas || {}, c = d.cgl || {};
+  const casa = Array.isArray(c.itens) && c.itens.length > 0, rip = (g.trechos||[]).length > 0 || (g.pontos||[]).length > 0;
+  if(na.gas && na.cgl) return "sem";
+  const glp = g.gas==="GLP" || (!na.cgl && casa && (!rip || !!na.gas));
+  if(na.gas && !glp) return "sem";                  // "Esta obra não terá instalação de gás" (antes da tela única)
+  return glp ? "GLP" : "GN";
+}
+function gasNA(d){                                   // os "não se aplica" das duas partes, conforme o tipo
+  const t = gasTipo(d), na = (d || S).naoAplica || {};
+  return t==="sem" ? {gas:true, cgl:true} : t==="GN" ? {gas:false, cgl:true} : {gas:!!na.gas, cgl:false};
+}
+function gasNormalizar(d){
+  if(!d || !d.gas) return d;
+  const t = gasTipo(d), na = gasNA(d);
+  if(t==="GLP") d.gas.gas = "GLP";
+  d.naoAplica = {...(d.naoAplica||{}), ...na};
+  return d;
+}
 function migrar(o){
   const b = estadoNovo();
   if(!o || typeof o!=="object") return b;
@@ -2237,7 +2262,7 @@ function migrar(o){
     const d = b.esg, campos = ["predio","solo","n","limpeza","temp"];
     e.usado = campos.some(k=>e[k]!==undefined && String(e[k])!==String(d[k])) || !!(e.cg&&e.cg.on);
   }
-  return {
+  const r = {
     v:2, id: o.id || uid(), modulo: ["gas","cgl","plu","hid","res","est","ele","cmx","dem","ali","icc","rsk","elv","paq","pfi","pcl","phi","pls"].includes(o.modulo) ? o.modulo : "esgoto",
     naoAplica: {...b.naoAplica, ...(o.naoAplica||{})},
     inst: (o.inst && typeof o.inst==="object") ? o.inst : {},
@@ -2264,6 +2289,8 @@ function migrar(o){
       g.pontos = (g.pontos||[]).map(p=>({...p, no: num(p.no)>0 ? p.no : Math.max(1,g.trechos.length), ramal: p.ramal??""}));
       return g; })()
   };
+  gasNormalizar(r);                                 // 14/12: tela única de gás (GN: só tubulação; GLP: casa de gás + tubulação)
+  return r;
 }
 function carregar(){
   try{ const r = localStorage.getItem(CHAVE); if(r) return migrar(JSON.parse(r)); }catch(e){}
@@ -3523,11 +3550,13 @@ function relGas(){
    GERAL: abas, resumo, eventos
    ===================================================================== */
 function trocarModulo(m){
+  if(m==="cgl" && gasTipo(S)!=="GLP") m = "gas";      // 14/12: casa de gás só em obra GLP
   S.modulo = m;
   if(typeof marcarNav==="function") marcarNav();
   $("mod-esgoto").hidden = m!=="esgoto"; $("mod-gas").hidden = m!=="gas"; $("mod-plu").hidden = m!=="plu"; $("mod-hid").hidden = m!=="hid"; $("mod-est").hidden = m!=="est"; $("mod-ele").hidden = m!=="ele"; $("mod-pis").hidden = !PIS_PARTES[m]; $("mod-res").hidden = m!=="res"; $("mod-cmx").hidden = m!=="cmx"; $("mod-dem").hidden = m!=="dem"; $("mod-ali").hidden = m!=="ali"; $("mod-rsk").hidden = m!=="rsk"; $("mod-icc").hidden = m!=="icc"; $("mod-elv").hidden = m!=="elv"; $("mod-cgl").hidden = m!=="cgl";
   if(m==="cmx") atualizarCmx();
   if(m==="cgl") renderCgl();
+  if(m==="gas" || m==="cgl") renderGasTopo();
   if(m==="dem") renderDem();
   if(m==="ali") preencherAli();
   if(m==="rsk") preencherRsk();
@@ -3625,6 +3654,7 @@ function resumo(){
     `<span class="rotulo">${falhas ? `${falhas} ${falhas>1?"itens não atendem":"item não atende"}` : "Tudo atende"}</span>`;
 }
 function aplicarNA(){
+  gasNormalizar(S);                                   // 14/12: os "não se aplica" do gás seguem o tipo (GN / GLP / sem gás)
   ["esgoto","est","gas","cgl","plu","hid","res","ele","cmx","dem","ali","icc","rsk","elv","paq","pfi","pcl","phi","pls"].forEach(m=>{
     const na = !!S.naoAplica?.[m];
     if(PIS_PARTES[m]){ if(S.modulo===m) $("mod-pis").classList.toggle("na", na); }
@@ -3632,6 +3662,31 @@ function aplicarNA(){
     const cb = document.querySelector(`[data-na="${m}"]`); if(cb) cb.checked = na;
     document.querySelectorAll(`.nav-it[data-mod="${m}"]`).forEach(b=>b.classList.toggle("nav-na", na));
   });
+  document.querySelectorAll('.nav-it[data-mod="gas"]').forEach(b=>b.classList.toggle("nav-na", gasTipo(S)==="sem"));   // 14/12: Gás = casa + tubulação
+}
+// ---- 14/12: tela única de gás — tipo de gás da obra e, na obra GLP, as abas casa de gás · tubulação ----
+const navDe = m => m==="cgl" ? "gas" : m;                  // item do menu que fica marcado
+const gasEntrada = m => m==="gas" && gasTipo(S)==="GLP" ? "cgl" : m;   // o item "Gás" do menu abre a casa de gás na obra GLP
+function renderGasTopo(){
+  const t = gasTipo(S), glp = t==="GLP";
+  const bt = (v, txt) => `<button type="button" class="inst-tab ${t===v?"on":""}" data-gas-tipo="${v}" aria-pressed="${t===v}">${txt}</button>`;
+  const ab = (m, txt) => `<button type="button" class="inst-tab ${S.modulo===m?"on":""}" data-gas-aba="${m}" aria-pressed="${S.modulo===m}">${txt}</button>`;
+  const html = `<div class="gas-linha"><small>Gás desta obra</small>${bt("GN", "Gás natural (GN)")}${bt("GLP", "GLP")}${bt("sem", "Não terá gás")}</div>`
+    + (glp ? `<div class="gas-linha"><small>Dimensionamentos</small>${ab("cgl", "Casa de gás")}${ab("gas", "Tubulação (RIP)")}</div>` : "");
+  document.querySelectorAll("[data-gas-topo]").forEach(el=>{ if(el.innerHTML!==html) el.innerHTML = html; });
+  const lb = $("g-na-lb"); if(lb) lb.hidden = !glp;
+}
+async function gasEscolherTipo(t){
+  const at = gasTipo(S); if(t===at || !["GN","GLP","sem"].includes(t)) return;
+  if(typeof revTravado==="function" && (revTravado("gas") || revTravado("cgl"))){
+    aviso("Revisão travada: para mudar o tipo de gás, use “Retomar” ou crie uma revisão nova no Controle de revisões (seção Documento).", true); return; }
+  const casa = (S.cgl?.itens||[]).length, rip = (S.gas?.trechos||[]).length + (S.gas?.pontos||[]).length;
+  if(at==="GLP" && casa && !(await caixaConfirmar(`A casa de gás desta obra (${casa} equipamento${casa>1?"s":""}) sai do relatório. Os dados ficam guardados e voltam se escolher GLP de novo.`, {ok:"Mudar"}))) return;
+  if(t==="sem" && rip && !(await caixaConfirmar("A tubulação de gás desta obra sai do relatório. Os dados ficam guardados e voltam se escolher GN ou GLP de novo.", {ok:"Mudar"}))) return;
+  if(t==="sem"){ S.naoAplica.gas = true; S.naoAplica.cgl = true; }
+  else { S.gas.gas = t; S.naoAplica.gas = false; S.naoAplica.cgl = t!=="GLP"; $("g-gas").value = t; renderGasListas(); }
+  aplicarNA(); trocarModulo(t==="GLP" ? "cgl" : "gas"); window.scrollTo({top:0});
+  aviso(t==="sem" ? "Obra sem gás: o gás não entra no relatório." : t==="GLP" ? "Obra GLP: casa de gás e tubulação (calculada em GLP)." : "Obra GN: só a tubulação (calculada em gás natural).");
 }
 // ---- Visão da obra: situação de cada dimensionamento (atende / revisar / não iniciado), revisão e aprovação ----
 function abrirVisaoObra(){
@@ -3863,6 +3918,11 @@ function ligar(){
   document.querySelectorAll("[data-na]").forEach(cb=>cb.addEventListener("change", e=>{
     S.naoAplica[cb.dataset.na] = e.target.checked; aplicarNA(); resumo(); salvar(); window.scrollTo({top:0});
   }));
+  // 14/12: tela única de gás — tipo de gás da obra e abas casa de gás · tubulação (obra GLP)
+  document.addEventListener("click", e=>{
+    const tp = e.target.closest("[data-gas-tipo]"); if(tp){ gasEscolherTipo(tp.dataset.gasTipo); return; }
+    const ab = e.target.closest("[data-gas-aba]"); if(ab && ab.dataset.gasAba!==S.modulo){ trocarModulo(ab.dataset.gasAba); window.scrollTo({top:0}); }
+  });
 
   // Barra e arquivos
   $("imprimir").addEventListener("click", async ()=>{
@@ -4010,7 +4070,7 @@ function resumoObraBase(dados){
 }
 const TXT_ST = {ok:"atende", rev:"revisar", pend:"não iniciado", na:"não se aplica"};
 function statusObra(dados){
-  const mods = resumoObra(dados), na = dados.naoAplica || {}, out = {};
+  const mods = resumoObra(dados), na = {...(dados.naoAplica || {}), ...gasNA(dados)}, out = {};   // 14/12: casa de gás só em obra GLP
   Object.keys(ABREV).forEach(m=>{
     const rs = mods.filter(x=>x.mod===m);
     out[m] = na[m] ? {st:"na"} : rs.length ? {st: rs.every(r=>r.ok)?"ok":"rev", det: rs.map(r=>r.instNome ? `${r.instNome}: ${r.det}` : r.det).join("\n"), n: rs.length, itens: rs} : {st:"pend"};
@@ -4043,14 +4103,14 @@ function ligarGruposNav(){
 }
 function marcarNav(){
   const tec = !$("tela-tecnicos").hidden, cli = !$("tela-clientes").hidden || tec;
-  { const nb = document.querySelector(`.nav-it[data-mod="${S.modulo}"]`), g = nb?.closest(".nav-g")?.querySelector(".nav-grupo");   // nome do que está aberto (barra do celular)
+  { const nb = document.querySelector(`.nav-it[data-mod="${navDe(S.modulo)}"]`), g = nb?.closest(".nav-g")?.querySelector(".nav-grupo");   // nome do que está aberto (barra do celular)
     const txt = el => el ? [...el.childNodes].filter(n=>n.nodeType===3).map(n=>n.textContent).join("").trim() : "";
-    const at = $("lat-atual"); if(at) at.textContent = tec ? "Responsáveis técnicos" : !$("tela-clientes").hidden ? "Clientes" : `${g ? txt(g)+" · " : ""}${txt(nb)}`; }
+    const at = $("lat-atual"); if(at) at.textContent = tec ? "Responsáveis técnicos" : !$("tela-clientes").hidden ? "Clientes" : `${g ? txt(g)+" · " : ""}${txt(nb)}${S.modulo==="cgl" ? " · casa de gás" : S.modulo==="gas" && gasTipo(S)==="GLP" ? " · tubulação" : ""}`; }
   document.querySelectorAll(".nav-it").forEach(b=>{
-    const on = tec ? b.dataset.view==="tecnicos" : cli ? b.dataset.view==="clientes" : b.dataset.mod===S.modulo;
+    const on = tec ? b.dataset.view==="tecnicos" : cli ? b.dataset.view==="clientes" : b.dataset.mod===navDe(S.modulo);
     b.classList.toggle("on", on); b.setAttribute("aria-current", on ? "page" : "false");
   });
-  document.querySelectorAll(".nav-g").forEach(g=>g.classList.toggle("ativo", !cli && !!g.querySelector(`[data-mod="${S.modulo}"]`)));
+  document.querySelectorAll(".nav-g").forEach(g=>g.classList.toggle("ativo", !cli && !!g.querySelector(`[data-mod="${navDe(S.modulo)}"]`)));
 }
 function abrirTecnicos(){
   $("tela-tecnicos").hidden = false; $("tela-clientes").hidden = true; document.querySelector(".app").hidden = true;
@@ -4137,7 +4197,7 @@ function renderClientes(){
                 <span>${x.st==="na" ? "Não terá este dimensionamento" : x.itens && x.itens.some(r=>r.instNome) ? x.itens.map(r=>`<button type="button" class="lnk cli-inst" data-abrir="${o.id}" data-mod="${m}" data-inst="${r.inst}" title="Abrir ${esc(r.instNome)}"><b>${esc(r.instNome)}</b> ${r.ok?"":"<em class=\"st falha\" style=\"font-style:normal\">revisar</em> "}· ${esc(r.det)}</button>`).join("") : x.det ? esc(x.det) : "Ainda não dimensionado"}</span>
                 <span style="display:flex;gap:14px;align-items:center;justify-content:flex-end">
                   ${x.st==="ok"||x.st==="rev" ? `<em class="st ${x.st==="rev"?"falha":""}" style="font-style:normal">${x.st==="rev"?"Revisar":"Atende"}</em>` : ""}
-                  <label class="na-tg"><input type="checkbox" data-na-obra="${m}" ${x.st==="na"?"checked":""}> não se aplica</label>
+                  ${m==="cgl" ? `<small class="na-tg" style="color:var(--cinza-4)">${x.st==="na" ? "só em obra GLP" : "obra GLP"}</small>` : `<label class="na-tg"><input type="checkbox" data-na-obra="${m}" ${x.st==="na"?"checked":""}> não se aplica</label>`}
                 </span></li>`; }).join("")}</ul>
           </article>`; }).join("") : `<p class="vazio" style="font-size:15px">Nenhuma obra para este cliente. Use <b>Nova obra</b>.</p>`}
       </div>` : ""}
@@ -4157,7 +4217,7 @@ const mCel = () => { try{ return matchMedia("(max-width:900px)").matches; }catch
 function mMostrarDisciplinas(){
   if(!mCel()) return;
   const nav = document.getElementById("lat-nav-cel"), box = $("m-disc"); if(!nav || !box) return;
-  const bt = b => `<button type="button" data-mdmod="${b.dataset.mod}" class="${b.dataset.mod===S.modulo ? "on" : ""}">${esc(b.textContent.trim())}</button>`;
+  const bt = b => `<button type="button" data-mdmod="${b.dataset.mod}" class="${b.dataset.mod===navDe(S.modulo) ? "on" : ""}">${esc(b.textContent.trim())}</button>`;
   const grupos = [...nav.querySelectorAll(":scope > .nav-g, :scope > .nav-it[data-mod]")].map(el=>{
     if(el.matches(".nav-it")) return `<div class="m-disc-g"><h3>${esc(el.textContent.replace(/^\s*\S+\s*/, "").trim() || el.textContent.trim())}</h3><div class="m-disc-l">${bt(el)}</div></div>`;
     const tit = el.querySelector(".nav-grupo")?.childNodes; const nome = [...(tit||[])].filter(n=>n.nodeType===3).map(n=>n.textContent).join("").trim();
@@ -4175,12 +4235,12 @@ function ligarClientes(){
     else if(bt.dataset.view==="livre") entrarLivre();
     else if(bt.dataset.view==="obra") abrirVisaoObra();
     else if(bt.dataset.view==="lev") return;
-    else { fecharClientes(); trocarModulo(bt.dataset.mod); window.scrollTo({top:0}); }
+    else { fecharClientes(); trocarModulo(gasEntrada(bt.dataset.mod)); window.scrollTo({top:0}); }
     if(bt.dataset.view!=="lev") mFecharDisciplinas();
   }));
   $("m-disc-bt")?.addEventListener("click", ()=>{ try{ salvar(); }catch(e){} fecharClientes(); mMostrarDisciplinas(); });
   $("m-disc")?.addEventListener("click", e=>{
-    const m = e.target.closest("[data-mdmod]"); if(m){ mFecharDisciplinas(); fecharClientes(); trocarModulo(m.dataset.mdmod); window.scrollTo({top:0}); return; }
+    const m = e.target.closest("[data-mdmod]"); if(m){ mFecharDisciplinas(); fecharClientes(); trocarModulo(gasEntrada(m.dataset.mdmod)); window.scrollTo({top:0}); return; }
     if(e.target.closest('[data-mdview="obra"]')){ mFecharDisciplinas(); abrirVisaoObra(); }
   });
   $("cli-busca").addEventListener("input", renderClientes);
@@ -7967,7 +8027,10 @@ async function rvAcao(a){
   if(apagar){ const fora = new Set(brancos.filter(q=>dmVazio(q)).map(q=>q.id)); D.quadros = D.quadros.filter(q=>!fora.has(q.id)); if(fora.has(DM.sel)) DM.sel = D.quadros[0]?.id;
     if(fora.size) RV_cargasMsg += ` · ${brancos.filter(q=>fora.has(q.id)).map(q=>q.nome).join(", ")} apagado${fora.size>1?"s":""}`; }
   const falta = novos.filter(c=>!c.comp).length, trocaRv = RV.troca; RV = null; rvRender();
-  if(trocaRv) try{ window.parent.postMessage({tipo:"revit-aplicado", id: trocaRv}, "*"); }catch(e){}   // 14/12: veio pelo ERP → marca como aplicado renderCmxLista(); if(S.modulo==="dem") renderDem(); resumo(); salvar();
+  if(trocaRv){   // 14/12: veio pelo ERP → marca como aplicado (dentro do app de Projetos, direto pelo ERP: etapa 2)
+    if(rvDireto()) rvApi()("aplicado", {troca: trocaRv, dim: RV_SIT && RV_SIT.dim}).then(r=>{ if(r && r.error) aviso("Revit: " + (r.error.message || "não marcou como aplicado"), true); });
+    else try{ window.parent.postMessage({tipo:"revit-aplicado", id: trocaRv}, "*"); }catch(e){} }
+  renderCmxLista(); if(S.modulo==="dem") renderDem(); resumo(); salvar();   // 14/12 (etapa 2): estes 4 tinham ficado dentro do comentário da linha de cima
   aviso(`${Rq.length} quadro${Rq.length!==1?"s":""} importado${Rq.length!==1?"s":""} · ${novos.length} alimentador${novos.length!==1?"es":""} em Comprimento de circuitos${qtaMsg}${doCalc ? ` (${doCalc} sem cabo no Revit: usado o cabo e o disjuntor de Alimentadores)` : ""}${RV_cargasMsg}${falta?` (${falta} sem comprimento)`:""}${criados?` · ${criados} quadro${criados!==1?"s":""} criado${criados!==1?"s":""} no Cálculo de demanda`:""}`);
 }
 // app → Revit: {formato:"equiper-dimensionamento", versao:1, cliente, revisao, aprovado, aprovadoPor, dataAprovacao, gerado,
@@ -8147,17 +8210,67 @@ function rvMandarBotao(m){
 }
 function rvMandar(){ const r = alDadosRevit(); if(!r) return; RV_MANDAR_APROV = r.aprov;
   const b = $("al-revit-mandar"); if(b) b.disabled = true;
+  if(rvDireto()){ rvMandarDireto(JSON.parse(r.texto)); return; }   // etapa 2: dentro do app de Projetos
   window.parent.postMessage({tipo:"revit-mandar", disciplina:"Elétrica", formato:"equiper-dimensionamento", conteudo: JSON.parse(r.texto)}, "*"); }
 document.addEventListener("click", e=>{ if(e.target.closest("#al-revit-mandar")) rvMandar(); });
 window.addEventListener("message", e=>{ const m = e.data; if(!m || e.source !== window.parent) return;
   if(m.tipo==="revit-estado") rvMandarBotao(m.mandado || null);
   if(m.tipo==="revit-chegou"){ RV_CHEGOU = m; rvChegouFaixa(); }
-  if(m.tipo==="revit-mandar-ok"){ const b = $("al-revit-mandar"); if(b) b.disabled = false;
-    if(!m.ok){ aviso(m.msg || "Não foi possível mandar para o Revit.", true); return; }
-    if(m.mandado) rvMandarBotao(m.mandado);
-    const h = new Date(m.quando || Date.now()).toLocaleTimeString("pt-BR", {hour:"2-digit", minute:"2-digit"});
-    aviso(`Mandado para o Revit às ${h}${RV_MANDAR_APROV ? "" : " · atenção: o cálculo dos alimentadores não está aprovado"}. No Revit: aba Equiper EL → Receber do Dimensionamento.`, !RV_MANDAR_APROV); }
+  if(m.tipo==="revit-mandar-ok") rvMandarOk(m);
 });
+function rvMandarOk(m){ const b = $("al-revit-mandar"); if(b) b.disabled = false;
+  if(!m.ok){ aviso(m.msg || "Não foi possível mandar para o Revit.", true); return; }
+  if(m.mandado) rvMandarBotao(m.mandado);
+  const h = new Date(m.quando || Date.now()).toLocaleTimeString("pt-BR", {hour:"2-digit", minute:"2-digit"});
+  aviso(`Mandado para o Revit às ${h}${RV_MANDAR_APROV ? "" : " · atenção: o cálculo dos alimentadores não está aprovado"}. No Revit: aba Equiper EL → Receber do Dimensionamento.`, !RV_MANDAR_APROV); }
+/* ---------- 14/12 (Douglas · etapa 2, script 147): Revit também com o Dimensionamento aberto pelo app de Projetos; a elétrica vai sozinha
+   para o Revit a cada salvamento; a piscina gravada pelo Revit entra na tela aberta; o diagrama da piscina que veio do Revit aparece na Piscina.
+   Fala direto com o ERP (window.top.__erpRevit, mod/10_projetos.js) pela chave do cálculo (REV_CHAVE = origem_app_id ou 'dim:<id>').
+   Aberto pela tela Dimensionamento do ERP, a faixa "Chegou do Revit" e o botão continuam pelo host (mensagens acima). ---------- */
+let RV_SIT = null, RV_PIS_VISTO, RV_AUTO_T = null;
+function rvApi(){ try{ return typeof window.top.__erpRevit === "function" ? window.top.__erpRevit : null; }catch(e){ return null; } }
+function rvDireto(){ try{ return window.parent !== window.top && !!rvApi(); }catch(e){ return false; } }   // dentro do app de Projetos: o host não fala com o Revit
+async function rvSit(){ const api = rvApi(); if(!api || !REV_CHAVE){ RV_SIT = null; return null; }
+  let r = null; try{ r = await api("situacao", {chave: REV_CHAVE}); }catch(e){} RV_SIT = (r && r.data) || null; return RV_SIT; }
+async function rvMandarDireto(conteudo){ let ok = false, quando = null, msg = "";
+  try{ const r = await rvApi()("mandar", {chave: REV_CHAVE, disciplina:"Elétrica", formato:"equiper-dimensionamento", conteudo});
+    if(r && r.error) msg = r.error.message || ""; else { ok = true; quando = r && r.data && r.data.enviadoEm; } }catch(e){ msg = String(e && e.message || e); }
+  const s = ok ? await rvSit() : null; rvMandarOk({ok, quando, msg, mandado: s && s.mandado}); }
+async function rvAoAbrir(){ RV_PIS_VISTO = undefined; const s = await rvSit(); rvDiagrama(s && s.diagrama);
+  if(!s) return;
+  RV_PIS_VISTO = s.piscina ? s.piscina.id : null;
+  if(rvDireto()){ rvMandarBotao(s.mandado || null); RV_CHEGOU = s.chegou || null; rvChegouFaixa(); } }
+// elétrica: depois de cada salvamento (4 s sem mexer), o mesmo conteúdo do "Mandar para o Revit"; o banco não repete se for igual ao último
+async function rvAutoPublicar(){ RV_AUTO_T = null; const api = rvApi(); if(!api || !REV_CHAVE) return;
+  let r = null; try{ if(!alItens().length) return; r = alDadosRevit(); }catch(e){ return; } if(!r) return;
+  let x = null; try{ x = await api("mandar", {chave: REV_CHAVE, disciplina:"Elétrica", formato:"equiper-dimensionamento", conteudo: JSON.parse(r.texto), auto: true}); }catch(e){ return; }
+  if(x && x.data && x.data.id){ const s = await rvSit(); const st = $("al-revit-st"); if(s && st) st.innerHTML = rvMandadoTxt(s.mandado); } }
+// piscina: o Revit grava direto no banco (vale o último que mexeu); se esta tela está aberta, traz para cá e salva junto, para não voltar
+const rvMescla = (a, b) => { const o = {...(a || {})}; Object.keys(b || {}).forEach(k=>{ const v = b[k], x = o[k];
+  o[k] = x && typeof x === "object" && !Array.isArray(x) && v && typeof v === "object" && !Array.isArray(v) ? {...x, ...v} : v; }); return o; };
+async function rvPisConferir(){ if(!REV_CHAVE || !rvApi() || document.hidden) return; const s = await rvSit(); if(!s) return;
+  rvDiagrama(s.diagrama);
+  if(!s.piscina) return;
+  if(RV_PIS_VISTO === undefined){ RV_PIS_VISTO = s.piscina.id; return; }
+  if(s.piscina.id === RV_PIS_VISTO) return; RV_PIS_VISTO = s.piscina.id;
+  if(!s.piscina.pis || typeof s.piscina.pis !== "object") return;
+  S.pis = rvMescla(S.pis, s.piscina.pis); try{ preencherPis(); renderPis(); }catch(e){} try{ resumo(); }catch(e){} salvar();
+  aviso(`Piscina atualizada com o que veio do Revit${s.piscina.enviadoPor ? " (" + s.piscina.enviadoPor + ")" : ""} às ${rvDH(s.piscina.enviadoEm)}${s.piscina.arquivo ? " · " + s.piscina.arquivo : ""}.`); }
+async function rvDiagrama(d){ const sec = $("mod-pis"); if(!sec) return; let el = $("pis-revit-diag");
+  if(!d || !d.caminho){ if(el) el.remove(); return; }
+  if(!el){ el = document.createElement("section"); el.id = "pis-revit-diag"; el.className = "bloco-dados"; el.style.marginTop = "12px";
+    const na = sec.querySelector(".mod-na"); (na || sec.querySelector("h1")).after(el);
+    const est = document.createElement("style"); est.textContent = "@media print{#pis-revit-diag{display:none!important}}"; document.head.appendChild(est); }
+  if(el.dataset.id === d.id) return; el.dataset.id = d.id;
+  el.innerHTML = `<h2>Diagrama da piscina · veio do Revit</h2><p class="fonte">Enviado${d.enviadoPor ? " por " + esc(d.enviadoPor) : ""}${d.enviadoEm ? " em " + rvDH(d.enviadoEm) : ""}${d.arquivo ? " · " + esc(d.arquivo) : ""}. O mais novo substitui o anterior.</p><div id="pis-revit-img" class="fonte">carregando a imagem…</div>`;
+  let url = null; try{ const r = await rvApi()("imagem", {bucket: d.bucket, caminho: d.caminho}); url = r && r.data; }catch(e){}
+  const box = $("pis-revit-img"); if(!box || el.dataset.id !== d.id) return;
+  box.innerHTML = url ? `<a href="${esc(url)}" target="_blank" rel="noopener"><img src="${esc(url)}" alt="Diagrama da piscina" style="max-width:100%;border:1px solid #ddd;border-radius:6px;background:#fff"></a><p class="fonte">Clique na imagem para abrir em tamanho real.</p>`
+    : "Não foi possível abrir a imagem agora (confira a internet)."; }
+window.addEventListener("message", e=>{ const m = e.data; if(!m || e.source !== window.parent) return;
+  if(m.tipo==="carregar-dimensionamento" || m.tipo==="rev-chave") setTimeout(rvAoAbrir, 0);   // depois que a tela guardou a chave do cálculo
+  if(m.tipo==="dimensionamento-salvo-ok" && m.ok){ clearTimeout(RV_AUTO_T); RV_AUTO_T = setTimeout(rvAutoPublicar, 4000); } });
+setInterval(rvPisConferir, 30000); window.addEventListener("focus", ()=>{ rvPisConferir(); });
 function alDiagramaBloco(its){                              // bloco "diagrama" do .json do Revit (formato do exemplo_bloco_diagrama.json): as caixas que o diagrama de alimentação desenha (mesmas regras do dmDiagrama), cada uma depois de quem a alimenta
   const D = S.dem, c = concDe(D.conc), AL = alRotulosDe(its) || {}, GG = dmGerDisj();
   const R = Object.fromEntries(D.quadros.map(q=>[q.id, calcDemQ(q.id)]));
@@ -11589,7 +11702,7 @@ function revAoTrocar(){ const m = S.modulo; REV_UI.form = null; REV_UI.erro = ""
 // algum assunto que divide os mesmos dados (S.dem: demanda, alimentadores, Icc, SPDA; S.pis: as partes da piscina) está travado?
 function revIrmaoTravado(k){ return Object.keys(REV_ASSUNTO).find(x=>(HIST_CHAVE[x] || x)===k && revTravado(x)) || null; }
 // ---- trava dos campos (o painel de revisões, as abas dos quadros, zoom, tela cheia, ajuda e exportar continuam livres) ----
-const REV_LIVRE = "[data-dmq], #dm-cheio, #al-cheio, .fs-bt, .pl-zoom button, summary, [data-ir-tecnicos], [data-ir-mod], [data-aj], #al-revit, #al-revit-mandar, #al-ele, #al-mem-sel, #al-diag [data-alq], [data-salvar-tarefa]";
+const REV_LIVRE = "[data-gas-aba], [data-dmq], #dm-cheio, #al-cheio, .fs-bt, .pl-zoom button, summary, [data-ir-tecnicos], [data-ir-mod], [data-aj], #al-revit, #al-revit-mandar, #al-ele, #al-mem-sel, #al-diag [data-alq], [data-salvar-tarefa]";
 let REV_AVISO_T = 0;
 function revTravar(m){
   const sec = apvSecao(m); if(!sec || !REV_ASSUNTO[m]) return;
