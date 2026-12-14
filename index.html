@@ -8417,6 +8417,7 @@ async function pdfOrcamento(id, juntos, opt){   // opt.arquivo: devolve o arquiv
     G = OS.flatMap(o => (o.id === O.id ? G : (gg.data || []).filter(g => g.orcamento_id === o.id).map(g => ({ ...g, itens: (g.orcamento_itens || []).sort((x, y) => x.ordem - y.ordem) }))).map(g => ({ ...g, _num: o.numero })));
     O.frete = OS.reduce((t, o) => t + Number(o.frete || 0), 0); O.referencia = '';   // os títulos já aparecem em cada pedido
   }
+  G.forEach(g => { const o = OS.find(x => x.id === g.orcamento_id); g._aq = o && o.textos && o.textos.aquec; });   // 14/12: aquecimento do auxiliado
   const variosOrc = OS.length > 1, nums = OS.map(o => numOrc(o.numero));
   let end = '', doc = null;
   if(['diretoria','administrativo','projetos','servicos'].includes(ST.eu.perfil)){
@@ -8444,6 +8445,10 @@ async function pdfOrcamento(id, juntos, opt){   // opt.arquivo: devolve o arquiv
   const assin = esq => `<div class="ass"><div>EQUIPER PROJETOS E INSTALAÇÕES${O.vendedor ? '<br>' + esc(O.vendedor) : ''}</div><div>${esq}</div></div>`;
   const resumoTot = extra => pdfResumo([...extra, ...(Number(O.frete) ? [['Frete', R$(O.frete)]] : []),
     ...(desc > 0 ? [['Total geral', R$(bruto), 'g'], ['Desconto', '− ' + R$(desc)], ['Total com desconto', R$(total), 'v']] : [['Total geral', R$(total), 'v']])]);
+  /* 14/12 (Júlio: "colocar a estimativa de tempo de aquecimento deles no pdf, igual fizemos no online"): orçamento de piscina/spa feito pelo auxiliado */
+  const aqPdf = q => !q || !Array.isArray(q.L) || !q.L.length ? '' : pdfNota(`<b>Estimativa de tempo de aquecimento</b> · bomba de calor ${esc(q.eq || '')}<br>`
+    + q.L.map(([t, v, h]) => `${esc(t)}${Number(v) ? ' ' + String(Math.round(v * 10) / 10).replace('.', ',') + ' m³' : ''}: <b>≈ ${pisHorasTxt(h)}</b> para aquecer ${q.dT || 10} °C`).join(' · ')
+    + (q.spa ? ' (dimensionado pelo spa)' : '') + '<br><span style="color:#666">Tempo estimado para a primeira elevação de temperatura, com a piscina coberta fora do uso.</span>');
   let corpo;
 
   if(O.tipo === 'projeto'){
@@ -8473,7 +8478,7 @@ async function pdfOrcamento(id, juntos, opt){   // opt.arquivo: devolve o arquiv
         return `<h2>Pedido ${variosOrc ? numOrc(g._num) : seq ? n + '-' + (gi + 1) : n} · ${esc(g.titulo)}${g.empresa && g.empresa !== O.empresa ? ` <span style="font-weight:400;opacity:.75;text-transform:none">· faturado por ${g.empresa}</span>` : ''}</h2>
         ${pdfTabela([{ t:'Item', w:'34px' }, { t:'Código', w:'58px' }, 'Descrição', { t:'Qtd.', w:'58px', num:true }, { t:'Unitário', num:true, w:'88px' }, { t:'Total', num:true, w:'96px' }],
           g.itens.map(it => it.tipo === 'titulo' ? { tit: it.descricao } : [String(++k).padStart(2, '0'), esc(it.codigo || '·'), esc(it.descricao) + (it.tipo === 'mao_obra' ? ' <small>mão de obra</small>' : it.tipo === 'material' ? ' <small>material auxiliar</small>' : ''), qtdTxt(it.quantidade, it.unidade), fmt3(it.preco_unit), R$(it.total)]),
-          ['Total do pedido', null, `<span style="font-weight:400;color:#555">Equipamentos ${ou(soma(g.itens, 'eq'))} · Mão de obra ${ou(soma(g.itens, 'mo'))} · Material ${ou(soma(g.itens, 'mat'))}</span>`, null, null, R$(tg)])}`; }).join('') +
+          ['Total do pedido', null, `<span style="font-weight:400;color:#555">Equipamentos ${ou(soma(g.itens, 'eq'))} · Mão de obra ${ou(soma(g.itens, 'mo'))} · Material ${ou(soma(g.itens, 'mat'))}</span>`, null, null, R$(tg)])}${aqPdf(g._aq)}`; }).join('') +
       `<h2>Resumo geral</h2>${resumoTot([['Equipamentos', R$(soma(todos, 'eq'))], ['Mão de obra', R$(soma(todos, 'mo'))], ['Material', R$(soma(todos, 'mat'))]])}
       <h2>Condição de pagamento</h2>${parcTab}
       ${pdfNota([`<b>Prazo de entrega:</b> ${esc(O.prazo_texto || 'a combinar')}`, O.validade ? `<b>Validade da proposta:</b> até ${dataBR(O.validade)}` : '', O.empresa ? `<b>Faturamento:</b> ${O.empresa}` : '', O.observacoes ? `<b>Observações:</b> ${esc(O.observacoes)}` : ''].filter(Boolean).map(x => `<p>${x}</p>`).join(''))}
@@ -8989,10 +8994,10 @@ async function telaExpress(){
     (r || []).forEach(a => { const i = novaInst(a.sis); Object.entries(a.resp || {}).forEach(([k, v]) => { if(k in i.resp) i.resp[k] = v; });
       if(a.inst){ i.esc = JSON.parse(JSON.stringify(a.inst.esc || {})); i.mais = JSON.parse(JSON.stringify(a.inst.mais || {})); i.extras = JSON.parse(JSON.stringify(a.inst.extras || [])); }
       else { i.esc[a.g.id] = Object.assign({ eq: a.e.id, n: a.n }, a.semEq ? { semEq: true } : {}); (a.extra || []).forEach(x => i.esc[x.g.id] = { eq: x.e.id, n: x.n }); }
-      if(a.dim) i.dim = a.dim; if(a.titulo) i.titulo = a.titulo; i.aux = a.nota; i.doAux = a.k || null;
+      if(a.dim) i.dim = a.dim; if(a.titulo) i.titulo = a.titulo; i.aux = a.nota; i.doAux = a.k || null; if(a.aquec) i.aquec = a.aquec;
       const ant = a.k ? X.inst.findIndex(x => x.doAux === a.k) : -1;
       if(ant < 0){ X.inst.push(i); novos++; return; }
-      const v = X.inst[ant], igual = v.sis === i.sis && v.aux === i.aux && JSON.stringify(v.esc) === JSON.stringify(i.esc) && JSON.stringify(v.resp) === JSON.stringify(i.resp);
+      const v = X.inst[ant], igual = v.sis === i.sis && v.aux === i.aux && JSON.stringify(v.aquec || null) === JSON.stringify(i.aquec || null) && JSON.stringify(v.esc) === JSON.stringify(i.esc) && JSON.stringify(v.resp) === JSON.stringify(i.resp);
       if(igual) return; i.titulo = v.titulo; if(v.orc) i.orc = { ...v.orc, refaz: true }; X.inst[ant] = i; trocados++; });
     mexeu(); return { novos, trocados }; };
   /* 08/12 (Júlio): o auxiliado é aberto pelo botão da lista (cliente primeiro) e, depois, pelo "🧭 Dimensionamento" daqui.
@@ -9086,7 +9091,9 @@ async function telaExpress(){
     await carregaCadastrosOrc();
     const obrasCli = [...new Set(ST.pagadores.filter(g => g.pessoa_id === cli).map(g => g.obra_id))], obraId = obrasCli.length === 1 ? obrasCli[0] : null;   // cliente com uma obra só: já vai nela
     const parc = ((ST.condicoes.find(c => c.codigo === COND_PADRAO.equipamento) || {}).parcelas || PARC_PADRAO.equipamento).map((p, i, l) => ({ ...p, quando: p.quando || quandoPadrao(i, l.length) }));
-    const ids = X.inst.filter(i => i.orc).map(i => i.orc.id), atuais = ids.length ? ((await sb.from('orcamentos').select('id,numero,etapa,status').in('id', ids)).data || []) : [];
+    const ids = X.inst.filter(i => i.orc).map(i => i.orc.id), atuais = ids.length ? ((await sb.from('orcamentos').select('id,numero,etapa,status,textos').in('id', ids)).data || []) : [];
+    // 14/12: estimativa de aquecimento da piscina/spa do auxiliado (o PDF mostra abaixo do pedido); os outros textos do orçamento ficam
+    const txAq = (t, i) => { const r = Object.assign({}, t || {}); if(i.aquec) r.aquec = i.aquec; else delete r.aquec; return r; };
     const gravaItens = async (oid, titulo, itens) => { const ng = await exec(sb.from('orcamento_grupos').insert({ orcamento_id: oid, ordem: 1, titulo }).select('id').single());
       await exec(sb.from('orcamento_itens').insert(itens.map((it, n) => ({ grupo_id: ng.id, ordem: n + 1, produto_id: it.produto_id || null, codigo: it.codigo || null, descricao: it.descricao, tipo: it.tipo || 'equipamento',
         unidade: it.unidade || null, quantidade: it.tipo === 'titulo' ? 1 : (Number(it.quantidade) || 1), preco_unit: it.tipo === 'titulo' ? 0 : (Number(it.preco_unit) || 0) })))); };
@@ -9100,11 +9107,11 @@ async function telaExpress(){
         const o = i.orc ? atuais.find(a => a.id === i.orc.id && a.status !== 'inativo') : null;
         if(i.orc && !o) delete i.orc;                                             // o orçamento foi apagado/inativado: nasce outro
         if(o && !['elaboracao', 'enviado'].includes(o.etapa)){ res.travados.push({ numero: o.numero, titulo }); continue; }   // aprovado/perdido: não mexe
-        if(o){ await exec(sb.from('orcamentos').update({ referencia: titulo, pagador_id: cli, pdf_nome: X.pdfNome === 'apelido' ? 'apelido' : 'nome', ...(i.dim ? { dim_id: i.dim.id, obra_id: i.dim.obra } : {}), ...descDe(i) }).eq('id', o.id));
+        if(o){ await exec(sb.from('orcamentos').update({ referencia: titulo, pagador_id: cli, pdf_nome: X.pdfNome === 'apelido' ? 'apelido' : 'nome', textos: txAq(o.textos, i), ...(i.dim ? { dim_id: i.dim.id, obra_id: i.dim.obra } : {}), ...descDe(i) }).eq('id', o.id));
           await exec(sb.from('orcamento_grupos').delete().eq('orcamento_id', o.id).is('aprovado', null)); await gravaItens(o.id, titulo, itens); await gravaRt(o.id); i.orc.ass = assItens(titulo, itens); delete i.orc.refaz;
           res.atualizados.push({ id: o.id, numero: o.numero, titulo }); continue; }
         const n = await exec(sb.from('orcamentos').insert({ tipo: 'equipamento', obra_id: i.dim ? i.dim.obra : obraId, ...(i.dim ? { dim_id: i.dim.id } : {}), pagador_id: cli, referencia: titulo, data_orcamento: hojeISO(), validade: somaDias(hojeISO(), 15),
-          desconto_tipo: 'valor', desconto_valor: 0, desconto_percentual: 0, frete: 0, parcelas: parc, prazo_texto: 'A combinar', vendedor: ST.eu.nome, observacoes: 'Preço reajustável por itens.', textos: {},
+          desconto_tipo: 'valor', desconto_valor: 0, desconto_percentual: 0, frete: 0, parcelas: parc, prazo_texto: 'A combinar', vendedor: ST.eu.nome, observacoes: 'Preço reajustável por itens.', textos: txAq({}, i),
           condicao_pagamento_id: COND_PADRAO.equipamento, tipo_operacao: opPadrao('equipamento', obraId), pdf_nome: X.pdfNome === 'apelido' ? 'apelido' : 'nome', ...descDe(i) }).select('id,numero').single());
         await gravaItens(n.id, titulo, itens); await gravaRt(n.id); i.orc = { id: n.id, numero: n.numero, ass: assItens(titulo, itens) }; res.criados.push({ id: n.id, numero: n.numero, titulo });
       }catch(e){ res.erro = true; break; }
@@ -10780,6 +10787,10 @@ async function expAuxiliado(opt){
     const limpo = t => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[\/:*?"<>|]/g, ' ').replace(/\s+/g, ' ').trim().toUpperCase();
     pdfJanela({ titulo: 'Relatório de dimensionamento', sub: 'Orçamento auxiliado' + (cli ? ' · ' + esc(cli) : ''), faixa: pdfFaixa([['Cliente', esc(cli || '—'), ''], ['Sistemas', String(R.length), comValor ? 'Total ' + R$(tot) : '']]),
       corpo, arquivo: ['DIMENSIONAMENTO', limpo(cli)].filter(Boolean).join('_') + (comValor ? '' : '_SEM VALORES') }); };
+  /* 14/12 (Júlio: "quando o orçamento de piscina ou spa for feito pelo auxiliado, colocar a estimativa de tempo de aquecimento deles no pdf,
+     igual fizemos no online"): vai no orçamento (textos.aquec) e o PDF mostra abaixo do pedido */
+  const piAquec = X => !X.aq || !X.bc || X.bc.h == null ? null : { eq: X.bc.t, dT: PIS_DT, spa: !!X.soSpa,
+    L: (X.ehSpa ? [['Spa', X.V1, X.bc.h]] : [['Piscina', X.V1, X.bc.h]].concat(X.ps && X.bc.hO != null ? [['Spa', X.V2, X.bc.hO]] : [])).map(x => [x[0], x[1], Math.round(x[2] * 100) / 100]) };
   const piNota = (c, X) => `${pisNome(c).toLowerCase()} ${expAuxFmt(X.V1)} m³${X.ps ? ` + spa ${expAuxFmt(X.V2)} m³` : ''}: filtração ${X.f ? X.f.n + ' com ' + X.f.bn : ''}`
     + PIS_ADIC.filter(a => c.op[a[0]] && X.mods[a[0]]).map(a => a[0] === 'aquec' && X.bc ? `; aquecimento ${expAuxFmtK(X.c0.Q)} kcal/h, ${X.bc.t} sobe 10 °C em ${pisHorasTxt(X.bc.h)}${X.bc.hO != null ? ` (piscina) e ${pisHorasTxt(X.bc.hO)} (spa)${X.soSpa ? ', dimensionado pelo spa' : ''}` : ''}`
       : a[0] === 'hidro' && X.combo ? `; hidromassagem ${X.combo.bicos} bicos (${X.combo.txt})` : a[0] === 'ilum' ? `; iluminação ${X.mods.ilum[0].q} LED` : '; ' + a[1].replace(/^\S+\s/, '').toLowerCase()).join('');
@@ -11161,7 +11172,7 @@ async function expAuxiliado(opt){
     out.slice(n0).forEach(o => { if(i > 0) o.k += ':' + u.id; if(u.obs){ o.titulo = o.sis.nome + ' - ' + u.obs.toUpperCase(); o.nota = u.obs + ': ' + o.nota; } }); });
   const EP = escolhas('Pi');
   if(A.piscina && EP.Pi) EP.Pi.forEach(({ c, R: X }, i) => { if(!X || X.vazio || c.fora) return;
-    out.push({ k: 'piscina:' + c.id, sis: X.fin.sis, inst: X.fin.inst, resp: X.fin.resp, titulo: pisNome(c), dim: i === 0 ? A.pi.dim || null : null, nota: piNota(c, X) }); });
+    out.push({ k: 'piscina:' + c.id, sis: X.fin.sis, inst: X.fin.inst, resp: X.fin.resp, titulo: pisNome(c), dim: i === 0 ? A.pi.dim || null : null, nota: piNota(c, X), aquec: piAquec(X) }); });
   return out; }
 }
 
