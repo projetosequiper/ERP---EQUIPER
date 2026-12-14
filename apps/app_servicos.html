@@ -332,6 +332,22 @@ window.__ponteCfg={sobDemanda:true,tabela:'app_servicos_nos',prefixo:'ERPTESTE-S
   var fb = { __erp:true, apps:[], initializeApp:function(){ fb.apps.push({options:{}}); return fb.apps[0]; }, database:function(){ return db; }, auth:function(){ return auth; } };
   fb.database.ServerValue = { TIMESTAMP:{'.sv':'timestamp'} };
   fb.auth.Auth = { Persistence:{ LOCAL:'local', SESSION:'session', NONE:'none' } };
+  /* 14/12: fotos, áudios e PDFs vão para o Storage do ERP (Supabase, pasta pública 'servicos-midia', script 144) e não para o banco.
+     Mesmo caminho do Firebase (servicos/<id>/<campo>/<arquivo>). Apagar não apaga o arquivo (regra: nenhum dado se perde). */
+  var BUCKET_MIDIA = 'servicos-midia';
+  function urlMidia(p){ return sb.storage.from(BUCKET_MIDIA).getPublicUrl(p).data.publicUrl; }
+  function paraBlob(d, formato, ct){ var b64 = d; if(formato==='data_url'){ var m = /^data:([^;,]+)/.exec(d); if(!ct && m) ct = m[1]; b64 = d.slice(d.indexOf(',')+1); }
+    var bin = atob(b64), u = new Uint8Array(bin.length); for(var i=0;i<bin.length;i++) u[i] = bin.charCodeAt(i); return new Blob([u], { type: ct || 'application/octet-stream' }); }
+  function refMidia(p){ var r = { fullPath:p, name:p.split('/').pop(),
+    put: async function(blob, meta){ if(!sb) throw new Error('sem ERP'); var x = await sb.storage.from(BUCKET_MIDIA).upload(p, blob, { contentType:(meta && meta.contentType) || blob.type || undefined, upsert:true, cacheControl:'31536000' }); if(x.error) throw new Error(x.error.message); return { ref:r }; },
+    putString: function(d, formato, meta){ return r.put(paraBlob(String(d), formato, meta && meta.contentType), meta); },
+    getDownloadURL: function(){ return Promise.resolve(urlMidia(p)); },
+    getMetadata: function(){ return fetch(urlMidia(p), { method:'HEAD' }).then(function(h){ if(!h.ok){ var e = new Error('não achado'); e.code = 'storage/object-not-found'; throw e; } return { size: +(h.headers.get('content-length') || 0), contentType: h.headers.get('content-type') }; }); },
+    delete: function(){ return Promise.resolve(); },
+    listAll: function(){ return Promise.resolve({ items:[], prefixes:[] }); } }; return r; }
+  var storageErp = { ref: function(p){ return refMidia(String(p || '').replace(/^\/+/, '')); },
+    refFromURL: function(u){ var m = /\/storage\/v1\/object\/public\/servicos-midia\/([^?#]+)/.exec(String(u)); if(!m){ var e = new Error('arquivo do Firebase antigo'); e.code = 'storage/object-not-found'; throw e; } return refMidia(decodeURIComponent(m[1])); } };
+  fb.storage = function(){ return storageErp; };
   window.firebase = fb;
 
   /* Dimensionamento: carrega do próprio ERP (sem arquivo separado) */
@@ -571,6 +587,17 @@ window.__ponteCfg={sobDemanda:true,tabela:'app_servicos_nos',prefixo:'ERPTESTE-S
   .mini-meta-item{ display:inline-flex; align-items:center; gap:5px; font-size: 11.5px; color: var(--text-dim); }
   .mini-meta-item.mini-est{ color: var(--text); font-weight:600; }   /* Fase 51: chegada prevista */
   .tecnico-task-est{ font-size:11.5px; font-weight:600; color: var(--text-dim); margin-top:2px; }
+  /* Fase 79: horário combinado com o cliente */
+  .hc79-linha{ display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+  .hc79-linha select{ flex:1 1 96px; min-width:0; }
+  .hc79-linha > span{ color: var(--text-dim); font-size:13px; }
+  .hc79-dica{ font-size:12px; color: var(--text-dim); margin-top:5px; line-height:1.35; }
+  .hc79-svc{ font-size:12.5px; font-weight:700; margin-top:6px; color:#0F766E; }
+  .mini-meta-item.hc79, .tecnico-task-est.hc79-tem{ color:#0F766E; }
+  .mini-meta-item.hc79{ font-weight:700; }
+  .tecnico-task-est .hc79-aviso{ color:#B45309; }
+  :root[data-theme="dark"] .hc79-svc, :root[data-theme="dark"] .mini-meta-item.hc79, :root[data-theme="dark"] .tecnico-task-est.hc79-tem{ color:#5EEAD4; }
+  :root[data-theme="dark"] .tecnico-task-est .hc79-aviso{ color:#FBBF24; }
   .addr-conf-item{ border:1px solid var(--border); border-radius:10px; padding:10px 12px 4px; margin:0 0 10px; }   /* Fase 52 */
   .addr-conf-item > .addr-conf-cli{ font-weight:700; font-size:13.5px; margin:0 0 6px; }
   .addr-conf-item .field{ margin-bottom:8px; }
@@ -1046,6 +1073,11 @@ window.__ponteCfg={sobDemanda:true,tabela:'app_servicos_nos',prefixo:'ERPTESTE-S
   :root[data-theme="dark"] .selo-manut{ background:rgba(167,139,250,0.16); color:#C4B5FD; border-color:rgba(167,139,250,0.45); }
   .selo-manut-valor{ display:inline-block; margin-left:6px; font-size:11px; font-weight:600; color:#5B3AA8; white-space:nowrap; }   /* Fase 32 */
   .selo-manut-valor b{ font-weight:800; }
+  /* Fase 81: cliente em cortesia pós-obra */
+  .selo-manut.selo-cort81{ background:rgba(13,148,136,0.10); color:#0F766E; border-color:rgba(13,148,136,0.40); }
+  .selo-manut.selo-cort81-fim{ background:rgba(100,116,139,0.10); color:#475569; border-color:rgba(100,116,139,0.35); }
+  :root[data-theme="dark"] .selo-manut.selo-cort81{ background:rgba(45,212,191,0.14); color:#5EEAD4; border-color:rgba(45,212,191,0.45); }
+  :root[data-theme="dark"] .selo-manut.selo-cort81-fim{ background:rgba(148,163,184,0.14); color:#CBD5E1; border-color:rgba(148,163,184,0.40); }
   :root[data-theme="dark"] .selo-manut-valor{ color:#C4B5FD; }
   .service-desc{ font-size: 13px; color: var(--text-dim); margin-top:4px; line-height:1.5; }
   .service-addr{ font-size: 12px; color: var(--text-dim); margin-top:6px; font-family: var(--mono); }
@@ -1951,6 +1983,43 @@ window.__ponteCfg={sobDemanda:true,tabela:'app_servicos_nos',prefixo:'ERPTESTE-S
   }
   #osProcessedList .os-processed-row:last-child{ border-bottom:none; }
   /* Cadastros e OS — barra de busca + filtro por técnico (escopado a #tabOS). */
+  /* Fase 74: Ordens de serviço */
+  .ord74-filtros{ display:flex; gap:12px; align-items:flex-end; flex-wrap:wrap; margin-bottom:10px; }
+  .ord74-filtros .field{ margin:0; min-width:150px; }
+  .ord74-filtros .ord74-busca{ flex:1 1 220px; }
+  .ord74-atalhos{ display:flex; gap:6px; flex-wrap:wrap; margin-bottom:14px; }
+  .ord76-export{ display:flex; gap:8px; flex-wrap:wrap; }
+  .prv-chip.ord77-tag.eq{ background:rgba(124,58,237,.1); color:#7c3aed; border:1px solid rgba(124,58,237,.35); }
+  .prv-chip.ord77-tag.qd{ background:rgba(13,148,136,.1); color:#0d9488; border:1px solid rgba(13,148,136,.35); }
+  .ord74-num.ord77-n.eq{ border-left:3px solid #7c3aed; } .ord74-num.ord77-n.qd{ border-left:3px solid #0d9488; }
+  .ord76-export .btn-ghost{ font-size:13px; padding:7px 12px; white-space:nowrap; }
+  .ord74-atalho{ font:inherit; font-size:12px; font-weight:700; padding:5px 12px; border-radius:999px; border:1px solid var(--line); background:var(--panel); color:var(--text-dim); cursor:pointer; }
+  .ord74-atalho.on{ background:var(--accent-soft); color:var(--accent); border-color:var(--accent-line); }
+  .ord74-resumo{ display:grid; grid-template-columns:repeat(auto-fit, minmax(130px, 1fr)); gap:10px; margin-bottom:14px; }
+  .ord74-num{ background:var(--panel); border:1px solid var(--line); border-radius:var(--radius); padding:10px 14px; }
+  .ord74-num b{ display:block; font-size:20px; line-height:1.2; }
+  .ord74-num span{ font-size:11.5px; color:var(--text-dim); font-weight:600; }
+  .ord74-tecs{ background:var(--panel); border:1px solid var(--line); border-radius:var(--radius); margin-bottom:16px; overflow:hidden; }
+  .ord74-tecs-t{ font-size:12px; font-weight:800; letter-spacing:.04em; text-transform:uppercase; color:var(--text-dim); padding:10px 14px 6px; }
+  .ord74-tec{ display:grid; grid-template-columns:1fr auto auto auto; gap:14px; align-items:center; width:100%; text-align:left; font:inherit; font-size:13.5px; padding:8px 14px; border:0; border-top:1px solid var(--line); background:none; color:inherit; cursor:pointer; }
+  .ord74-tec:hover{ background:var(--panel-2); }
+  .ord74-tec .q{ font-variant-numeric:tabular-nums; color:var(--text-dim); font-size:12.5px; white-space:nowrap; }
+  .ord74-dia{ font-size:12.5px; font-weight:800; color:var(--text-dim); margin:18px 2px 6px; }
+  .ord74-it{ background:var(--panel); border:1px solid var(--line); border-radius:var(--radius); margin-bottom:6px; }
+  .ord74-lin{ display:flex; gap:10px; align-items:flex-start; width:100%; text-align:left; font:inherit; padding:10px 14px; border:0; background:none; color:inherit; cursor:pointer; }
+  .ord74-lin .c{ flex:1; min-width:0; }
+  .ord74-lin .cli{ font-weight:700; font-size:14px; }
+  .ord74-lin .d{ font-size:12.5px; color:var(--text-dim); margin-top:2px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .ord74-lin .m{ font-size:12px; color:var(--text-dim); margin-top:3px; }
+  .ord74-lin .dir{ display:flex; flex-direction:column; align-items:flex-end; gap:4px; flex:none; }
+  .ord74-lin .h{ font-size:12px; color:var(--text-dim); font-variant-numeric:tabular-nums; white-space:nowrap; }
+  .ord74-det{ border-top:1px dashed var(--line); padding:10px 14px 12px; font-size:13px; display:grid; gap:6px; }
+  .ord74-det .r{ display:grid; grid-template-columns:120px 1fr; gap:10px; }
+  .ord74-det .r > span:first-child{ color:var(--text-dim); font-weight:600; }
+  .ord74-det .obs{ white-space:pre-wrap; }
+  .ord74-vazio{ text-align:center; color:var(--text-dim); padding:28px 10px; }
+  .ord74-nota{ font-size:12px; color:var(--text-dim); margin:10px 2px; }
+  @media (max-width:640px){ .ord74-filtros .field{ min-width:calc(50% - 6px); flex:1 1 calc(50% - 6px); } .ord74-det .r{ grid-template-columns:1fr; gap:0; } .ord74-tec{ grid-template-columns:1fr auto auto; } .ord74-tec .q.t{ display:none; } }
   .os-filtros{ display:flex; gap:12px; align-items:flex-end; flex-wrap:wrap; margin-bottom: 16px; }
   .os-filtros .field{ margin-bottom:0; }
   .os-filtros .os-filtro-busca{ flex: 1 1 280px; min-width: 200px; }
@@ -2836,6 +2905,22 @@ window.__ponteCfg={sobDemanda:true,tabela:'app_servicos_nos',prefixo:'ERPTESTE-S
   .obr-pc-d{ font-size:10.5px; color:#5A3D96; font-weight:700; margin-top:2px; }
  .obr-obs-prev b{ color:#5A3D96; }
   .obr-tab-rolar{ overflow-x:auto; }
+  /* Fase 82: janela do contrato de manutenção aproveita a tela, sem rolagem para o lado */
+  .obr-modal.cm82{ width:96vw; max-width:1280px !important; }
+  .obr-modal.cm82 .obr-tab{ table-layout:fixed; }
+  .obr-modal.cm82 .obr-tab select, .obr-modal.cm82 .obr-tab input[type="text"]{ width:100%; min-width:0 !important; max-width:100%; box-sizing:border-box; }
+  .obr-modal.cm82 .obr-tab td{ overflow-wrap:anywhere; }
+  .obr-modal.cm82 .obr-tab td.obr-d input{ width:100% !important; max-width:72px; }
+  @media (max-width:700px){
+    .obr-modal.cm82 .obr-tab{ display:block; overflow:visible; table-layout:auto; }
+    .obr-modal.cm82 .obr-tab colgroup, .obr-modal.cm82 .obr-tab thead{ display:none; }
+    .obr-modal.cm82 .obr-tab tbody{ display:block; }
+    .obr-modal.cm82 .obr-tab tr{ display:grid; grid-template-columns:1fr auto auto; gap:6px 8px; align-items:center; padding:8px 0; border-bottom:1px dashed var(--line); }
+    .obr-modal.cm82 .obr-tab td{ display:block; padding:0; border:none; }
+    .obr-modal.cm82 .obr-tab td:nth-child(1), .obr-modal.cm82 .obr-tab td:nth-child(2), .obr-modal.cm82 .obr-tab td:nth-child(3){ grid-column:1 / -1; }
+    .obr-modal.cm82 .obr-tab td:nth-child(4){ grid-column:1; }
+    .obr-modal.cm82 .obr-tab td:nth-child(4) input{ max-width:90px; }
+  }
  .obr-data-bol{ width:auto; min-width:140px; padding:6px 8px; font-size:13px; }
   /* ===== cartões de pagamento (lista do dia) ===== */
   .pgc-ev{ background:var(--panel); border:1px solid var(--line); border-left:5px solid #5A3D96; border-radius:10px; padding:9px 12px; margin-bottom:6px; cursor:pointer; box-shadow:var(--shadow-sm); }
@@ -4172,6 +4257,7 @@ window.__ponteCfg={sobDemanda:true,tabela:'app_servicos_nos',prefixo:'ERPTESTE-S
       <button type="button" class="sidebar-nav-btn" id="sidebarBtnOficinaGestor"><svg class="sidebar-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.3-.7-.7-2.3 2.5-2.5z"/></svg><span>Oficina</span></button>
       <button type="button" class="sidebar-nav-btn" id="sidebarBtnTecnicos"><svg class="sidebar-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4 20-7z"/></svg><span>Enviar agenda</span></button>
       <button type="button" class="sidebar-nav-btn" id="sidebarBtnOS"><svg class="sidebar-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 2h6a1 1 0 0 1 1 1v1h1a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h1V3a1 1 0 0 1 1-1z"/><path d="M9 11h6M9 15h6M9 7h6"/></svg><span>Cadastros e OS</span><span class="os-badge" id="osBadgeSidebar" style="display:none;"></span></button>
+      <button type="button" class="sidebar-nav-btn" id="sidebarBtnOrdens"><svg class="sidebar-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M8 13h8M8 17h5"/><circle cx="17.5" cy="17.5" r="0"/></svg><span>Ordens de serviço</span></button>   <!-- Fase 74 -->
       <button type="button" class="sidebar-nav-btn" id="sidebarBtnClientes"><svg class="sidebar-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v2"/><circle cx="10" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg><span>Clientes</span></button>
       <button type="button" class="sidebar-nav-btn" id="sidebarBtnPainel"><svg class="sidebar-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="M7 15l4-5 3 3 5-7"/></svg><span>Estatísticas</span></button>
       <button type="button" class="sidebar-nav-btn" id="sidebarBtnGaleria"><svg class="sidebar-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg><span>Galeria</span></button>
@@ -4243,6 +4329,10 @@ window.__ponteCfg={sobDemanda:true,tabela:'app_servicos_nos',prefixo:'ERPTESTE-S
       <svg class="bottom-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 2h6a1 1 0 0 1 1 1v1h1a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h1V3a1 1 0 0 1 1-1z"/><path d="M9 11h6M9 15h6M9 7h6"/></svg>
       <span>Cadastros</span>
       <span class="os-badge bottom-nav-badge" id="osBadgeBottomNav" style="display:none;"></span>
+    </button>
+    <button type="button" class="bottom-nav-sheet-item" id="bottomNavBtnOrdens">   <!-- Fase 74 -->
+      <svg class="bottom-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M8 13h8M8 17h5"/><circle cx="17.5" cy="17.5" r="0"/></svg>
+      <span>Ordens de serviço</span>
     </button>
     <button type="button" class="bottom-nav-sheet-item" id="bottomNavBtnClientes">
       <svg class="bottom-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v2"/><circle cx="10" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
@@ -4659,6 +4749,7 @@ window.__ponteCfg={sobDemanda:true,tabela:'app_servicos_nos',prefixo:'ERPTESTE-S
   <!-- O conteúdo do Estoque (#estoqueView) é REALOCADO pra dentro daqui quando o Gestor navega
        até ele (mesmo elemento, sem duplicar HTML/JS/IDs) — veja openEstoqueGestorTab(). Volta a
        viver no nível do body quando Técnico/Oficina abrem a própria tela cheia (openEstoque()). -->
+  <div id="tabOrdens" style="display:none;"></div>   <!-- Fase 74: Ordens de serviço (registro de todas as atividades) -->
   <div id="tabEstoque" style="display:none;"></div>
   <div id="tabObras" style="display:none;"></div>
   <div id="tabOrcamentos" style="display:none;"></div>
@@ -4860,7 +4951,7 @@ window.__ponteCfg={sobDemanda:true,tabela:'app_servicos_nos',prefixo:'ERPTESTE-S
 <div class="overlay" id="overlay">
   <div class="modal">
     <h3 id="addModalTitle">Agendar serviço</h3>
-    <p class="sub" id="addModalSub">Só o dia, cliente e o que precisa ser feito. O técnico é definido depois, no fim do dia.</p>
+    <p class="sub" id="addModalSub">Só o dia, cliente e o que precisa ser feito. O técnico pode ser escolhido agora ou depois.</p>
     <form id="addForm">
       <div class="field" id="f-date-field">
         <label for="f-date">Data</label>
@@ -4878,6 +4969,16 @@ window.__ponteCfg={sobDemanda:true,tabela:'app_servicos_nos',prefixo:'ERPTESTE-S
       <div class="field">
         <label for="f-addr">Endereço (opcional)</label>
         <input type="text" id="f-addr" placeholder="Rua, número, bairro">
+      </div>
+      <div class="field" id="f-tec81-field">
+        <label for="f-tec81">Técnico (opcional)</label>
+        <div class="hc79-linha"><select id="f-tec81"></select><select id="f-tec81b" style="display:none;"></select></div>
+        <div class="hc79-dica">Pode deixar sem técnico e escolher depois, como antes. O segundo campo forma uma dupla.</div>
+      </div>
+      <div class="field" id="f-hc79-field">
+        <label for="f-hc79ini">Horário combinado com o cliente (opcional)</label>
+        <div class="hc79-linha"><select id="f-hc79ini" data-hc79ini></select><span>às</span><select id="f-hc79fim" data-hc79fim></select></div>
+        <div class="hc79-dica">Aparece na Agenda, em Enviar agenda (Técnicos) e na mensagem do técnico. Pode ser só o início.</div>
       </div>
       <div class="instr-section" id="instrEditorNew"></div>
       <div class="modal-actions">
@@ -4936,7 +5037,7 @@ window.__ponteCfg={sobDemanda:true,tabela:'app_servicos_nos',prefixo:'ERPTESTE-S
   <div class="modal">
     <h3>Confirmar endereços e horários</h3>
     <p class="sub">Confira ou complete os endereços antes de enviar a agenda pelo WhatsApp. Endereços preenchidos aqui ficam salvos no cadastro do cliente.</p>
-    <p class="addr-conf-nota">A chegada prevista já vem com o horário padrão da posição. Mudar aqui vale só para esta atividade (o padrão não muda) e <b>não vai na mensagem do técnico</b>: aparece na Agenda e na mensagem da equipe (Marcelo).</p>
+    <p class="addr-conf-nota">A chegada prevista já vem com o horário combinado com o cliente (quando houver) ou com o horário padrão da posição. Mudar aqui vale só para esta atividade (o padrão não muda) e <b>não vai na mensagem do técnico</b>: aparece na Agenda e na mensagem da equipe (Marcelo). O horário combinado com o cliente vai também na mensagem do técnico.</p>
     <div id="addressConfirmBody"></div>
     <div class="modal-actions">
       <button type="button" class="btn-ghost" id="cancelAddressConfirm">Cancelar</button>
@@ -5667,7 +5768,7 @@ const STORAGE_MIDIA_ATIVO = true;          // false = comportamento anterior (tu
 const STORAGE_PASTA_SERVICOS = 'servicos'; // servicos/<id do serviço>/<campo>/<arquivo>
 let fbStorage = null;
 function storageDisponivel(){ return STORAGE_MIDIA_ATIVO && !!fbStorage && rtdbConectado === true; }
-function ehMidiaStorage(x){ return typeof x === 'string' && /^https:\/\/firebasestorage\.googleapis\.com\//.test(x); }
+function ehMidiaStorage(x){ return typeof x === 'string' && /^https:\/\/(firebasestorage\.googleapis\.com\/|[a-z0-9]+\.supabase\.co\/storage\/v1\/object\/public\/servicos-midia\/)/.test(x); }   // ERP 14/12: também o Storage do ERP
 function ehMidiaBase64(x){ return typeof x === 'string' && x.startsWith('data:'); }
 function mimeDaDataUrl(d){ const m = /^data:([^;,]+)/.exec(d); return m ? m[1] : ''; }
 function extensaoDoMime(mime){ return ({ 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'audio/webm': 'webm', 'audio/mp4': 'm4a', 'audio/mpeg': 'mp3', 'audio/ogg': 'ogg', 'audio/wav': 'wav' })[mime] || (mime.startsWith('image/') ? 'img' : mime.startsWith('audio/') ? 'audio' : 'bin'); }
@@ -7132,6 +7233,7 @@ async function openServiceDetails(id){
     <p class="sub" id="det70Sub">${shortLabel(s.date)} · ${technicianLine}</p>
     <div class="status-tag ${s.status}" id="det70Status" style="display:inline-block; margin-bottom:14px;">${statusLabelOf(s.status)}</div>
     <div id="det70Tec" data-det70tipo="${det70Tipo(s)}">${det70Html(s)}</div>
+    ${hc79DetHtml(s)}
 
     ${s.status !== 'concluido' ? `
     <div class="field">
@@ -7595,19 +7697,20 @@ function chegadaOpcoes(sel){
   if(sel && !hs.includes(sel)){ hs.push(sel); hs.sort(); }
   return hs.map(h => `<option value="${h}"${h === sel ? ' selected' : ''}>${h}</option>`).join('');
 }
-function chegadaEscolhaHtml(id, valor, pad){
-  const p = chegadaPartes(valor) || chegadaPartes(pad) || { ini: '10:30', fim: '11:00' };
+function chegadaEscolhaHtml(id, valor, pad, padNome){
+  padNome = padNome || 'padrão';   // Fase 79: 'combinado' quando a atividade tem horário combinado com o cliente
+  const p = hc79Partes(valor) || hc79Partes(pad) || { ini: '10:30', fim: '11:00' };
   const ehPad = !!pad && valor === pad;
   return `<div class="cheg-esc" data-chegesc="${id}">
       <input type="hidden" data-chegadaconfirm="${id}" data-padrao="${escapeHtml(pad)}" value="${escapeHtml(valor)}">
       <button type="button" class="cheg-btn" data-chegabrir="${id}" aria-expanded="false" title="Escolher o horário de chegada">
         <span class="cheg-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span>
-        <span class="cheg-txt">${escapeHtml(chegadaRotulo(valor))}</span><span class="cheg-tag"${ehPad ? '' : ' hidden'}>padrão</span>
+        <span class="cheg-txt">${escapeHtml(chegadaRotulo(valor))}</span><span class="cheg-tag"${ehPad ? '' : ' hidden'}>${escapeHtml(padNome)}</span>
         <svg class="cheg-car" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M2.5 4.5 6 8l3.5-3.5"/></svg>
       </button>
       <div class="cheg-pop" hidden>
         <div class="cheg-linha"><label>Das<select data-chegini="${id}">${chegadaOpcoes(p.ini)}</select></label><label>às<select data-chegfim="${id}">${chegadaOpcoes(p.fim)}</select></label></div>
-        <div class="cheg-rod"><span class="cheg-pad">${pad ? 'padrão ' + escapeHtml(pad) : 'sem padrão para esta posição'}</span>${pad ? `<button type="button" class="cheg-link" data-chegpadrao="${id}">Voltar ao padrão</button>` : `<button type="button" class="cheg-link" data-chegsem="${id}">Sem horário</button>`}<button type="button" class="cheg-ok" data-chegok="${id}">OK</button></div>
+        <div class="cheg-rod"><span class="cheg-pad">${pad ? (padNome === 'padrão' ? 'padrão ' + escapeHtml(pad) : escapeHtml(padNome) + ' com o cliente ' + escapeHtml(chegadaRotulo(pad))) : 'sem padrão para esta posição'}</span>${pad ? `<button type="button" class="cheg-link" data-chegpadrao="${id}">${padNome === 'padrão' ? 'Voltar ao padrão' : 'Voltar ao ' + escapeHtml(padNome)}</button>` : `<button type="button" class="cheg-link" data-chegsem="${id}">Sem horário</button>`}<button type="button" class="cheg-ok" data-chegok="${id}">OK</button></div>
       </div>
     </div>`;
 }
@@ -7627,7 +7730,7 @@ function chegadaEscolhaEventos(box){
       pop.hidden = !abrir; btn.setAttribute('aria-expanded', String(abrir)); return;
     }
     const inp = esc.querySelector('[data-chegadaconfirm]');
-    if(b.dataset.chegpadrao){ const p = chegadaPartes(inp.dataset.padrao); if(p){ chegadaPorNoSelect(esc.querySelector('[data-chegini]'), p.ini); chegadaPorNoSelect(esc.querySelector('[data-chegfim]'), p.fim); } chegadaAplicar(esc, inp.dataset.padrao || ''); }
+    if(b.dataset.chegpadrao){ const p = hc79Partes(inp.dataset.padrao); /* Fase 79: o combinado pode ser só o início */ if(p){ chegadaPorNoSelect(esc.querySelector('[data-chegini]'), p.ini); chegadaPorNoSelect(esc.querySelector('[data-chegfim]'), p.fim); } chegadaAplicar(esc, inp.dataset.padrao || ''); }
     else if(b.dataset.chegsem) chegadaAplicar(esc, '');
     pop.hidden = true; btn.setAttribute('aria-expanded', 'false');
   };
@@ -7642,7 +7745,62 @@ function chegadaEscolhaEventos(box){
     chegadaAplicar(esc, si.value + '–' + sf.value);
   };
 }
-function chegadaDaTarefa(t, total, idx){ return String((t && t.chegadaPrevista) || '').trim() || janelaDeChegada(total, idx); }
+// ===== Fase 79 (02/12): horário combinado com o cliente =====
+// svc.horaCombinada = "HH:MM" ou "HH:MM–HH:MM", anotado ao agendar ou no cartão da atividade. Vale como a chegada prevista da atividade
+// (no lugar do padrão da posição); a chegada mudada no envio da agenda (chegadaPrevista, Fase 52) continua valendo por cima.
+function hc79Valor(t){ return String((t && t.horaCombinada) || '').trim(); }
+function hc79Partes(v){
+  const p = chegadaPartes(v); if(p) return p;
+  const m = String(v || '').trim().match(/^(\d{1,2}):(\d{2})$/); if(!m) return null;
+  const ini = String(Number(m[1])).padStart(2, '0') + ':' + m[2]; return { ini, fim: chegadaHora(chegadaMin(ini) + 30), so: true };
+}
+function hc79Montar(ini, fim){ if(!ini) return ''; return (fim && chegadaMin(fim) > chegadaMin(ini)) ? ini + '–' + fim : ini; }
+function hc79Opcoes(sel, vazio){ return '<option value="">' + vazio + '</option>' + chegadaOpcoes(sel || ''); }
+function hc79Preencher(idIni, idFim, v){
+  const a = document.getElementById(idIni), b = document.getElementById(idFim); if(!a || !b) return;
+  const p = hc79Partes(v); a.innerHTML = hc79Opcoes(p ? p.ini : '', 'Sem horário'); b.innerHTML = hc79Opcoes(p && !p.so ? p.fim : '', '— só o início');
+  b.disabled = !a.value;
+}
+function hc79Ler(idIni, idFim){ const a = document.getElementById(idIni), b = document.getElementById(idFim); return hc79Montar(a ? a.value : '', b && !b.disabled ? b.value : ''); }
+function chegadaDaTarefa(t, total, idx){ return String((t && t.chegadaPrevista) || '').trim() || hc79Valor(t) || janelaDeChegada(total, idx); }
+function hc79Linha(t, total, idx){
+  const c = hc79Valor(t), ch = chegadaDaTarefa(t, total, idx);
+  if(!c) return ch ? '🕒 Chegada prevista ' + ch : '';
+  return '🤝 Combinado com o cliente ' + chegadaRotulo(c) + (ch && ch !== c ? ' · 🕒 Chegada prevista ' + ch : '');
+}
+// atividades da sequência cujo horário combinado é mais cedo que o de uma atividade anterior (a ordem do técnico não bate)
+function hc79Fora(lista){ const fora = new Set(); let max = -1;
+  (lista || []).forEach(t => { const p = hc79Partes(hc79Valor(t)); if(!p) return; const m = chegadaMin(p.ini); if(m < max) fora.add(String(t.id)); else max = m; });
+  return fora; }
+function hc79EstHtml(t, total, idx, fora){ return escapeHtml(hc79Linha(t, total, idx)) + (fora && t && fora.has(String(t.id)) ? '<span class="hc79-aviso"> · ⚠ combinado mais cedo que a atividade anterior</span>' : ''); }
+function hc79SvcHtml(t){ const c = hc79Valor(t); return c ? '<div class="hc79-svc">🤝 Combinado com o cliente: ' + escapeHtml(chegadaRotulo(c)) + '</div>' : ''; }
+function hc79DetHtml(t){
+  const c = hc79Valor(t);
+  if(currentRole !== 'manager' || !t || t.status === 'concluido') return c ? '<div class="field"><label>Horário combinado com o cliente</label><div>🤝 ' + escapeHtml(chegadaRotulo(c)) + '</div></div>' : '';
+  const p = hc79Partes(c);
+  return '<div class="field" id="det79Hc"><label for="det79Ini">Horário combinado com o cliente</label>'
+    + '<div class="hc79-linha"><select id="det79Ini" data-hc79ini>' + hc79Opcoes(p ? p.ini : '', 'Sem horário') + '</select><span>às</span>'
+    + '<select id="det79Fim" data-hc79fim' + (p ? '' : ' disabled') + '>' + hc79Opcoes(p && !p.so ? p.fim : '', '— só o início') + '</select></div>'
+    + '<button type="button" class="btn-ghost" data-hc79salvar style="margin-top:8px;">Salvar horário</button></div>';
+}
+function hc79Salvar(){
+  const svc = services.find(x => x.id === currentDetailsServiceId); if(!svc) return;
+  if(currentRole !== 'manager' || svc.status === 'concluido'){ alert('Essa atividade já está concluída.'); return; }
+  const v = hc79Ler('det79Ini', 'det79Fim');
+  const alvos = [svc].concat(svc.pairId ? services.filter(x => x.pairId === svc.pairId && x.id !== svc.id) : []);   // dupla antiga: os 2 registros
+  if(alvos.every(x => hc79Valor(x) === v && !x.chegadaPrevista)){ avisoNaoBloqueante(v ? 'Horário combinado sem mudança.' : 'Sem horário combinado.', 3000); return; }
+  alvos.forEach(x => { x.horaCombinada = v; if(x.chegadaPrevista) x.chegadaPrevista = ''; });   // o combinado novo vale como a chegada (tira a mudada no envio)
+  saveServices(); renderAll();
+  avisoNaoBloqueante(v ? 'Horário combinado salvo: ' + chegadaRotulo(v) + '.' : 'Horário combinado retirado.', 4000);
+}
+document.addEventListener('change', (e) => {   // início vazio desliga o fim; fim antes do início é apagado
+  const t = e.target; if(!t || !t.matches || !t.matches('[data-hc79ini],[data-hc79fim]')) return;
+  const box = t.closest('.hc79-linha'); if(!box) return;
+  const a = box.querySelector('[data-hc79ini]'), b = box.querySelector('[data-hc79fim]'); if(!a || !b) return;
+  b.disabled = !a.value; if(!a.value) b.value = '';
+  if(a.value && b.value && chegadaMin(b.value) <= chegadaMin(a.value)) b.value = '';
+});
+document.addEventListener('click', (e) => { const b = e.target && e.target.closest ? e.target.closest('[data-hc79salvar]') : null; if(b) hc79Salvar(); });
 function janelaDeChegada(total, idx){ try{ const w = ARRIVAL_WINDOWS[total]; return (w && w[idx]) || ''; }catch(e){ return ''; } }
 function estimativaChegada(s, tecnico, dataStr){
   if(!s || !tecnico || !dataStr || !Array.isArray(services)) return '';
@@ -7663,7 +7821,8 @@ function buildMiniCardElement(s, opt){
   // que ainda não começou ou não tem endereço cadastrado.
   const metaItems = [];
   { const est = (opt && opt.tecnico && (s.status === 'aguardando' || s.status === 'atribuido')) ? estimativaChegada(s, opt.tecnico, opt.data || s.date) : '';   // Fase 51
-    if(est) metaItems.push(`<span class="mini-meta-item mini-est" title="Estimativa de chegada (a mesma da mensagem)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>Chegada prevista ${escapeHtml(est)}</span>`); }
+    { const c = hc79Valor(s); if(c && s.status !== 'concluido') metaItems.push(`<span class="mini-meta-item hc79" title="Horário combinado com o cliente">🤝 Combinado ${escapeHtml(chegadaRotulo(c))}</span>`); }   // Fase 79
+    if(est && est !== hc79Valor(s)) metaItems.push(`<span class="mini-meta-item mini-est" title="Estimativa de chegada (a mesma da mensagem)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>Chegada prevista ${escapeHtml(est)}</span>`); }
   if(s.checkIn){
     metaItems.push(`<span class="mini-meta-item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>${escapeHtml(s.checkIn)}${s.checkOut ? '–' + escapeHtml(s.checkOut) : ''}</span>`);
   }
@@ -8045,6 +8204,7 @@ function renderDayPanel(){
           ${seloManutHtml(s)}<div class="service-client">${erpCliHtml(s.client)}</div>
           <div class="service-desc">${escapeHtml(s.description)}</div>
           ${s.address ? `<div class="service-addr">${escapeHtml(s.address)}</div>` : ''}
+          ${hc79SvcHtml(s)}
         </div>
         <div class="status-tag ${s.status}">${statusLabelOf(s.status)}</div>
       </div>
@@ -12833,6 +12993,7 @@ function attachRealtimeOficinaEquipamentosListener(){
     if(currentRole === 'oficina' && oeCurrentDetalheId !== null) renderOficinaEquipDetalhe(oeCurrentDetalheId);
     if(currentRole === 'manager' && activeTab === 'oficinagestor') renderOficinaGestorTab();
     if(currentRole === 'manager' && activeTab === 'os') renderOS();   // Fase 56: retirada aparece no cartão do Cadastros e OS
+    if(currentRole === 'manager' && activeTab === 'ordens') ord74Render();   // Fase 77: equipamentos finalizados nas Ordens de serviço
   }, (err) => {
     console.error('Falha na sincronização em tempo real dos equipamentos da Oficina:', err);
   });
@@ -14320,8 +14481,10 @@ function mensagemEquipeMarcelo(){
       const tipo = tipoOficinaDaAtividade(s), desc = descricaoEmOficina(s);
       let l = `${NUM_EMOJI[i] || (i + 1) + '.'} *${s.client}*${s.isRetorno ? ' ↩️ _retorno_' : ''}\n`;
       if(desc) l += `      ${tipo === 'quadro' ? '⚡' : tipo ? '🔧' : '📝'} ${desc}\n`;
-      const hora = String(s.chegadaPrevista || '').trim() || (windows && windows[i]) || '';   // Fase 52: a mudada no envio, senão o padrão
-      if(hora) l += tipo ? `      🛠️ Início estimado da ${tipo === 'quadro' ? 'montagem' : 'manutenção'}: *${hora}*\n` : `      🕒 Chegada estimada: *${hora}*\n`;
+      const hc = hc79Valor(s);   // Fase 79: horário combinado com o cliente
+      const hora = String(s.chegadaPrevista || '').trim() || hc || (windows && windows[i]) || '';   // Fase 52: a mudada no envio, senão o padrão
+      if(hc && !tipo) l += `      🤝 Combinado com o cliente: *${chegadaRotulo(hc)}*\n`;
+      if(hora && !(hc && !tipo && hora === hc)) l += tipo ? `      🛠️ Início estimado da ${tipo === 'quadro' ? 'montagem' : 'manutenção'}: *${hora}*\n` : `      🕒 Chegada estimada: *${hora}*\n`;
       if(s.pairId){ const partner = services.find(x => x.pairId === s.pairId && x.id !== s.id); if(partner) l += `      👥 Dupla com ${partner.technician}\n`; }
       else if(isMultiTechRecord(s)){ const others = s.technicians.filter(nm => nm !== t.name); if(others.length) l += `      👥 Dupla com ${others.join(', ')}\n`; }
       msg += l;
@@ -14418,6 +14581,7 @@ function buildAgendaMessage(t){
       bloco.push(`${i + 1}. 👤 *Cliente:* ${s.client}`);
       if(s.description) bloco.push(`🛠️ *Serviço:* ${s.description}`);
       if(s.obraRotulo) bloco.push(`🏗️ *Obra:* ${s.obraRotulo}`);   // Fase 50: pedidos da obra
+      if(hc79Valor(s)) bloco.push(`🤝 *Horário combinado com o cliente:* ${chegadaRotulo(hc79Valor(s))}`);   // Fase 79
       historicoVisitasTexto(s).forEach(l => bloco.push(l));   // Fase 50: histórico das visitas do retorno
       let dupla = '';
       if(s.pairId){
@@ -14486,12 +14650,12 @@ function openAddressConfirm(t){
   } else {
     body.innerHTML = tasks.map((s, i) => {
       const addr = s.address || findClientAddress(s.client) || '';
-      const pad = janelaDeChegada(tasks.length, i);   // Fase 52: padrão da posição; a da atividade, se já foi mudada
+      const pad = hc79Valor(s) || janelaDeChegada(tasks.length, i);   // Fase 52: padrão da posição; a da atividade, se já foi mudada (Fase 79: o combinado com o cliente no lugar do padrão)
       return `
         <div class="addr-conf-item">
           <div class="addr-conf-cli">${i + 1}. ${escapeHtml(erpNomeCliente(s.client))}</div>
           <div class="field"><label>Endereço</label><input type="text" data-addrconfirm="${s.id}" value="${escapeHtml(addr)}" placeholder="Endereço (opcional)"></div>
-          <div class="field"><label>Chegada prevista</label><div class="addr-conf-cheg">${chegadaEscolhaHtml(s.id, chegadaDaTarefa(s, tasks.length, i), pad)}</div></div>
+          <div class="field"><label>Chegada prevista</label><div class="addr-conf-cheg">${chegadaEscolhaHtml(s.id, chegadaDaTarefa(s, tasks.length, i), pad, hc79Valor(s) ? 'combinado' : '')}</div></div>
         </div>
       `;
     }).join('');
@@ -14669,7 +14833,7 @@ function atividadesSemTecnico(dia){
 function cartaoSemTecnicoHtml(dia){
   const { doDia } = atividadesSemTecnico(dia);   // Fase 61: "Sem dia marcado" saiu do quadro
   const item = (at, comQuem) => { const q = comQuem ? tecnicosDaDupla(at).filter(Boolean) : [];   // (selo de manutenção igual aos cartões dos técnicos)
-    return `<div class="tecnico-task status-${at.status}" data-id="${at.id}"><div class="tecnico-task-drag" title="Arraste para um técnico">⋮⋮</div><div class="tecnico-task-body">${seloManutHtml(at)}<div class="tecnico-task-client">${escapeHtml(at.client)}</div>${at.description ? `<div class="tecnico-task-desc">${escapeHtml(at.description)}</div>` : ''}${q.length ? `<div class="tec60-quem">👤 ${escapeHtml(q.join(' e '))}</div>` : ''}</div></div>`; };
+    return `<div class="tecnico-task status-${at.status}" data-id="${at.id}"><div class="tecnico-task-drag" title="Arraste para um técnico">⋮⋮</div><div class="tecnico-task-body">${seloManutHtml(at)}<div class="tecnico-task-client">${escapeHtml(at.client)}</div>${at.description ? `<div class="tecnico-task-desc">${escapeHtml(at.description)}</div>` : ''}${hc79Valor(at) ? `<div class="tecnico-task-est hc79-tem">🤝 Combinado com o cliente ${escapeHtml(chegadaRotulo(hc79Valor(at)))}</div>` : ''}${q.length ? `<div class="tec60-quem">👤 ${escapeHtml(q.join(' e '))}</div>` : ''}</div></div>`; };
   return `<div class="tecnico-card-head"><div class="tecnico-card-name">Sem técnico</div><div class="tecnico-card-count mono">${doDia.length}</div></div>
     <div class="tec60-dica">Atividades deste dia sem técnico. Arraste para um técnico; para tirar o técnico, arraste de volta para cá.</div>
     <div class="tecnico-tasklist" data-tech="" data-semtec="dia">${doDia.length ? doDia.map(s => item(s, false)).join('') : '<div class="tecnico-empty">Nenhuma atividade sem técnico.</div>'}</div>`;
@@ -14701,6 +14865,7 @@ function renderTecnicosAmanha(){
       tasksHtml = `<div class="tecnico-tasklist" data-tech="${escapeHtml(t.name)}"><div class="tecnico-empty">Nenhum serviço agendado.</div></div>`;   // Fase 59: recebe atividade arrastada
     } else {
       tasksHtml = `<div class="tecnico-tasklist" data-tech="${escapeHtml(t.name)}">`;
+      const fora79 = hc79Fora(tasks);   // Fase 79
       tasks.forEach((s, i) => {
         tasksHtml += `
           <div class="tecnico-task status-${s.status}" data-id="${s.id}">
@@ -14709,7 +14874,7 @@ function renderTecnicosAmanha(){
             <div class="tecnico-task-body">
               ${seloManutHtml(s)}<div class="tecnico-task-client">${erpCliHtml(s.client)}</div>
               ${s.description ? `<div class="tecnico-task-desc">${escapeHtml(s.description)}</div>` : ''}
-              <div class="tecnico-task-est">${chegadaDaTarefa(s, tasks.length, i) ? '🕒 Chegada prevista ' + escapeHtml(chegadaDaTarefa(s, tasks.length, i)) : ''}</div>
+              <div class="tecnico-task-est${hc79Valor(s) ? ' hc79-tem' : ''}">${hc79EstHtml(s, tasks.length, i, fora79)}</div>
             </div>
           </div>
         `;
@@ -14773,7 +14938,7 @@ function renderTecnicosAmanha(){
               if(svc) svc.order = idx;
               const idxEl = child.querySelector('.tecnico-task-index');
               if(idxEl) idxEl.textContent = (idx + 1) + '.';
-              const estEl = child.querySelector('.tecnico-task-est'); if(estEl){ const j = chegadaDaTarefa(svc, list.children.length, idx); estEl.textContent = j ? '🕒 Chegada prevista ' + j : ''; }   // Fase 51
+              const estEl = child.querySelector('.tecnico-task-est'); if(estEl){ const fora79 = hc79Fora(Array.from(list.children).map(c => services.find(x => x.id === Number(c.dataset.id))).filter(Boolean)); estEl.innerHTML = hc79EstHtml(svc, list.children.length, idx, fora79); }   // Fase 51 (Fase 79: combinado + aviso de sequência)
             });
             saveServices(); try{ renderDayBoxes(); }catch(e){}   // Fase 51: Hoje/Amanhã acompanham a nova ordem
           }
@@ -15116,6 +15281,7 @@ function switchTab(tab){
   document.getElementById('tabTecnicos').style.display = tab === 'tecnicos' ? '' : 'none';
   document.getElementById('tabManutencoes').style.display = tab === 'manutencoes' ? '' : 'none';
   document.getElementById('tabOS').style.display = tab === 'os' ? '' : 'none';
+  document.getElementById('tabOrdens').style.display = tab === 'ordens' ? '' : 'none';   // Fase 74
   document.getElementById('tabClientes').style.display = tab === 'clientes' ? '' : 'none';
   document.getElementById('tabPainel').style.display = tab === 'painel' ? '' : 'none';
   document.getElementById('tabOficinaGestor').style.display = tab === 'oficinagestor' ? '' : 'none';
@@ -15136,6 +15302,7 @@ function switchTab(tab){
   document.getElementById('sidebarBtnTecnicos').classList.toggle('active', tab === 'tecnicos');
   document.getElementById('sidebarBtnManutencoes').classList.toggle('active', tab === 'manutencoes');
   document.getElementById('sidebarBtnOS').classList.toggle('active', tab === 'os');
+  document.getElementById('sidebarBtnOrdens').classList.toggle('active', tab === 'ordens');   // Fase 74
   document.getElementById('sidebarBtnClientes').classList.toggle('active', tab === 'clientes');
   document.getElementById('sidebarBtnPainel').classList.toggle('active', tab === 'painel');
   document.getElementById('sidebarBtnOficinaGestor').classList.toggle('active', tab === 'oficinagestor');
@@ -15146,10 +15313,11 @@ function switchTab(tab){
   document.getElementById('sidebarBtnPAlex').classList.toggle('active', tab === 'palex');
   // Navegação inferior (mobile): 4 destinos primários + "Mais" (fica ativo quando o destino
   // atual é um dos 3 que moram dentro da folha "Mais": Enviar agenda, Clientes, Acessos).
-  const maisAtivo = tab === 'os' || tab === 'clientes' || tab === 'oficinagestor' || tab === 'estoque' || tab === 'obras' || tab === 'orcamentos' || tab === 'pgestor' || tab === 'palex';
+  const maisAtivo = tab === 'os' || tab === 'ordens' || tab === 'clientes' || tab === 'oficinagestor' || tab === 'estoque' || tab === 'obras' || tab === 'orcamentos' || tab === 'pgestor' || tab === 'palex';
   document.getElementById('bottomNavBtnAgenda').classList.toggle('active', tab === 'agenda');
   document.getElementById('bottomNavBtnManutencoes').classList.toggle('active', tab === 'manutencoes');
   document.getElementById('bottomNavBtnOS').classList.toggle('active', tab === 'os');
+  document.getElementById('bottomNavBtnOrdens').classList.toggle('active', tab === 'ordens');   // Fase 74
   document.getElementById('bottomNavBtnPainel').classList.toggle('active', tab === 'painel');
   document.getElementById('bottomNavBtnMais').classList.toggle('active', maisAtivo);
   document.getElementById('bottomNavBtnTecnicos').classList.toggle('active', tab === 'tecnicos');
@@ -15161,6 +15329,7 @@ function switchTab(tab){
   document.getElementById('bottomNavBtnPGestor').classList.toggle('active', tab === 'pgestor');
   document.getElementById('bottomNavBtnPAlex').classList.toggle('active', tab === 'palex');
   if(tab === 'clientes') renderClientes();
+  if(tab === 'ordens') ord74Render();   // Fase 74
   if(tab === 'painel') renderPainelDeControle();
   if(tab === 'oficinagestor') renderOficinaGestorTab();
   if(tab === 'estoque') openEstoqueGestorTab();
@@ -15352,7 +15521,17 @@ async function ligarContatoCliente(nome, contato, fone, origem){
 // Fase 27: selo "Cliente de manutenção" — cliente no controle de visitas, ou atividade ligada a um contrato de manutenção
 function ehClienteManutencao(s){ if(!s) return false; if(s.maintenanceContractId != null && s.maintenanceContractId !== '') return true;
   const k = chaveClienteLigada(s.client); return !!k && Array.isArray(maintenanceContracts) && maintenanceContracts.some(c => c && c.client && chaveClienteLigada(c.client) === k); }
-function seloManutHtml(s, comValor){ return (ehClienteManutencao(s) ? '<div class="selo-manut-linha"><span class="selo-manut" title="Cliente com contrato de manutenção preventiva (está no controle de visitas)">🔧 Cliente de manutenção</span>' + (comValor ? valorManutHtml(s) : '') + '</div>' : '') + seloObraHtml(s); }
+function seloManutHtml(s, comValor){ if(ehClienteManutencao(s)){ const c81 = cort81Contrato(s); if(c81 && emCortesia(c81)) return cort81Selo(c81) + seloObraHtml(s); }   // Fase 81
+  return (ehClienteManutencao(s) ? '<div class="selo-manut-linha"><span class="selo-manut" title="Cliente com contrato de manutenção preventiva (está no controle de visitas)">🔧 Cliente de manutenção</span>' + (comValor ? valorManutHtml(s) : '') + '</div>' : '') + seloObraHtml(s); }
+// Fase 81: cliente em cortesia pós-obra tem selo próprio (o contrato vem pela atividade ou pelo nome, como em ehClienteManutencao)
+function cort81Contrato(s){ if(!s || !Array.isArray(maintenanceContracts)) return null; const mcs = maintenanceContracts;
+  if(s.maintenanceContractId != null && s.maintenanceContractId !== ''){ const c = mcs.find(x => x && String(x.id) === String(s.maintenanceContractId)); if(c) return c; }
+  const k = chaveClienteLigada(s.client); if(!k) return null; return mcs.find(x => x && x.client && chaveClienteLigada(x.client) === k && emCortesia(x)) || mcs.find(x => x && x.client && chaveClienteLigada(x.client) === k) || null; }
+function cort81Data(iso){ const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || '')); return m ? m[3] + '/' + m[2] + '/' + m[1] : ''; }
+function cort81Selo(c){ const co = c.cortesia || {};
+  if(co.decisao === 'nao_aprovado') return '<div class="selo-manut-linha"><span class="selo-manut selo-cort81-fim" title="A cortesia pós-obra terminou e o cliente não aprovou o contrato de manutenção">🎁 Cortesia encerrada · não aprovou o contrato</span></div>';
+  const fim = co.inicio ? cort81Data(addMonths(co.inicio, Number(co.meses) || 6)) : '';
+  return '<div class="selo-manut-linha"><span class="selo-manut selo-cort81" title="Manutenção preventiva de cortesia pós-obra (Manutenções › Pós-obra); ainda sem contrato">🎁 Cortesia pós-obra' + (fim ? ' · até ' + fim : '') + '</span></div>'; }
 // Fase 50: atividade ligada a Obras e Pedidos mostra os pedidos num selo (o "O que precisa ser feito" fica livre para a visita)
 function seloObraHtml(s){ if(!s || !(s.obraRegistroId || s.obraRotulo)) return ''; return '<div class="selo-manut-linha"><span class="selo-obra" title="Atividade ligada à obra (Obras e Pedidos)">🏗 Obra' + (s.obraRotulo ? ' · ' + escapeHtml(s.obraRotulo) : '') + '</span></div>'; }
 // Fase 32: valor da preventiva (plano do Financeiro) ao lado do selo, no Cadastros e OS. Meses = intervalo entre visitas do controle de visitas (padrão 3).
@@ -15619,6 +15798,312 @@ async function cli69CadastrarDosLembretes(){
   return criados.length;
 }
 
+// ===== Fase 74: Ordens de serviço — registro de todas as atividades, filtro por técnico e período (só visualização) =====
+const ord74 = { tec: '', de: '', ate: '', sit: '', busca: '', atalho: 'mes', aberto: {}, tipo: '' };   // Fase 77: tipo
+function ord74Iso(d){ return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+function ord74Periodo(atalho, hoje){
+  const h = hoje ? new Date(hoje + 'T12:00:00') : new Date(); const y = h.getFullYear(), m = h.getMonth();
+  if(atalho === 'hoje') return { de: ord74Iso(h), ate: ord74Iso(h) };
+  if(atalho === 'semana'){ const ini = new Date(h); ini.setDate(h.getDate() - ((h.getDay() + 6) % 7)); const fim = new Date(ini); fim.setDate(ini.getDate() + 6); return { de: ord74Iso(ini), ate: ord74Iso(fim) }; }   // segunda a domingo
+  if(atalho === 'mespassado') return { de: ord74Iso(new Date(y, m - 1, 1)), ate: ord74Iso(new Date(y, m, 0)) };
+  return { de: ord74Iso(new Date(y, m, 1)), ate: ord74Iso(new Date(y, m + 1, 0)) };   // este mês
+}
+function ord74Norm(t){ return String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim(); }
+function ord74Min(hhmm){ const m = /^(\d{1,2}):(\d{2})/.exec(String(hhmm || '')); return m ? Number(m[1]) * 60 + Number(m[2]) : null; }
+function ord74Duracao(s){ const a = ord74Min(s.checkIn), b = ord74Min(s.checkOut); return s.status === 'concluido' && a !== null && b !== null && b > a ? b - a : 0; }
+function ord74Tempo(min){ if(!min) return '—'; const h = Math.floor(min / 60), m = min % 60; return h ? h + 'h' + (m ? String(m).padStart(2, '0') : '') : m + ' min'; }
+function ord74GrupoSit(st){ return st === 'concluido' ? 'concluido' : st === 'em_andamento' ? 'em_andamento' : 'agendado'; }
+// Linhas do registro: uma por atividade; dupla antiga (dois registros com o mesmo pairId) vira uma linha só, com os dois técnicos.
+function ord74Linhas(lista){
+  const porPar = {}, linhas = [];
+  (lista || []).forEach(s => {
+    if(!s || !s.date) return;
+    const tecs = getServiceTechnicians(s).filter(Boolean);
+    if(s.pairId){
+      const l = porPar[s.pairId];
+      if(l){ tecs.forEach(t => { if(l.tecs.indexOf(t) < 0) l.tecs.push(t); }); l.regs.push(s); l.min = Math.max(l.min, ord74Duracao(s));
+        if(ord74GrupoSit(s.status) !== 'concluido') l.sit = ord74GrupoSit(s.status) === 'em_andamento' || l.sit === 'em_andamento' ? 'em_andamento' : 'agendado'; return; }
+      porPar[s.pairId] = { s, regs: [s], tecs: tecs.slice(), sit: ord74GrupoSit(s.status), min: ord74Duracao(s) }; linhas.push(porPar[s.pairId]); return;
+    }
+    linhas.push({ s, regs: [s], tecs, sit: ord74GrupoSit(s.status), min: ord74Duracao(s) });
+  });
+  return linhas;
+}
+function ord74Filtrar(linhas, f){
+  const q = ord74Norm(f.busca);
+  return linhas.filter(l => {
+    const s = l.s;
+    if(f.de && s.date < f.de) return false;
+    if(f.ate && s.date > f.ate) return false;
+    if(f.tec && l.tecs.indexOf(f.tec) < 0) return false;
+    if(f.sit && l.sit !== f.sit) return false;
+    if(q && ord74Norm([s.client, s.address, s.description, s.numeroOS, s.observations].join(' ')).indexOf(q) < 0) return false;
+    return true;
+  }).sort((a, b) => b.s.date.localeCompare(a.s.date) || (ord74Min(a.s.checkIn) || 9999) - (ord74Min(b.s.checkIn) || 9999) || String(a.s.client || '').localeCompare(String(b.s.client || ''), 'pt-BR'));
+}
+function ord74Resumo(linhas){
+  const r = { total: linhas.length, concluido: 0, em_andamento: 0, agendado: 0, min: 0, porTec: {} };
+  linhas.forEach(l => {
+    r[l.sit]++; r.min += l.min;
+    l.tecs.forEach(t => { const p = r.porTec[t] = r.porTec[t] || { nome: t, total: 0, concluido: 0, min: 0 }; p.total++; if(l.sit === 'concluido') p.concluido++; p.min += l.min; });
+  });
+  r.tecs = Object.values(r.porTec).sort((a, b) => b.total - a.total || a.nome.localeCompare(b.nome, 'pt-BR'));
+  return r;
+}
+const ORD74_SIT = { concluido: ['Concluída', 'green'], em_andamento: ['Em andamento', 'amber'], agendado: ['Agendada', 'blue'] };
+function ord74DiaRotulo(iso){ const d = new Date(iso + 'T12:00:00'), t = d.toLocaleDateString('pt-BR', { weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric' }); return t.charAt(0).toUpperCase() + t.slice(1); }
+function ord74ItemHtml(l, aberto){
+  const s = l.s, e = escapeHtml, sit = ORD74_SIT[l.sit];
+  const st = s.status === 'aguardando' && !l.tecs.length ? 'Aguardando técnico' : sit[0];
+  const marcas = [s.retornoDeId || (Array.isArray(s.historicoVisitas) && s.historicoVisitas.length) ? '↩ Retorno' : '', s.internoTipo ? '🛠️ Oficina' : '', s.lembreteEm ? '📝 Lembrete' : '', s.numeroOS ? 'OS nº ' + s.numeroOS : ''].filter(Boolean);
+  const hor = s.checkIn ? s.checkIn + (s.checkOut ? ' – ' + s.checkOut : '') : '';
+  let h = `<div class="ord74-it"><button type="button" class="ord74-lin" data-ord74="${e(String(s.id))}"><div class="c"><div class="cli">${e(s.client || '(sem cliente)')}</div>`
+    + `<div class="d">${e(s.description || '')}</div><div class="m">👷 ${e(l.tecs.join(' e ') || 'Sem técnico')}${marcas.length ? ' · ' + e(marcas.join(' · ')) : ''}</div></div>`
+    + `<div class="dir"><span class="prv-chip ${sit[1]}">${e(st)}</span>${hor ? `<span class="h">${e(hor)}${l.min ? ' · ' + e(ord74Tempo(l.min)) : ''}</span>` : ''}</div></button>`;
+  if(aberto){
+    const lin = (r, v, cls) => v ? `<div class="r"><span>${r}</span><span${cls ? ' class="' + cls + '"' : ''}>${e(v)}</span></div>` : '';
+    const obs = l.regs.map(x => String(x.observations || '').trim()).filter(Boolean).join('\n\n');
+    h += `<div class="ord74-det">${lin('Data', ord74DiaRotulo(s.date))}${lin('Técnico', l.tecs.join(' e ') || 'Sem técnico')}${lin('Endereço', s.address)}${lin('O que fazer', s.description, 'obs')}`
+      + `${lin('Observação', obs, 'obs')}${l.regs.length > 1 ? lin('Horários', l.regs.map(x => getServiceTechnicians(x).join(' e ') + ': ' + (x.checkIn ? x.checkIn + (x.checkOut ? ' – ' + x.checkOut : '') : 'sem início')).join(' · ')) : lin('Início', s.checkIn) + lin('Fim', s.checkOut)}${lin('Tempo', l.min ? ord74Tempo(l.min) : '')}${lin('Nº da OS', s.numeroOS)}${lin('Situação', st)}`
+      + `<div style="margin-top:4px;"><button type="button" class="btn-ghost" data-ord74abrir="${e(String(s.id))}">Abrir a atividade (fotos e detalhes) ›</button></div></div>`;
+  }
+  return h + '</div>';
+}
+function ord74Montar(box){
+  box.innerHTML = `<div class="tecnicos-head"><div><div class="tecnicos-title">Ordens de serviço</div><div class="tecnicos-date mono" style="text-transform:none;">Registro das atividades, dos equipamentos finalizados na Oficina e dos quadros montados · só visualização</div></div><div class="ord76-export"><button type="button" class="btn-ghost" id="ord76Pdf" title="Relatório em PDF das atividades do filtro">📄 Relatório (PDF)</button><button type="button" class="btn-ghost" id="ord76Xlsx" title="Planilha das atividades do filtro">📊 Planilha (Excel)</button></div></div>
+    <div class="ord74-filtros">
+      <div class="field"><label for="ord74Tec">Técnico</label><select id="ord74Tec"><option value="">Todos os técnicos</option></select></div>
+      <div class="field"><label for="ord74De">De</label><input type="date" id="ord74De"></div>
+      <div class="field"><label for="ord74Ate">Até</label><input type="date" id="ord74Ate"></div>
+      <div class="field"><label for="ord74Sit">Situação</label><select id="ord74Sit"><option value="">Todas</option><option value="concluido">Concluídas</option><option value="em_andamento">Em andamento</option><option value="agendado">Agendadas / aguardando</option></select></div>
+      <div class="field"><label for="ord77Tipo">Mostrar</label><select id="ord77Tipo"><option value="">Tudo</option><option value="atividades">Só atividades</option><option value="equip">Só equipamentos da Oficina</option><option value="quadros">Só quadros montados</option></select></div>
+      <div class="field ord74-busca"><label for="ord74Busca">Buscar</label><input type="text" id="ord74Busca" placeholder="Cliente, endereço, serviço, equipamento ou nº da OS..." autocomplete="off"></div>
+    </div>
+    <div class="ord74-atalhos" id="ord74Atalhos">${[['hoje', 'Hoje'], ['semana', 'Esta semana'], ['mes', 'Este mês'], ['mespassado', 'Mês passado'], ['tudo', 'Todo o período']].map(a => `<button type="button" class="ord74-atalho" data-ord74p="${a[0]}">${a[1]}</button>`).join('')}</div>
+    <div id="ord74Res"></div>`;
+  const g = (id) => box.querySelector('#' + id);
+  g('ord74Tec').addEventListener('change', (ev) => { ord74.tec = ev.target.value; ord74Desenhar(); });
+  g('ord74Sit').addEventListener('change', (ev) => { ord74.sit = ev.target.value; ord74Desenhar(); });
+  g('ord77Tipo').addEventListener('change', (ev) => { ord74.tipo = ev.target.value; ord74Desenhar(); });   // Fase 77
+  g('ord76Pdf').addEventListener('click', (ev) => ord76Pdf(ev.currentTarget));   // Fase 76
+  g('ord76Xlsx').addEventListener('click', (ev) => ord76Excel(ev.currentTarget));
+  g('ord74Busca').addEventListener('input', (ev) => { ord74.busca = ev.target.value; ord74Desenhar(); });
+  ['ord74De', 'ord74Ate'].forEach(id => g(id).addEventListener('change', (ev) => { ord74[id === 'ord74De' ? 'de' : 'ate'] = ev.target.value; ord74.atalho = ''; ord74Desenhar(); }));
+  g('ord74Atalhos').addEventListener('click', (ev) => { const b = ev.target.closest('[data-ord74p]'); if(!b) return; ord74.atalho = b.dataset.ord74p; const p = ord74.atalho === 'tudo' ? { de: '', ate: '' } : ord74Periodo(ord74.atalho); ord74.de = p.de; ord74.ate = p.ate; ord74Desenhar(); });
+  g('ord74Res').addEventListener('click', (ev) => {
+    const ab = ev.target.closest('[data-ord74abrir]'); if(ab){ const id = services.find(x => String(x.id) === ab.dataset.ord74abrir); if(id) openServiceDetails(id.id); return; }
+    const t = ev.target.closest('[data-ord74tec]'); if(t){ ord74.tec = t.dataset.ord74tec; ord74Desenhar(); return; }
+    const b = ev.target.closest('[data-ord74]'); if(b){ const k = b.dataset.ord74; if(ord74.aberto[k]) delete ord74.aberto[k]; else ord74.aberto[k] = true; ord74Desenhar(); }
+  });
+  box.dataset.ord74 = '1';
+}
+// ===== Fase 77: equipamentos finalizados na Oficina e quadros de comando montados no registro (só leitura) =====
+// Equipamento finalizado = teste final concluído (Liberado para reinstalação / Reinstalação pendente / Reinstalado), na data do teste final.
+// Quadro montado = montagem concluída (Aguardando testes / Em testes / Montado e testado), na data da montagem.
+const ORD77_EQ_FIM = ['liberado_para_reinstalacao', 'reinstalacao_pendente', 'reinstalado'];
+const ORD77_QD_MONT = { montado: 'Aguardando testes', testando: 'Em testes', testado: 'Montado e testado' };
+const ORD77_TIPOS = { atividades: 'Só atividades', equip: 'Só equipamentos da Oficina', quadros: 'Só quadros montados' };
+function ord77Dia(iso){ if(!iso) return ''; const d = new Date(iso); return isNaN(d) ? '' : ord74Iso(d); }
+function ord77Hora(iso){ const d = new Date(iso || ''); return isNaN(d) ? '' : String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); }
+function ord77DH(iso){ const dia = ord77Dia(iso); return dia ? dia.split('-').reverse().join('/') + ' ' + ord77Hora(iso) : ''; }
+function ord77Unicos(a){ return a.filter(Boolean).filter((v, i, x) => x.indexOf(v) === i); }
+function ord77Linhas(eqs, qds){
+  const L = [];
+  (eqs || []).forEach(eq => {
+    if(!eq || ORD77_EQ_FIM.indexOf(eq.status) < 0) return;
+    const iso = eq.testeCompletedAt || eq.manutencaoCompletedAt, date = ord77Dia(iso); if(!date) return;
+    const pecas = (Array.isArray(eq.partsUsed) ? eq.partsUsed : []).filter(Boolean).map(p => (p.quantity != null ? p.quantity : 1) + '× ' + (p.name || '') + (p.observation ? ' — ' + p.observation : ''));
+    L.push({ tipo: 'equip', o: eq, iso, pecas, sit: 'concluido', min: 0, regs: [],
+      tecs: ord77Unicos([eq.manutencaoStartedBy, eq.manutencaoCompletedBy, eq.testeStartedBy, eq.testeCompletedBy]),
+      s: { id: 'eq:' + eq.id, date, client: eq.client || '', description: eq.equipment || 'Equipamento', address: '', numeroOS: eq.processedForOS ? (eq.numeroOS || '') : '', observations: [eq.observation, pecas.join('; ')].filter(Boolean).join(' ') } });
+  });
+  (qds || []).forEach(q => {
+    if(!q || q.active === false || !ORD77_QD_MONT[q.status]) return;
+    const iso = q.montadoEm || q.testadoEm, date = ord77Dia(iso); if(!date) return;
+    L.push({ tipo: 'quadro', o: q, iso, pecas: [], sit: 'concluido', min: 0, regs: [],
+      tecs: ord77Unicos([q.iniciouMontagemPor, q.montadoPor]),
+      s: { id: 'qd:' + q.id, date, client: q.cliente || '', description: 'Quadro de comando' + (q.tipoNome ? ' — ' + q.tipoNome : ''), address: '', numeroOS: q.processedForOS ? (q.numeroOS || '') : '', observations: '' } });
+  });
+  return L;
+}
+function ord77Quadros(){ try{ return window.QUADROS_API && QUADROS_API.pronto && QUADROS_API.pronto() ? QUADROS_API.listaQuadros() : []; }catch(e){ return []; } }
+function ord77Todas(){ return ord74Linhas(services).concat(ord77Linhas(typeof oficinaEquipamentos !== 'undefined' ? oficinaEquipamentos : [], ord77Quadros())); }
+function ord77Filtrar(todas, f){
+  const t = f.tipo || '';
+  return ord74Filtrar(todas, f).filter(l => !t || (t === 'atividades' ? !l.tipo : t === 'equip' ? l.tipo === 'equip' : l.tipo === 'quadro'));
+}
+function ord77Resumo(lista){
+  const r = ord74Resumo(lista.filter(l => !l.tipo)); r.equip = 0; r.quadros = 0;
+  Object.values(r.porTec).forEach(p => { p.equip = 0; p.quadros = 0; });
+  lista.filter(l => l.tipo).forEach(l => {
+    const k = l.tipo === 'equip' ? 'equip' : 'quadros'; r[k]++;
+    l.tecs.forEach(t => { const p = r.porTec[t] = r.porTec[t] || { nome: t, total: 0, concluido: 0, min: 0, equip: 0, quadros: 0 }; p[k]++; });
+  });
+  const soma = (p) => p.total + p.equip + p.quadros;
+  r.tecs = Object.values(r.porTec).sort((a, b) => soma(b) - soma(a) || a.nome.localeCompare(b.nome, 'pt-BR'));
+  return r;
+}
+function ord77Situacao(l){ return l.tipo === 'equip' ? ((typeof OFICINA_STATUS_LABELS !== 'undefined' && OFICINA_STATUS_LABELS[l.o.status]) || l.o.status) : (ORD77_QD_MONT[l.o.status] || l.o.status); }
+function ord77Rotulo(l){ return l.tipo === 'equip' ? 'Equipamento finalizado' : 'Quadro montado'; }
+function ord77Etapas(l){
+  const o = l.o, et = (rot, em, por) => em ? [rot, ord77DH(em) + (por ? ' · ' + por : '')] : null;
+  return (l.tipo === 'equip'
+    ? [et('Retirado', o.withdrawnAt, o.withdrawnBy), et('Manutenção iniciada', o.manutencaoStartedAt, o.manutencaoStartedBy), et('Manutenção concluída', o.manutencaoCompletedAt, o.manutencaoCompletedBy), et('Teste final concluído', o.testeCompletedAt, o.testeCompletedBy), et('Reinstalado', o.reinstaladoAt, o.reinstaladoBy)]
+    : [et('Montagem iniciada', o.iniciouMontagemEm, o.iniciouMontagemPor), et('Montagem concluída', o.montadoEm, o.montadoPor), et('Testes iniciados', o.iniciouTesteEm, o.iniciouTestePor), et('Testes finalizados', o.testadoEm, o.testadoPor)]).filter(Boolean);
+}
+function ord77ItemHtml(l, aberto){
+  const e = escapeHtml, eqp = l.tipo === 'equip';
+  const marcas = [ord77Situacao(l), l.s.numeroOS ? 'OS nº ' + l.s.numeroOS : ''].filter(Boolean);
+  let h = `<div class="ord74-it"><button type="button" class="ord74-lin" data-ord74="${e(l.s.id)}"><div class="c"><div class="cli">${e(l.s.client || '(sem cliente)')}</div>`
+    + `<div class="d">${e(l.s.description)}</div><div class="m">👷 ${e(l.tecs.join(' e ') || '—')} · ${e(marcas.join(' · '))}</div></div>`
+    + `<div class="dir"><span class="prv-chip ord77-tag ${eqp ? 'eq' : 'qd'}">${eqp ? '🛠️ ' : '🔌 '}${e(ord77Rotulo(l))}</span>${ord77Hora(l.iso) ? `<span class="h">${e(ord77Hora(l.iso))}</span>` : ''}</div></button>`;
+  if(aberto){
+    const lin = (r, v, cls) => v ? `<div class="r"><span>${r}</span><span${cls ? ' class="' + cls + '"' : ''}>${e(v)}</span></div>` : '';
+    h += `<div class="ord74-det">${lin('Data', ord74DiaRotulo(l.s.date))}${lin(eqp ? 'Equipamento' : 'Quadro', l.s.description)}${lin(eqp ? 'Quem fez' : 'Quem montou', l.tecs.join(' e '))}`
+      + ord77Etapas(l).map(x => lin(x[0], x[1])).join('')
+      + `${eqp ? lin('Peças usadas', l.pecas.join('\n'), 'obs') + lin('Observação', l.o.observation, 'obs') : ''}${lin('Nº da OS', l.s.numeroOS)}${lin('Situação atual', ord77Situacao(l))}</div>`;
+  }
+  return h + '</div>';
+}
+function ord77DiaTxt(itens){
+  const a = itens.filter(l => !l.tipo).length, q = itens.filter(l => l.tipo === 'equip').length, d = itens.filter(l => l.tipo === 'quadro').length;
+  return [a ? a + (a === 1 ? ' atividade' : ' atividades') : '', q ? q + (q === 1 ? ' equipamento' : ' equipamentos') : '', d ? d + (d === 1 ? ' quadro' : ' quadros') : ''].filter(Boolean).join(' · ');
+}
+// Fase 78: quadros ainda não carregados → carrega (Gestor com acesso aos quadros); PDF/Excel esperam a carga
+let ord78Tentou = false;
+function ord78PodeQuadros(){ try{ return !!window.QUADROS_API && gestorContaPodeAlgumaAba(ABAS_POR_NO.quadros); }catch(e){ return false; } }
+function ord78CarregarQuadros(){
+  if(ord78Tentou || !window.QUADROS_API || QUADROS_API.pronto() || !ord78PodeQuadros()) return;
+  ord78Tentou = true;   // uma vez por sessão (se a carga não completar, não fica tentando em laço)
+  Promise.resolve(QUADROS_API.garantir()).then(() => { if(activeTab === 'ordens') ord74Render(); }).catch(e => console.warn('Ordens de serviço: quadros', e));
+}
+async function ord78EsperarQuadros(){
+  if(!window.QUADROS_API || QUADROS_API.pronto() || !ord78PodeQuadros()) return;
+  try{ await Promise.race([Promise.resolve(QUADROS_API.garantir()), new Promise(r => setTimeout(r, 8000))]); }catch(e){ console.warn('Ordens de serviço: quadros', e); }
+  if(QUADROS_API.pronto() && activeTab === 'ordens') ord74Render();   // a tela também passa a mostrar os quadros
+}
+let ord77Ouvindo = false;
+function ord77Ouvir(){
+  if(ord77Ouvindo || !window.QUADROS_API || !QUADROS_API.aoMudar) return;
+  ord77Ouvindo = true; QUADROS_API.aoMudar(() => { if(activeTab === 'ordens') ord74Render(); });
+}
+function ord74Desenhar(){
+  const box = document.getElementById('tabOrdens'); if(!box) return;
+  if(box.dataset.ord74 !== '1') ord74Montar(box);
+  ord77Ouvir(); ord78CarregarQuadros();   // Fase 78
+  if(!ord74.de && !ord74.ate && ord74.atalho === 'mes'){ const p = ord74Periodo('mes'); ord74.de = p.de; ord74.ate = p.ate; }
+  const todas = ord77Todas();
+  const noPeriodo = ord74Filtrar(todas, { de: ord74.de, ate: ord74.ate });
+  // técnicos: equipe atual + todos os nomes que aparecem no registro; quantidade = registros no período
+  const cont = {}; noPeriodo.forEach(l => l.tecs.forEach(t => { cont[t] = (cont[t] || 0) + 1; }));
+  const nomes = [...new Set([...(TECHS || []).map(t => t.name), ...todas.flatMap(l => l.tecs), ord74.tec].filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
+  const sel = document.getElementById('ord74Tec');
+  sel.innerHTML = '<option value="">Todos os técnicos</option>' + nomes.map(nm => `<option value="${escapeHtml(nm).replace(/"/g, '&quot;')}">${escapeHtml(nm)} (${cont[nm] || 0})</option>`).join('');
+  sel.value = ord74.tec;
+  document.getElementById('ord74De').value = ord74.de; document.getElementById('ord74Ate').value = ord74.ate;
+  document.getElementById('ord74Sit').value = ord74.sit;
+  document.getElementById('ord77Tipo').value = ord74.tipo;
+  const bu = document.getElementById('ord74Busca'); if(document.activeElement !== bu) bu.value = ord74.busca;
+  document.querySelectorAll('#ord74Atalhos [data-ord74p]').forEach(b => b.classList.toggle('on', b.dataset.ord74p === ord74.atalho));
+  const lista = ord77Filtrar(todas, ord74), r = ord77Resumo(lista);
+  const periodo = ord74.de && ord74.ate ? (ord74.de === ord74.ate ? ord74DiaRotulo(ord74.de) : 'de ' + ord74.de.split('-').reverse().join('/') + ' a ' + ord74.ate.split('-').reverse().join('/')) : ord74.de ? 'desde ' + ord74.de.split('-').reverse().join('/') : ord74.ate ? 'até ' + ord74.ate.split('-').reverse().join('/') : 'todo o período';
+  const num = (v, t, cls) => `<div class="ord74-num${cls ? ' ' + cls : ''}"><b>${v}</b><span>${t}</span></div>`;
+  let h = `<div class="ord74-nota">${escapeHtml((ord74.tec || 'Todos os técnicos') + ' · ' + periodo + (ord74.tipo ? ' · ' + ORD77_TIPOS[ord74.tipo] : ''))}</div>`
+    + `<div class="ord74-resumo">${num(r.total, r.total === 1 ? 'atividade' : 'atividades')}${num(r.concluido, 'concluídas')}${num(r.em_andamento, 'em andamento')}${num(r.agendado, 'agendadas / aguardando')}${num(ord74Tempo(r.min), 'tempo em campo (concluídas)')}`
+    + `${num(r.equip, r.equip === 1 ? 'equipamento finalizado (Oficina)' : 'equipamentos finalizados (Oficina)', 'ord77-n eq')}${num(r.quadros, r.quadros === 1 ? 'quadro montado' : 'quadros montados', 'ord77-n qd')}</div>`;
+  if(!ord74.tec && r.tecs.length) h += `<div class="ord74-tecs"><div class="ord74-tecs-t">Por técnico · toque para ver só as dele</div>` + r.tecs.map(p => `<button type="button" class="ord74-tec" data-ord74tec="${escapeHtml(p.nome).replace(/"/g, '&quot;')}"><b>${escapeHtml(p.nome)}</b><span class="q">${p.total} ${p.total === 1 ? 'atividade' : 'atividades'}</span><span class="q">${p.concluido} concluídas</span>${p.equip ? `<span class="q">🛠️ ${p.equip} ${p.equip === 1 ? 'equipamento' : 'equipamentos'}</span>` : ''}${p.quadros ? `<span class="q">🔌 ${p.quadros} ${p.quadros === 1 ? 'quadro' : 'quadros'}</span>` : ''}<span class="q t">${ord74Tempo(p.min)}</span></button>`).join('') + '</div>';
+  if(!lista.length) h += '<div class="ord74-vazio">Nada com estes filtros.</div>';
+  let dia = '';
+  lista.forEach(l => { if(l.s.date !== dia){ dia = l.s.date; h += `<div class="ord74-dia">${escapeHtml(ord74DiaRotulo(dia))} · ${escapeHtml(ord77DiaTxt(lista.filter(x => x.s.date === dia)))}</div>`; } h += l.tipo ? ord77ItemHtml(l, !!ord74.aberto[String(l.s.id)]) : ord74ItemHtml(l, !!ord74.aberto[String(l.s.id)]); });
+  const semData = (services || []).filter(x => x && !x.date).length;
+  if(semData) h += `<div class="ord74-nota">${semData} ${semData === 1 ? 'atividade sem dia marcado (lembrete) não entra' : 'atividades sem dia marcado (lembretes) não entram'} no registro por período.</div>`;
+  if(!ord77Quadros().length && !(window.QUADROS_API && QUADROS_API.pronto && QUADROS_API.pronto())) h += '<div class="ord74-nota">Quadros de comando ainda não carregados (ou sem acesso à aba Quadros).</div>';
+  document.getElementById('ord74Res').innerHTML = h;
+}
+function ord74Render(){ try{ if(currentRole === 'manager') ord74Desenhar(); }catch(e){ console.error('Ordens de serviço (Fase 74):', e); } }
+// ===== Fase 76: exportar as atividades do filtro (PDF e Excel). Só leitura. =====
+const ORD76_SIT_FILTRO = { concluido: 'Concluídas', em_andamento: 'Em andamento', agendado: 'Agendadas / aguardando' };
+function ord76Br(iso){ return iso ? String(iso).split('-').reverse().join('/') : ''; }
+function ord76PeriodoTxt(f){ return f.de && f.ate ? (f.de === f.ate ? ord76Br(f.de) : ord76Br(f.de) + ' a ' + ord76Br(f.ate)) : f.de ? 'desde ' + ord76Br(f.de) : f.ate ? 'até ' + ord76Br(f.ate) : 'Todo o período'; }
+function ord76SitTxt(l){ return l.s.status === 'aguardando' && !l.tecs.length ? 'Aguardando técnico' : ORD74_SIT[l.sit][0]; }
+function ord76Hor(x){ return x.checkIn ? x.checkIn + (x.checkOut ? ' – ' + x.checkOut : '') : ''; }
+function ord76Marcas(s){ return [s.retornoDeId || (Array.isArray(s.historicoVisitas) && s.historicoVisitas.length) ? 'Retorno' : '', s.internoTipo ? 'Oficina' : '', s.lembreteEm ? 'Lembrete' : ''].filter(Boolean).join(', '); }
+// Linha "plana" de cada atividade (dupla antiga: horários de cada técnico, observações juntas)
+function ord76Linha(l){
+  if(l.tipo) return ord77Linha76(l);   // Fase 77
+  const s = l.s, par = l.regs.length > 1;
+  const porTec = (campo) => l.regs.map(x => (getServiceTechnicians(x).join(' e ') || 'Técnico') + ': ' + (x[campo] || '—')).join(' · ');
+  return { data: ord76Br(s.date), dia: ord74DiaRotulo(s.date).split(',')[0], cliente: s.client || '(sem cliente)', endereco: s.address || '', servico: s.description || '',
+    tecnicos: l.tecs.join(' e ') || 'Sem técnico', inicio: par ? porTec('checkIn') : (s.checkIn || ''), fim: par ? porTec('checkOut') : (s.checkOut || ''),
+    horario: par ? l.regs.map(x => (getServiceTechnicians(x).join(' e ') || 'Técnico') + ' ' + (ord76Hor(x) || 'sem início')).join('\n') : ord76Hor(s),
+    tempo: l.min ? ord74Tempo(l.min) : '', min: l.min || 0, situacao: ord76SitTxt(l), os: s.numeroOS ? String(s.numeroOS) : '', marcas: ord76Marcas(s),
+    obs: l.regs.map(x => String(x.observations || '').trim()).filter(Boolean).join('\n\n') };
+}
+function ord77Linha76(l){   // Fase 77: equipamento da Oficina / quadro na exportação
+  const o = l.o, eqp = l.tipo === 'equip', ini = eqp ? o.manutencaoStartedAt : o.iniciouMontagemEm;
+  return { data: ord76Br(l.s.date), dia: ord74DiaRotulo(l.s.date).split(',')[0], cliente: l.s.client || '(sem cliente)', endereco: '', servico: l.s.description,
+    tecnicos: l.tecs.join(' e ') || '—', inicio: ini ? ord77DH(ini) : '', fim: ord77DH(l.iso), horario: (ini ? ord77DH(ini) + ' →\n' : '') + ord77DH(l.iso), tempo: '', min: 0,
+    situacao: ord77Rotulo(l) + '\n' + ord77Situacao(l), os: l.s.numeroOS ? String(l.s.numeroOS) : '', marcas: eqp ? 'Oficina' : 'Quadro de comando',
+    obs: eqp ? [l.pecas.length ? 'Peças: ' + l.pecas.join('; ') : '', o.observation || ''].filter(Boolean).join('\n') : '' };
+}
+function ord76Dados(){
+  const f = { tec: ord74.tec, de: ord74.de, ate: ord74.ate, sit: ord74.sit, busca: ord74.busca, tipo: ord74.tipo };
+  const lista = ord77Filtrar(ord77Todas(), f), r = ord77Resumo(lista);
+  const filtro = [['Técnico', f.tec || 'Todos os técnicos'], ['Período', ord76PeriodoTxt(f)]];
+  if(f.tipo) filtro.push(['Mostrar', ORD77_TIPOS[f.tipo] || f.tipo]);
+  if(f.sit) filtro.push(['Situação', ORD76_SIT_FILTRO[f.sit] || f.sit]);
+  if(String(f.busca || '').trim()) filtro.push(['Busca', String(f.busca).trim()]);
+  return { f, lista, r, linhas: lista.map(ord76Linha), filtro, periodo: ord76PeriodoTxt(f) };
+}
+function ord76NomeArquivo(D, ext){
+  const lim = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+  return 'Ordens-de-servico-' + (lim(D.f.tec) || 'todos') + (D.f.de || D.f.ate ? '-' + (D.f.de || 'inicio') + '-a-' + (D.f.ate || 'hoje') : '-todo-periodo') + '.' + ext;
+}
+function ord76PdfDados(D){
+  const r = D.r;
+  const resumo = D.filtro.concat([['Atividades', String(r.total)], ['Concluídas', String(r.concluido)], ['Em andamento', String(r.em_andamento)], ['Agendadas / aguardando', String(r.agendado)], ['Tempo em campo (concluídas)', ord74Tempo(r.min)], ['Equipamentos finalizados (Oficina)', String(r.equip)], ['Quadros montados', String(r.quadros)]]);
+  const secoes = [{ titulo: 'Filtro e resumo', linhas: resumo }];
+  if(!D.f.tec && r.tecs.length) secoes.push({ titulo: 'Por técnico', tabela: { cab: ['Técnico', 'Atividades', 'Concluídas', 'Equip. Oficina', 'Quadros', 'Tempo em campo'], num: [1, 2, 3, 4], linhas: r.tecs.map(p => [p.nome, String(p.total), String(p.concluido), String(p.equip || 0), String(p.quadros || 0), ord74Tempo(p.min)]) } });
+  secoes.push({ titulo: r.equip || r.quadros ? 'Registros — ' + D.lista.length + ' (' + ord77DiaTxt(D.lista) + ')' : 'Atividades — ' + r.total, tabela: { cab: ['Cliente / serviço', 'Data', 'Técnico(s)', 'Horário', 'Situação'],
+    linhas: D.linhas.map(x => [x.cliente + (x.servico ? '\n' + x.servico : '') + (x.os ? '\nOS nº ' + x.os : '') + (x.marcas ? '\n' + x.marcas : ''), x.data + '\n' + x.dia, x.tecnicos, (x.horario || '—') + (x.tempo ? '\n' + x.tempo : ''), x.situacao]) } });
+  return { titulo: 'Ordens de serviço', cabecalho: 'Ordens de serviço' + (D.f.tec ? ' · ' + D.f.tec : ''), periodo: D.periodo + (D.f.tec ? ' · ' + D.f.tec : ''), geradoEm: new Date().toLocaleString('pt-BR'), secoes };
+}
+function ord76Planilha(D){
+  const at = [['Data', 'Dia', 'Cliente', 'Endereço', 'O que fazer', 'Técnico(s)', 'Início', 'Fim', 'Tempo', 'Minutos', 'Situação', 'Nº da OS', 'Marcas', 'Observação']]
+    .concat(D.linhas.map(x => [x.data, x.dia, x.cliente, x.endereco, x.servico, x.tecnicos, x.inicio, x.fim, x.tempo, x.min, x.situacao, x.os, x.marcas, x.obs]));
+  const tec = [['Técnico', 'Atividades', 'Concluídas', 'Equipamentos (Oficina)', 'Quadros montados', 'Tempo em campo', 'Minutos']].concat(D.r.tecs.map(p => [p.nome, p.total, p.concluido, p.equip || 0, p.quadros || 0, ord74Tempo(p.min), p.min]));
+  const filtro = [['Filtro', '']].concat(D.filtro, [['Atividades', D.r.total], ['Concluídas', D.r.concluido], ['Em andamento', D.r.em_andamento], ['Agendadas / aguardando', D.r.agendado], ['Tempo em campo (concluídas)', ord74Tempo(D.r.min)], ['Equipamentos finalizados (Oficina)', D.r.equip], ['Quadros montados', D.r.quadros], ['Gerado em', new Date().toLocaleString('pt-BR')]]);
+  return { at, tec, filtro };
+}
+function ord76Vazio(D){ if(D.lista.length) return false; try{ avisoNaoBloqueante('Nada com estes filtros: nada para exportar.', 5000); }catch(e){ alert('Nada com estes filtros: nada para exportar.'); } return true; }
+async function ord76Pdf(btn){
+  await ord78EsperarQuadros();   // Fase 78: quadros carregados antes de montar a lista
+  const D = ord76Dados(); if(ord76Vazio(D)) return;
+  if(!window.PREV_API || !PREV_API.gerarPdfEstatisticas){ alert('O gerador de PDF não está disponível agora.'); return; }
+  const rot = btn ? btn.textContent : ''; if(btn){ btn.disabled = true; btn.textContent = 'Gerando PDF…'; }
+  try{
+    const blob = await PREV_API.gerarPdfEstatisticas(ord76PdfDados(D)), nome = ord76NomeArquivo(D, 'pdf');
+    if(window.PASTA_PDF && PASTA_PDF.ok === true) PASTA_PDF.salvar(blob, nome, { tipo: 'Ordens de serviço', cliente: D.f.tec || 'Todos os técnicos' });
+    else { const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = nome; a.style.display = 'none'; document.body.appendChild(a); a.click(); setTimeout(() => { try{ a.remove(); URL.revokeObjectURL(url); }catch(e){} }, 5000); }
+  }catch(e){ console.error('Ordens de serviço: PDF', e); alert('Não foi possível gerar o PDF: ' + (e && e.message || e)); }
+  finally{ if(btn){ btn.disabled = false; btn.textContent = rot; } }
+}
+async function ord76Excel(btn){
+  await ord78EsperarQuadros();   // Fase 78
+  const D = ord76Dados(); if(ord76Vazio(D)) return;
+  const rot = btn ? btn.textContent : ''; if(btn){ btn.disabled = true; btn.textContent = 'Gerando…'; }
+  try{
+    await ensureXlsxLib();
+    const P = ord76Planilha(D), wb = XLSX.utils.book_new();
+    const ws = XLSX.utils.aoa_to_sheet(P.at); ws['!cols'] = [10, 14, 30, 34, 40, 22, 12, 12, 9, 9, 18, 10, 16, 50].map(w => ({ wch: w }));
+    XLSX.utils.book_append_sheet(wb, ws, 'Atividades');
+    const wt = XLSX.utils.aoa_to_sheet(P.tec); wt['!cols'] = [24, 12, 12, 20, 16, 16, 10].map(w => ({ wch: w })); XLSX.utils.book_append_sheet(wb, wt, 'Por técnico');
+    const wf = XLSX.utils.aoa_to_sheet(P.filtro); wf['!cols'] = [{ wch: 28 }, { wch: 40 }]; XLSX.utils.book_append_sheet(wb, wf, 'Filtro');
+    XLSX.writeFile(wb, ord76NomeArquivo(D, 'xlsx'));
+  }catch(e){ console.error('Ordens de serviço: Excel', e); alert('Não foi possível gerar a planilha. Verifique sua internet e tente novamente.'); }
+  finally{ if(btn){ btn.disabled = false; btn.textContent = rot; } }
+}
+
 function renderAll(){
   if(currentRole === 'manager') setTimeout(varrerRetornosPendentes, 0);
   if(currentRole === 'manager') setTimeout(cli69CadastrarDosLembretes, 0);   // Fase 69: cliente de lembrete do Técnico entra em Clientes
@@ -15640,6 +16125,7 @@ function renderAll(){
   det70Atualizar();   // Fase 70: cartão de detalhes aberto acompanha a troca de técnico/dupla
   if(currentRole === 'tech') renderTechView();
   if(activeTab === 'painel') renderPainelDeControle();
+  if(activeTab === 'ordens') ord74Render();   // Fase 74
 }
 
 // Modal handling
@@ -15653,18 +16139,50 @@ function openModal(prefillDate, opts){
   document.getElementById('f-date').value = modalLembrete ? '' : pendingDate;
   document.getElementById('f-date-field').style.display = modalLembrete ? 'none' : '';
   document.getElementById('addModalTitle').textContent = modalLembrete ? 'Lembrete de serviço' : 'Agendar serviço';
-  document.getElementById('addModalSub').textContent = modalLembrete ? 'Anote o cliente e o que precisa ser feito, sem data. O lembrete fica em "Atividades não concluídas" até você agendar o dia.' : 'Só o dia, cliente e o que precisa ser feito. O técnico é definido depois, no fim do dia.';
+  document.getElementById('addModalSub').textContent = modalLembrete ? 'Anote o cliente e o que precisa ser feito, sem data. O lembrete fica em "Atividades não concluídas" até você agendar o dia.' : 'Só o dia, cliente e o que precisa ser feito. O técnico pode ser escolhido agora ou depois.';
   document.getElementById('submitAddBtn').textContent = modalLembrete ? 'Anotar lembrete' : 'Agendar';
   if(currentRole === 'tech'){ document.getElementById('addModalSub').textContent = 'Anote o cliente e o que precisa ser feito. O lembrete vai para o Gestor marcar o dia.'; document.getElementById('submitAddBtn').textContent = 'Enviar lembrete'; }   // Fase 38
   document.getElementById('instrEditorNew').style.display = currentRole === 'tech' ? 'none' : '';
   document.getElementById('f-client').value = '';
   document.getElementById('f-desc').value = '';
   document.getElementById('f-addr').value = '';
+  document.getElementById('f-hc79-field').style.display = (modalLembrete || currentRole === 'tech') ? 'none' : '';   // Fase 79
+  hc79Preencher('f-hc79ini', 'f-hc79fim', '');
+  tec81Preencher();   // Fase 81
   newInstr = { text: '', photos: [], audios: [] };
   renderNewInstructionEditor();
   overlay.classList.add('open');
   setTimeout(() => document.getElementById('f-client').focus(), 50);
 }
+// Fase 81: técnico (ou dupla) já no "Agendar serviço"
+function tec81Preencher(){
+  const campo = document.getElementById('f-tec81-field'), a = document.getElementById('f-tec81'), b = document.getElementById('f-tec81b'); if(!campo || !a || !b) return;
+  const mostrar = !modalLembrete && currentRole !== 'tech'; campo.style.display = mostrar ? '' : 'none';
+  const nomes = (typeof tecnicosAtuaisOrdenados === 'function') ? tecnicosAtuaisOrdenados() : (Array.isArray(TECHS) ? TECHS.map(t => t.name) : []);
+  const op = (v, t) => '<option value="' + escapeHtml(v).replace(/"/g, '&quot;') + '">' + escapeHtml(t) + '</option>';
+  a.innerHTML = op('', 'Sem técnico (definir depois)') + nomes.map(nm => op(nm, nm)).join(''); a.value = '';
+  tec81Dupla();
+}
+function tec81Dupla(){
+  const a = document.getElementById('f-tec81'), b = document.getElementById('f-tec81b'); if(!a || !b) return;
+  const t1 = a.value; const ant = b.value;
+  if(!t1){ b.innerHTML = ''; b.value = ''; b.style.display = 'none'; return; }
+  const nomes = Array.from(a.options).map(o => o.value).filter(v => v && v !== t1);
+  b.innerHTML = '<option value="">Sem dupla</option>' + nomes.map(nm => '<option value="' + escapeHtml(nm).replace(/"/g, '&quot;') + '">Dupla com ' + escapeHtml(nm) + '</option>').join('');
+  b.value = nomes.indexOf(ant) >= 0 ? ant : ''; b.style.display = '';
+}
+function tec81Ler(){
+  const campo = document.getElementById('f-tec81-field'); if(!campo || campo.style.display === 'none') return [];
+  const t1 = (document.getElementById('f-tec81') || {}).value || ''; const t2 = (document.getElementById('f-tec81b') || {}).value || '';
+  if(!t1) return []; return (t2 && t2 !== t1) ? [t1, t2] : [t1];
+}
+function tec81Aplicar(svc, tecs){
+  if(!svc || !tecs || !tecs.length) return;
+  svc.technician = tecs[0];
+  if(tecs.length > 1) svc.technicians = tecs.slice(0, 2);   // dupla no formato novo (um registro, como o seletor de dupla)
+  if(svc.date) svc.status = 'atribuido';
+}
+document.getElementById('f-tec81').addEventListener('change', tec81Dupla);
 function closeModal(){ overlay.classList.remove('open'); window.__obraAtiv = null; }
 
 document.getElementById('openAddBtn').addEventListener('click', () => openModal());
@@ -15725,6 +16243,8 @@ document.getElementById('submitAddBtn').addEventListener('click', (e) => {
       technician: null,
       status: 'aguardando'
     };
+    { const hc = (!modalLembrete && currentRole !== 'tech') ? hc79Ler('f-hc79ini', 'f-hc79fim') : ''; if(hc) newService.horaCombinada = hc; }   // Fase 79
+    if(!modalLembrete && currentRole !== 'tech') tec81Aplicar(newService, tec81Ler());   // Fase 81
     if(modalLembrete){ newService.lembrete = true; newService.lembreteEm = new Date().toISOString(); newService.lembretePor = (typeof currentActingName === 'function' && currentActingName()) || null; }
     if(currentRole === 'tech'){ if(!modalLembrete || !currentTechName) return; newService.technician = currentTechName; }   // Fase 38: lembrete do técnico nasce com o nome dele (regras: técnico só cria atividade dele)
     if(window.OBR_API) OBR_API.vincularAtividade(newService);     // atividade criada a partir de Obras e Pedidos leva o vínculo com a obra
@@ -17876,6 +18396,7 @@ function renderTechView(){
           ${seloManutHtml(s)}<div class="service-client">${i + 1}. ${erpCliHtml(s.client)}</div>
           ${s.description ? `<div class="service-desc">${escapeHtml(s.description)}</div>` : ''}
           ${s.address ? `<div class="service-addr">${escapeHtml(s.address)}</div>` : ''}
+          ${hc79SvcHtml(s)}
           ${duplaLabelHtml}
         </div>
         <div class="status-tag ${s.status}">${statusLabelOf(s.status)}</div>
@@ -19139,6 +19660,40 @@ function instructionAttachmentFiles(svc){
   ins.audios.forEach((a, i) => { const f = dataUrlToFile(a, `orientacao-${slug}-audio${i + 1}`); if(f) files.push(f); });
   return files;
 }
+// Fase 80: desde a mídia no Storage os anexos são URLs (dataUrlToFile só lê "data:"): baixa cada um e monta o File.
+const instr80Cache = {}; // id da atividade -> { chave, promessa, files, erro }
+function instr80Chave(svc){ const ins = getInstructions(svc); return JSON.stringify([ins.photos, ins.audios]); }
+function instr80MimePelaUrl(url, padrao){
+  let nome = ''; try{ nome = decodeURIComponent(new URL(url).pathname.split('/o/')[1] || ''); }catch(e){}
+  const ext = (/\.([a-z0-9]+)$/i.exec(nome) || [])[1];
+  return ({ jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', webm: 'audio/webm', m4a: 'audio/mp4', mp3: 'audio/mpeg', ogg: 'audio/ogg', wav: 'audio/wav' })[(ext || '').toLowerCase()] || padrao;
+}
+async function instr80Arquivo(item, baseName, padraoMime){
+  if(ehMidiaBase64(item)) return dataUrlToFile(item, baseName);
+  if(!ehMidiaStorage(item)) return null;
+  const blob = await baixarMidiaStorage(item);
+  const mime = (blob.type && blob.type !== 'application/octet-stream') ? blob.type.split(';')[0] : instr80MimePelaUrl(item, padraoMime);
+  return new File([blob], baseName + '.' + extensaoDoMime(mime), { type: mime });
+}
+async function instr80Arquivos(svc){
+  const ins = getInstructions(svc);
+  const slug = (svc.client || 'atividade').toLowerCase().replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '').slice(0, 40);
+  const tarefas = [];
+  ins.photos.forEach((p, i) => tarefas.push(instr80Arquivo(p, `orientacao-${slug}-foto${i + 1}`, 'image/jpeg')));
+  ins.audios.forEach((a, i) => tarefas.push(instr80Arquivo(a, `orientacao-${slug}-audio${i + 1}`, 'audio/webm')));
+  return (await Promise.all(tarefas)).filter(Boolean);
+}
+// Prepara (uma vez por lista de anexos) e guarda: o toque seguinte já encontra os arquivos prontos.
+function instr80Preparar(svc){
+  const k = String(svc.id);
+  const chave = instr80Chave(svc);
+  const c = instr80Cache[k];
+  if(c && c.chave === chave && !c.erro) return c;
+  const novo = { chave, files: null, erro: null };
+  novo.promessa = instr80Arquivos(svc).then(f => { novo.files = f; return f; }, e => { novo.erro = e || new Error('falha'); console.warn('Anexos das orientações: não baixou do Storage:', e && e.message); return []; });
+  instr80Cache[k] = novo;
+  return novo;
+}
 function canShareFiles(files){
   return !!(files.length && navigator.share && navigator.canShare && navigator.canShare({ files }));
 }
@@ -19152,8 +19707,10 @@ async function shareInstructionAttachments(svcId){
   // M3: a mídia completa só é baixada aqui, quando o gestor pede para enviar os anexos (uma vez por sessão, em cache depois).
   let baixouAgora = false;
   if(svc.mediaExternal && !serviceMediaIsLoaded(svc)){ baixouAgora = true; await loadServiceMedia(svc.id, 'anexos'); }
-  const files = instructionAttachmentFiles(svc);
-  if(!files.length) return 'none';
+  const prep = instr80Preparar(svc); // Fase 80: URLs do Storage viram arquivos (preparados em segundo plano ao abrir a barra)
+  if(!prep.files){ baixouAgora = true; await prep.promessa; }
+  const files = prep.files || [];
+  if(!files.length) return hasInstructionAttachments(svc) ? 'falhou' : 'none';
   // O navegador só aceita navigator.share logo após o toque. Se o download demorou e o "toque" expirou, pede um segundo
   // toque (o arquivo já estará em cache, então o segundo toque é instantâneo) em vez de cair no download automático.
   if(baixouAgora && navigator.userActivation && navigator.userActivation.isActive === false && canShareFiles(files)) return 'retry';
@@ -19188,6 +19745,7 @@ function offerInstructionAttachments(techName){
   if(!bar || !list) return;
   const withMedia = agendaTasksForTech(techName).filter(hasInstructionAttachments);
   if(!withMedia.length){ bar.classList.remove('show'); return; }
+  withMedia.forEach(s => { (async () => { try{ if(s.mediaExternal && !serviceMediaIsLoaded(s)) await loadServiceMedia(s.id, 'anexos'); instr80Preparar(s); }catch(e){} })(); }); // Fase 80
   // M3: o suporte a compartilhar arquivos é testado com arquivos "de mentira" do mesmo tipo (nada baixado ainda).
   const amostra = [new File([''], 'a.jpg', { type: 'image/jpeg' })];
   if(withMedia.some(s => instrMediaCounts(s).audios > 0)) amostra.push(new File([''], 'a.webm', { type: 'audio/webm' }));
@@ -19208,6 +19766,7 @@ function offerInstructionAttachments(techName){
       const r = await shareInstructionAttachments(Number(btn.dataset.instrshare));
       btn.disabled = false;
       if(r === 'retry'){ btn.textContent = 'Anexos prontos — toque de novo para enviar: ' + btn.textContent.replace(/^[^:]*:\s*/, ''); return; }
+      if(r === 'falhou' || r === 'none'){ alert('Não foi possível baixar os anexos desta orientação. Confira a internet e toque de novo.'); return; } // Fase 80
       if(r === 'shared' || r === 'downloaded') btn.classList.add('done');
     });
   });
@@ -19812,9 +20371,22 @@ window.PASTA_PDF = (function(){
   const suporta = () => typeof window.showDirectoryPicker === 'function' && typeof indexedDB !== 'undefined' && !/Android|iPhone|iPad|Mobile/i.test(navigator.userAgent || '');
   const esc = (t) => String(t == null ? '' : t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const aviso = (t, ms) => { try{ avisoNaoBloqueante(t, ms || 6000); }catch(e){} };
-  function db(){ return new Promise((ok, falha) => { const r = indexedDB.open(DB, 1); r.onupgradeneeded = () => r.result.createObjectStore(ST); r.onsuccess = () => ok(r.result); r.onerror = () => falha(r.error); }); }
-  async function ler(){ try{ const d = await db(); return await new Promise((ok) => { const q = d.transaction(ST).objectStore(ST).get(K); q.onsuccess = () => ok(q.result || null); q.onerror = () => ok(null); }); }catch(e){ return null; } }
-  async function guardar(h){ const d = await db(); await new Promise((ok, falha) => { const t = d.transaction(ST, 'readwrite'); if(h) t.objectStore(ST).put(h, K); else t.objectStore(ST).delete(K); t.oncomplete = () => ok(); t.onerror = () => falha(t.error); }); }
+  // Fase 75: nenhum passo pode esperar para sempre (antes, um salvamento preso travava a fila e nenhum PDF saía, sem aviso).
+  const prazo = (p, ms, msg) => { let tm; return Promise.race([p, new Promise((_, falha) => { tm = setTimeout(() => falha(new Error(msg || 'não respondeu')), ms); })]).finally(() => clearTimeout(tm)); };
+  function db(){
+    return prazo(new Promise((ok, falha) => {
+      const abrir = (v) => {
+        const r = v ? indexedDB.open(DB, v) : indexedDB.open(DB);
+        r.onupgradeneeded = () => { if(!r.result.objectStoreNames.contains(ST)) r.result.createObjectStore(ST); };
+        r.onsuccess = () => { const d = r.result; d.onversionchange = () => { try{ d.close(); }catch(e){} };
+          if(d.objectStoreNames.contains(ST)) ok(d); else { const v2 = d.version + 1; d.close(); abrir(v2); } };   // banco sem o armazenamento (Fase 75)
+        r.onerror = () => falha(r.error); r.onblocked = () => falha(new Error('banco da pasta bloqueado'));
+      };
+      abrir(0);
+    }), 5000, 'banco da pasta não respondeu');
+  }
+  async function ler(){ try{ const d = await db(); try{ return await prazo(new Promise((ok) => { const q = d.transaction(ST).objectStore(ST).get(K); q.onsuccess = () => ok(q.result || null); q.onerror = () => ok(null); }), 5000, 'banco da pasta não respondeu'); } finally { try{ d.close(); }catch(e){} } }catch(e){ console.warn('pasta dos relatórios: leitura', e); return null; } }
+  async function guardar(h){ const d = await db(); try{ await prazo(new Promise((ok, falha) => { const t = d.transaction(ST, 'readwrite'); if(h) t.objectStore(ST).put(h, K); else t.objectStore(ST).delete(K); t.oncomplete = () => ok(); t.onerror = () => falha(t.error); }), 5000, 'banco da pasta não respondeu'); } finally { try{ d.close(); }catch(e){} } }
   const desligado = () => { try{ return localStorage.getItem(OFF) === '1'; }catch(e){ return false; } };
   const desligar = (v) => { try{ if(v) localStorage.setItem(OFF, '1'); else localStorage.removeItem(OFF); }catch(e){} };
   let recusouAgora = false;                 // "Baixar normal" com a pasta já escolhida: não pergunta de novo até recarregar o app
@@ -19836,7 +20408,7 @@ window.PASTA_PDF = (function(){
   function perguntar(h){
     return new Promise((fim) => {
       let ov = document.getElementById('pastaPdfOverlay'); if(ov) ov.remove();
-      ov = document.createElement('div'); ov.className = 'overlay open'; ov.id = 'pastaPdfOverlay';
+      ov = document.createElement('div'); ov.className = 'overlay open'; ov.id = 'pastaPdfOverlay'; ov.style.zIndex = '10050';   // Fase 75: sempre por cima
       ov.innerHTML = `<div class="modal" role="dialog" aria-modal="true" aria-labelledby="pastaPdfTitulo" style="max-width:540px;"><h3 id="pastaPdfTitulo">${h ? 'Salvar na pasta dos relatórios' : 'Onde salvar os relatórios?'}</h3>
         <p style="margin:0 0 8px; font-size:13.5px;">${h ? `O PDF vai para a pasta <b>${esc(h.name)}</b>, separado por tipo e cliente. O navegador vai pedir licença para o app gravar nela: escolha <b>Permitir sempre</b> (quando aparecer) para não perguntar de novo.` : 'Escolha uma pasta deste computador (pode ser do OneDrive ou do Google Drive). O app guarda cada PDF dentro dela, separado por <b>tipo</b> e <b>cliente</b>.'}</p>
         <p style="margin:0 0 10px; font-size:12.5px; color:var(--text-dim);">Exemplo: ${esc(h ? h.name : 'Relatórios Equiper')} › Manutenções preventivas › Nome do cliente › arquivo.pdf</p>
@@ -19844,7 +20416,7 @@ window.PASTA_PDF = (function(){
         <div class="field-error" id="pastaPdfErro"></div>
         <div class="modal-actions" style="flex-wrap:wrap;">${h ? '<button type="button" class="btn-ghost" id="pastaPdfOutra">Escolher outra pasta</button>' : ''}<span style="flex:1"></span><button type="button" class="btn-ghost" id="pastaPdfNormal">Baixar normal</button><button type="button" class="btn-primary" id="pastaPdfOk">${h ? 'Permitir e salvar' : 'Escolher pasta'}</button></div></div>`;
       document.body.appendChild(ov);
-      const sair = (v) => { ov.remove(); fim(v); };
+      const sair = (v) => { if(pendente && pendente.ov === ov) pendente = null; ov.remove(); fim(v); }; pendente = { ov, sair };   // Fase 75
       const tratar = (p) => p.then((x) => sair(x || null)).catch((e) => { if(e && e.name === 'AbortError') return; ov.querySelector('#pastaPdfErro').textContent = 'Não deu para usar essa pasta (' + (e && e.message || e) + '). Escolha outra ou baixe normal.'; });
       ov.querySelector('#pastaPdfOk').onclick = () => tratar(h ? h.requestPermission({ mode: 'readwrite' }).then(st => st === 'granted' ? h : Promise.reject(new Error('o navegador não deu licença para gravar'))) : escolherPasta());
       const outra = ov.querySelector('#pastaPdfOutra'); if(outra) outra.onclick = () => tratar(escolherPasta());
@@ -19855,16 +20427,23 @@ window.PASTA_PDF = (function(){
   async function salvarAgora(blob, nome, o){
     if(!o || !o.tipo || !suporta()){ baixarNormal(blob, nome); return 'baixado'; }
     try{
-      let h = await ler(); let ok = false; try{ ok = !!h && (await h.queryPermission({ mode: 'readwrite' })) === 'granted'; }catch(e){}
+      let h = await ler(); let ok = false; try{ ok = !!h && (await prazo(h.queryPermission({ mode: 'readwrite' }), 5000, 'licença da pasta não respondeu')) === 'granted'; }catch(e){ console.warn('pasta dos relatórios: licença', e); }
       if(!ok){
         if((!h && desligado()) || (h && recusouAgora)){ baixarNormal(blob, nome); return 'baixado'; }
         h = await perguntar(h); if(!h){ baixarNormal(blob, nome); return 'baixado'; }
       }
-      const onde = await gravarArquivo(h, blob, nome, o); aviso('PDF salvo em ' + onde, 7000); return 'pasta';
+      const onde = await prazo(gravarArquivo(h, blob, nome, o), 30000, 'a pasta não respondeu em 30 s'); aviso('PDF salvo em ' + onde, 7000); return 'pasta';   // Fase 75: prazo
     }catch(e){ console.error('pasta dos relatórios: não gravou', e); baixarNormal(blob, nome); aviso('Não deu para gravar na pasta dos relatórios; o PDF foi baixado normalmente.', 7000); return 'baixado'; }
   }
   let fila = Promise.resolve();              // um PDF de cada vez (nunca duas janelas abertas)
-  function salvar(blob, nome, o){ const vez = fila.then(() => salvarAgora(blob, nome, o)); fila = vez.catch(() => {}); return vez; }
+  let pendente = null;                       // Fase 75: janela "Onde salvar" aberta esperando resposta
+  function salvar(blob, nome, o){
+    if(pendente){
+      if(!pendente.ov.isConnected) pendente.sair(null);   // sumiu da página sem resposta: baixa normal e libera a fila
+      else { document.body.appendChild(pendente.ov); aviso('Escolha onde salvar o PDF anterior (janela aberta); o próximo vem em seguida.', 6000); }
+    }
+    const vez = fila.then(() => salvarAgora(blob, nome, o)); fila = vez.catch(() => {}); return vez;
+  }
   // Engrenagem do menu: "Pasta dos relatórios (este computador)"
   async function desenharConfig(){
     const box = document.getElementById('pastaPdfConfig'); if(!box) return;
@@ -21157,6 +21736,8 @@ async function galeriaAbrirEmbutida(mount){
 }
 document.getElementById('estoqueOpenBtnTech').addEventListener('click', () => portalMostrarAba('tech', 'estoque'));
 document.getElementById('sidebarBtnEstoque').addEventListener('click', () => switchTab('estoque'));
+document.getElementById('sidebarBtnOrdens').addEventListener('click', () => switchTab('ordens'));   // Fase 74
+document.getElementById('bottomNavBtnOrdens').addEventListener('click', () => { toggleBottomNavSheet(false); switchTab('ordens'); });
 
 
 // =====================================================================================
@@ -21739,6 +22320,7 @@ const ABAS_GESTOR = [
   { id: 'tecnicos',      label: 'Enviar agenda',      botoes: ['tabBtnTecnicos', 'sidebarBtnTecnicos', 'bottomNavBtnTecnicos'] },
   { id: 'manutencoes',   label: 'Manutenções',        botoes: ['tabBtnManutencoes', 'sidebarBtnManutencoes', 'bottomNavBtnManutencoes'] },
   { id: 'os',            label: 'Cadastros e OS',     botoes: ['tabBtnOS', 'sidebarBtnOS', 'bottomNavBtnOS'] },
+  { id: 'ordens',        label: 'Ordens de serviço',  botoes: ['sidebarBtnOrdens', 'bottomNavBtnOrdens'] },   // Fase 74
   { id: 'clientes',      label: 'Clientes',           botoes: ['tabBtnClientes', 'sidebarBtnClientes', 'bottomNavBtnClientes'] },
   { id: 'oficinagestor', label: 'Oficina',            botoes: ['sidebarBtnOficinaGestor', 'bottomNavBtnOficinaGestor'] },
   { id: 'obras',         label: 'Obras e Pedidos',    botoes: ['sidebarBtnObras', 'bottomNavBtnObras'] },
@@ -29879,6 +30461,13 @@ function cmEscolherEquipamentos(aoAdicionar){
   const f = ov.querySelector('[data-eq-qtd]'); if(f) try{ f.focus(); }catch(e){}
   return { ov, linhas: () => linhas, render };
 }
+// Fase 82: guarda a rolagem (vertical e lateral) da janela e da tabela antes de redesenhar e devolve logo depois
+function cm82Rolagem(ov){
+  const m0 = ov.querySelector('.modal'); const t0 = ov.querySelector('.obr-tab');
+  const y = m0 ? m0.scrollTop : 0, x = m0 ? m0.scrollLeft : 0, tx = t0 ? t0.scrollLeft : 0;
+  if(!y && !x && !tx) return;
+  Promise.resolve().then(() => { const m1 = ov.querySelector('.modal'); if(m1){ m1.scrollTop = y; m1.scrollLeft = x; } const t1 = ov.querySelector('.obr-tab'); if(t1) t1.scrollLeft = tx; });
+}
 async function abrirContratoManut(rids, opts){
   await carregarInstTodos(); await cmCarregarCfg(); await garantirAvulsos();
   const regs = rids.map(id => porId(id) || storeCm.items.find(r => r.id === id)).filter(Boolean); if(!regs.length) return;
@@ -29893,8 +30482,8 @@ async function abrirContratoManut(rids, opts){
   const opcoes = (sel) => cmCats().map(c => `<option value="${c[0]}" ${c[0] === sel ? 'selected' : ''}>${esc(c[1])}${c[2] ? ' · ' + brl(cmValorUnit(c[0])) + '/ano' : ''}</option>`).join('');
   const render = () => {
     const t = cmCalcular(d);
-    const _m0 = ov.querySelector('.modal'); const _y0 = _m0 ? _m0.scrollTop : 0; if(_y0) Promise.resolve().then(() => { const _m1 = ov.querySelector('.modal'); if(_m1) _m1.scrollTop = _y0; });   /* Fase 25: redesenhar não volta a janela para o topo */
-    ov.innerHTML = `<div class="modal obr-modal" style="max-width:820px; max-height:92vh; overflow-y:auto;"><h3 style="margin:0 0 4px;">Contrato de manutenção preventiva</h3>
+    cm82Rolagem(ov);   /* Fase 25 + 82: redesenhar não mexe na rolagem da janela (nem para cima, nem para o lado) */
+    ov.innerHTML = `<div class="modal obr-modal cm82" style="max-height:92vh; overflow-y:auto;"><h3 style="margin:0 0 4px;">Contrato de manutenção preventiva</h3>
       <p class="prv-hint" style="margin:0 0 10px;"><b>${esc(d.cliente)}</b>${d.endereco ? ' · ' + esc(d.endereco) : ''}${salvo ? ` · <span class="prv-chip ${salvo.status === 'enviado' ? 'green' : CM_RESOLVIDO[salvo.status] ? 'gray' : 'amber'}">${salvo.status === 'enviado' ? 'enviado em ' + esc(fmtData(String(salvo.enviadoEm || '').slice(0, 10))) + (salvo.enviadoPor ? ' por ' + esc(salvo.enviadoPor) : '') : CM_RESOLVIDO[salvo.status] ? CM_RESOLVIDO[salvo.status] + (salvo.enviadoEm ? ' · ' + esc(fmtData(String(salvo.enviadoEm).slice(0, 10))) : '') + (salvo.enviadoPor ? ' por ' + esc(salvo.enviadoPor) : '') : 'PDF gerado, ainda não enviado'}</span>` : ''}</p>
       <div class="obr-grid2">
         <div class="field obr-meio"><label>Data do contrato</label><input type="date" data-cm="emitidoEm" value="${esc(d.emitidoEm)}"></div>
@@ -29905,7 +30494,7 @@ async function abrirContratoManut(rids, opts){
         <div class="field obr-meio"><label>Telefone / WhatsApp</label><input type="text" data-cm="fone" value="${esc(d.fone || '')}"></div>
       </div>
       <div class="obr-sec-t" style="margin-top:6px;">Equipamentos da obra <span class="obr-sec-n">${d.itens.length}</span><span style="margin-left:auto; display:flex; gap:6px;"><button type="button" class="btn-ghost oe-mini" data-cm-act="textos">✎ Textos do contrato</button><button type="button" class="btn-ghost oe-mini" data-cm-act="config">⚙ Tabela de preços e vínculos</button></span></div>
-      <table class="obr-tab"><thead><tr><th>Equipamento</th><th>Categoria (preço)</th><th>Observação</th><th class="obr-d">Qtd</th><th class="obr-d">R$/ano</th><th></th></tr></thead><tbody>
+      <table class="obr-tab"><colgroup><col style="width:22%"><col style="width:40%"><col style="width:18%"><col style="width:76px"><col style="width:112px"><col style="width:44px"></colgroup><thead><tr><th>Equipamento</th><th>Categoria (preço)</th><th>Observação</th><th class="obr-d">Qtd</th><th class="obr-d">R$/ano</th><th></th></tr></thead><tbody>
       ${d.itens.map((i, ix) => `<tr><td>${esc(i.nome)}${i.sistema ? `<div class="prv-hint" style="margin:0;">${esc(i.sistema)}${i.pedido ? ' · pedido ' + esc(i.pedido) : ''}</div>` : ''}</td><td><select data-cm-cat="${ix}">${opcoes(i.cat)}</select></td><td><input type="text" data-cm-obs="${ix}" value="${esc(i.obs || '')}" placeholder="ex.: piscina, casa 2" maxlength="80" style="min-width:120px;"></td><td class="obr-d"><input type="number" min="0" step="1" data-cm-qtd="${ix}" value="${esc(i.qtd)}" style="width:64px; text-align:right;"></td><td class="obr-d mono">${esc(brl(cmValorUnit(i.cat) * (Number(i.qtd) || 0)))}</td><td class="obr-acoes"><button type="button" class="obr-ic" data-cm-rm="${ix}" title="Tirar do contrato">✕</button></td></tr>`).join('')}
       </tbody></table>
       <div class="prv-linha" style="margin:6px 0 10px;"><button type="button" class="btn-ghost oe-mini" data-cm-add>+ Adicionar equipamento</button></div>
