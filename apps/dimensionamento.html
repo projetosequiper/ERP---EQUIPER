@@ -1667,7 +1667,14 @@ table.r-t{width:100%;border-collapse:collapse;font-size:8.8pt;break-inside:auto}
           <label class="campo c3">Cilindros em uso adotados (opcional)<input id="gl-qtd" type="number" min="0" step="1" inputmode="numeric" placeholder="calculado"></label>
         </div>
         <div id="gl-fim" style="margin-top:14px"></div></div></article>
-      <article class="etapa"><div class="num">3</div><div><div class="etapa-cab"><h3>Memorial de cálculo</h3></div><div id="gl-memorial"></div></div></article>
+      <article class="etapa"><div class="num">3</div><div><div class="etapa-cab"><h3>Desenho da casa de gás</h3><span class="nbr">planta sem escala · medidas internas em cm</span></div>
+        <div class="grade">
+          <label class="campo c2">Espaço de cada cilindro<span class="unid"><input id="gl-vao" type="number" min="0.2" max="2" step="0.05" inputmode="decimal"><b>m</b></span></label>
+          <label class="campo c2">Fileiras<select id="gl-fil"><option value="1">1 fileira</option><option value="2">2 fileiras</option><option value="3">3 fileiras</option></select></label>
+          <label class="campo c2">Altura da casa<span class="unid"><input id="gl-alt" type="number" min="1" max="5" step="0.05" inputmode="decimal" placeholder="2.10"><b>m</b></span></label>
+        </div>
+        <div id="gl-des" style="margin-top:14px"></div></div></article>
+      <article class="etapa"><div class="num">4</div><div><div class="etapa-cab"><h3>Memorial de cálculo</h3></div><div id="gl-memorial"></div></div></article>
     </section>
     <section class="bloco-dados" style="margin-top:28px">
       <h2>Documento</h2>
@@ -2214,7 +2221,7 @@ function estadoNovo(){
     hid:{pav:[{id:"p0", nome:"Térreo", cota:0},{id:"p1", nome:"1º pav.", cota:3}], dcalc:"interno", vmax:3, dmin:20, pmaxEst:400, els:[], tubos:[], respId:"", resp:"", crea:"", doc:"", rev:"00", obs:""},
     cmx:{tensao:127, curva:"C", metodo:"B1", agrup:1, capac:true, smin:1.5, circs:[{nome:"C1", tipo:"mn", tensao:"", disj:"", curva:"", comp:""}], respId:"", resp:"", crea:"", doc:"", rev:"00", obs:""},
     dem:{conc:"", tipo:"res", fp:0.7, loc:1, gerador:false, gerQ:"", gerKva:"", gerDjRede:"", gerDjGer:"", gerMin:"", gerMax:"", gerObs:"", fv:false, fvKwp:"", fvLig:"entrada", hib:false, hibQ:"", hibPlacas:true, hibKw:"", hibKwh:"", hibKwp:"", quadros:[{id:"qdg", nome:"QDG", pai:"", area:"", ilum:"", aq:[], ar:[], mo:[]}], respId:"", resp:"", crea:"", doc:"", rev:"00", obs:""},
-    cgl:{itens:[], base:"media", vap:"pratica", cil:"", qtdUso:"", reserva:true, respId:"", resp:"", crea:"", doc:"", rev:"00", obs:""},
+    cgl:{itens:[], base:"media", vap:"pratica", cil:"", qtdUso:"", reserva:true, vao:"", fil:"2", alt:"", respId:"", resp:"", crea:"", doc:"", rev:"00", obs:""},
     res:{linhas:[{tipo:"res50m", qtd:""}], cisterna:true, superior:true, adotado:3, respId:"", resp:"", crea:"", doc:"", rev:"00", obs:""},
     pis:{pool:{vol:"", temp:30}, spa:{vol:"", temp:35}, construcao:1, capa:2, vento:3, tar:15, uso:2, periodo:1, freq:2, desclas:2, escala:2, dT:0, hMaxPool:24, hMaxSpa:4, poolspa:false, bcPS:"", alvo:3, fator24:0.2,
       custos:{ele:1.2, glp:8.46, gn:9.5, diesel:6.71}, filtro:{corpo:"pool", tempo:6, aquecida:true, bc:"", nbc:1, inst:"paralelo"}, cloro:{corpo:"pool", margem:10, linha:"pro"},
@@ -8575,7 +8582,7 @@ function renderCgl(){
     .map(([a,b,c])=>`<div class="param"><small>${a}</small><strong>${b}</strong><em>${c}</em></div>`).join("");
   $("gl-vap").value = G.vap==="teorica" ? "teorica" : "pratica";
   $("gl-res").checked = !!G.reserva; if(document.activeElement!==$("gl-qtd")) $("gl-qtd").value = G.qtdUso ?? "";
-  if(R.erro){ $("gl-pot").innerHTML = `<p class="vazio">${R.erro}.</p>`; $("gl-cil").innerHTML = ""; $("gl-fim").innerHTML = ""; $("gl-memorial").innerHTML = ""; return; }
+  if(R.erro){ $("gl-pot").innerHTML = `<p class="vazio">${R.erro}.</p>`; $("gl-cil").innerHTML = ""; $("gl-fim").innerHTML = ""; $("gl-memorial").innerHTML = ""; if($("gl-des")) $("gl-des").innerHTML = `<p class="vazio">O desenho aparece quando houver equipamentos a gás.</p>`; return; }
   const baseOn = b => R.base===(b==="adot2"?"adot":b);
   const op = (b, tit, sub, P) => `<tr class="cg-ol ${baseOn(b)?"on":""}" data-cg-base="${b}" tabindex="0" role="radio" aria-checked="${baseOn(b)}">
       <td class="c"><span class="cg-radio"></span></td><td><b>${tit}</b><br><small>${sub}</small></td><td class="n"><b>${kcm(P)}</b></td><td class="n">${fmt(P*60/PCI_GLP_KG,2)} kg/h</td><td class="n">${fmt(P*60,0)} kcal/h</td></tr>`;
@@ -8589,6 +8596,69 @@ function renderCgl(){
     <p class="fonte" style="margin-top:10px">Recomendação: o menor cilindro que atende ${R.base==="media"?"o meio-termo entre o consumo adotado e o calculado":`o consumo ${R.base==="calc"?"calculado":"adotado"} escolhido acima`} com até ${CG_MAX_USO} em uso (o P13 não entra na recomendação de central). Clique numa linha para escolher.${G.cil?` <button type="button" class="lnk" data-cg-cil="">voltar para a recomendação</button>`:""}</p>`;
   $("gl-fim").innerHTML = `${R.falta?`<p class="dm-conc-msg" style="margin:0 0 10px">⚠ ${R.nUso} cilindro${R.nUso!==1?"s":""} ${R.sel.id} adotado${R.nUso!==1?"s":""} vaporiza${R.nUso!==1?"m":""} ${fmt(R.capVap,1)} kg/h, menos que o consumo de ${fmt(R.kgh,2)} kg/h: o mínimo calculado é ${R.sel.n}.</p>`:""}<div class="conclusao ok" style="padding:14px 16px;background:var(--cinza-1);border-left:4px solid var(--preto)"><b>Casa de gás:</b> ${R.nUso} cilindro${R.nUso!==1?"s":""} ${R.sel.id} em uso${R.adotou?" (adotado)":""}${R.nRes?` + ${R.nRes} de reserva`:""} = <b>${R.total} cilindros ${R.sel.id}</b> · ${fmt(R.massa,0)} kg de GLP armazenados · vaporização ${fmt(R.capVap,1)} kg/h para ${fmt(R.kgh,2)} kg/h.</div>`;
   $("gl-memorial").innerHTML = memorialCgl(R);
+  { const vz = String(CG_VAO[R.sel.id] || 0.5);                          // 14/12: desenho da casa de gás
+    $("gl-vao").placeholder = vz; if(document.activeElement!==$("gl-vao")) $("gl-vao").value = G.vao ?? "";
+    if(document.activeElement!==$("gl-alt")) $("gl-alt").value = G.alt ?? "";
+    $("gl-fil").value = String(Math.max(1, Math.min(3, Math.round(num(G.fil) || 2))));
+    const d = desenhoCgl(R, G);
+    $("gl-des").innerHTML = d ? `<div class="diag-caixa"><div class="diag-rolar">${d.svg(false)}</div></div><p class="fonte" style="margin-top:8px">${esc(d.txt)} Fileira da frente ligada ao coletor pelos flexíveis, como no desenho do projeto.</p>` : ""; }
+}
+/* 14/12 (Júlio): desenho da casa de gás com a quantidade de cilindros, no padrão do desenho do projeto (16 × P45: cada cilindro
+   ocupa 0,50 × 0,50 m, duas fileiras, em uso à esquerda e reserva à direita, coletor na frente com as válvulas e o regulador no
+   vão do meio de 0,60 m → 4,60 × 1,00 m por dentro, altura 2,10 m). Unidade do desenho = 1 cm. */
+const CG_VAO = {P13:0.40, P45:0.50, P90:0.60, P125:0.70, P190:0.80};   // espaço de cada cilindro (m): o do P45 é o do projeto; os outros são estimativa (editável)
+const CG_VAO_VALV = 60;                                               // vão do meio (cm) para as válvulas e o regulador
+const CG_ALT = 2.10;                                                  // altura padrão da casa (m)
+function cglMedidas(R, G){
+  G = G || S.cgl; if(!R || R.erro || !R.nUso) return null;
+  const vaoM = num(G.vao) >= 0.2 ? num(G.vao) : (CG_VAO[R.sel.id] || 0.5), vao = Math.round(vaoM*100);
+  const fil = Math.max(1, Math.min(3, Math.round(num(G.fil) || 2)));
+  const bancos = [{n:R.nUso, rot:"EM USO"}, ...(R.nRes ? [{n:R.nRes, rot:"RESERVA"}] : [])].map(b=>{ const f = Math.min(fil, b.n); return {...b, f, cols:Math.ceil(b.n/f)}; });
+  let x = 0; bancos.forEach((b,i)=>{ b.x0 = x; x += b.cols*vao + (i===0 ? CG_VAO_VALV : 0); });
+  const larg = bancos.reduce((a,b)=>a + b.cols*vao, 0) + CG_VAO_VALV, prof = Math.max(...bancos.map(b=>b.f))*vao;
+  const alt = num(G.alt) >= 1 ? num(G.alt) : CG_ALT;
+  return {vao, vaoM, bancos, larg, prof, alt, xv: bancos[0].cols*vao + CG_VAO_VALV/2, total: R.nUso + R.nRes, sel: R.sel, nUso: R.nUso, nRes: R.nRes};
+}
+function desenhoCgl(R, G){
+  const M = cglMedidas(R, G); if(!M) return null;
+  const {vao, bancos, larg, prof, xv} = M, t = 12, f1 = v => +v.toFixed(1);
+  const fs = Math.max(12, Math.round((larg + 2*t)/34)), fsP = Math.round(fs*0.75);
+  const AM = "#f2d600", CON = "#333", VER = "#d10a1e";
+  const yM = prof - 0.07*vao, rC = 0.36*vao;
+  const o = [];
+  o.push(`<defs><pattern id="cgHach" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="7" stroke="#8c8c8c" stroke-width="1"/></pattern></defs>`);
+  o.push(`<path d="M${-t} ${-t}H${larg+t}V${prof+t}H${-t}Z M0 0V${prof}H${larg}V0Z" fill="url(#cgHach)" fill-rule="evenodd" stroke="#000" stroke-width="1.2"/>`);
+  // saída do gás: sobe do regulador e atravessa a parede do fundo
+  o.push(`<line x1="${xv}" y1="${f1(yM)}" x2="${xv}" y2="${-t-34}" stroke="${CON}" stroke-width="6"/><line x1="${xv}" y1="${f1(yM)}" x2="${xv}" y2="${-t-34}" stroke="${AM}" stroke-width="3.6"/>`);
+  // coletor na frente
+  const frente = []; bancos.forEach(b=>{ for(let c=0; c<Math.min(b.cols, b.n); c++) frente.push(b.x0 + (c+0.5)*vao); });
+  const xa = Math.min(...frente, xv) - 0.2*vao, xb = bancos.length > 1 ? Math.max(...frente, xv) + 0.2*vao : xv;   // sem reserva: o coletor termina no regulador
+  o.push(`<line x1="${f1(xa)}" y1="${f1(yM)}" x2="${f1(xb)}" y2="${f1(yM)}" stroke="${CON}" stroke-width="5.4"/><line x1="${f1(xa)}" y1="${f1(yM)}" x2="${f1(xb)}" y2="${f1(yM)}" stroke="${AM}" stroke-width="3.2"/>`);
+  // cilindros (a fileira da frente primeiro) e os flexíveis da fileira da frente
+  bancos.forEach(b=>{ for(let i=0; i<b.n; i++){
+    const fr = Math.floor(i/b.cols), c = i % b.cols, cx = f1(b.x0 + (c+0.5)*vao), cy = f1(prof - (fr+0.5)*vao);
+    o.push(`<g><circle cx="${cx}" cy="${cy}" r="${f1(rC)}" fill="#fff" stroke="#000" stroke-width="1.3"/><circle cx="${cx}" cy="${cy}" r="${f1(0.27*vao)}" fill="none" stroke="#000" stroke-width="1"/><circle cx="${cx}" cy="${cy}" r="${f1(0.13*vao)}" fill="none" stroke="#000" stroke-width="1.3"/><circle cx="${cx}" cy="${cy}" r="${f1(Math.max(1.5, 0.03*vao))}" fill="#000"/></g>`);
+    if(fr===0){ const a = 0.12*vao, y0 = cy + 0.14*vao, d = `M${f1(cx-a)} ${f1(y0)}C${f1(cx-a)} ${f1(cy)} ${f1(cx+a)} ${f1(cy)} ${f1(cx+a)} ${f1(y0)}L${f1(cx+a)} ${f1(yM)}`;
+      o.push(`<path d="${d}" fill="none" stroke="${CON}" stroke-width="4.4"/><path d="${d}" fill="none" stroke="${AM}" stroke-width="2.4"/><rect x="${f1(cx+a-5)}" y="${f1(yM-3.5)}" width="10" height="7" fill="#fff" stroke="#000" stroke-width="1"/>`); }
+  } });
+  // válvulas e regulador no vão do meio
+  const valv = x => `<path d="M${f1(x-7)} ${f1(yM-6)}L${f1(x+7)} ${f1(yM+6)}V${f1(yM-6)}L${f1(x-7)} ${f1(yM+6)}Z" fill="#fff" stroke="#000" stroke-width="1.2"/>`;
+  o.push(valv(xv - 20) + (bancos.length > 1 ? valv(xv + 20) : "") + `<rect x="${xv-8}" y="${f1(yM-8)}" width="16" height="16" fill="#fff" stroke="#000" stroke-width="1.3"/><circle cx="${xv}" cy="${f1(yM)}" r="3.5" fill="#000"/>`);
+  // nomes das baterias, textos e cotas (medidas internas em cm)
+  let y = prof + t + fsP + 8;
+  bancos.forEach(b=>o.push(`<text x="${f1(b.x0 + b.cols*vao/2)}" y="${y}" font-size="${fsP}" text-anchor="middle" fill="#555" font-family="Arial,sans-serif">${b.rot} · ${b.n}</text>`));
+  y += fs + 14; o.push(`<text x="${f1(larg/2)}" y="${y}" font-size="${fs}" text-anchor="middle" fill="${VER}" font-family="Arial,sans-serif">ALTURA = ${fmt(M.alt,2)} m</text>`);
+  y += fs + 10; o.push(`<text x="${f1(larg/2)}" y="${y}" font-size="${fs}" text-anchor="middle" fill="${VER}" font-family="Arial,sans-serif" font-weight="700">CASA DE GÁS - ${M.total} × ${esc(M.sel.id)}</text>`);
+  const yD = y + fs + 12, tic = (x, yy) => `<line x1="${f1(x-6)}" y1="${f1(yy+6)}" x2="${f1(x+6)}" y2="${f1(yy-6)}" stroke="#000" stroke-width="1.6"/>`;
+  o.push(`<g stroke="#000" stroke-width="0.8"><line x1="0" y1="${prof+t+3}" x2="0" y2="${yD+8}"/><line x1="${larg}" y1="${prof+t+3}" x2="${larg}" y2="${yD+8}"/><line x1="-8" y1="${yD}" x2="${larg+8}" y2="${yD}"/></g>${tic(0, yD)}${tic(larg, yD)}`);
+  o.push(`<text x="${f1(larg/2)}" y="${yD-5}" font-size="${fs}" text-anchor="middle" font-family="Arial,sans-serif">${larg}</text>`);
+  const xD = larg + t + 24;
+  o.push(`<g stroke="#000" stroke-width="0.8"><line x1="${larg+t+3}" y1="0" x2="${xD+8}" y2="0"/><line x1="${larg+t+3}" y1="${prof}" x2="${xD+8}" y2="${prof}"/><line x1="${xD}" y1="-8" x2="${xD}" y2="${prof+8}"/></g>${tic(xD, 0)}${tic(xD, prof)}`);
+  o.push(`<text x="${xD+6}" y="${f1(prof/2)}" font-size="${fs}" text-anchor="middle" font-family="Arial,sans-serif" transform="rotate(90 ${xD+6} ${f1(prof/2)})" dy="-0.2em">${prof}</text>`);
+  const x0 = -t - 24, y0 = -t - 44, x1 = Math.max(xD + fs + 16, larg + t + 24), y1 = yD + 18;
+  const W = x1 - x0, H = y1 - y0;
+  const txt = `Medidas internas ${fmt(larg/100,2)} × ${fmt(prof/100,2)} m, altura ${fmt(M.alt,2)} m · ${M.total} cilindros ${M.sel.id} (${M.nUso} em uso${M.nRes?` + ${M.nRes} de reserva`:""}) · cada cilindro em ${fmt(M.vaoM,2)} × ${fmt(M.vaoM,2)} m · vão de ${fmt(CG_VAO_VALV/100,2)} m para as válvulas e o regulador.`;
+  return {M, W, H, txt, svg: rel => `<svg class="diag cg-des" xmlns="http://www.w3.org/2000/svg" viewBox="${x0} ${y0} ${W} ${H}" width="100%" style="height:auto;max-width:${rel ? `${Math.round(W*0.25)}mm` : `${Math.round(W*1.35)}px`}">${o.join("")}</svg>`};
 }
 function memorialCgl(R){
   if(R.erro) return "";
@@ -8635,6 +8705,9 @@ function ligarCgl(){
   $("gl-vap").addEventListener("change", e=>{ G().vap = e.target.value; alt(); });
   $("gl-res").addEventListener("change", e=>{ G().reserva = e.target.checked; alt(); });
   $("gl-qtd").addEventListener("input", e=>{ G().qtdUso = e.target.value; alt(); });
+  $("gl-vao").addEventListener("input", e=>{ G().vao = e.target.value; alt(); });          // 14/12: desenho da casa de gás
+  $("gl-alt").addEventListener("input", e=>{ G().alt = e.target.value; alt(); });
+  $("gl-fil").addEventListener("change", e=>{ G().fil = e.target.value; alt(); });
 }
 function resumoCglParte(){ const R = calcCgl(); if(R.erro) return null;
   return {det:`${kcm(R.P)} (${R.base==="calc"?"calculado":R.base==="adot"?"adotado":"meio-termo"}) · ${fmt(R.kgh,2)} kg/h · ${R.nUso} ${R.sel.id} em uso${R.adotou?" (adotado)":""}${R.nRes?` + ${R.nRes} reserva`:""}`, ok:!R.falta}; }
@@ -8651,6 +8724,7 @@ function relCgl(){
     ${sec("Cilindros", `<div class="r-resumo"><table class="r-t"><thead><tr><th>Cilindro</th><th class="n">Vaporização ${R.teor?"teórica":"prática"} (kg/h)</th><th class="n">Em uso</th>${G.reserva?`<th class="n">Reserva</th>`:""}<th class="n">Total</th></tr></thead><tbody>
       <tr style="font-weight:700"><td>${R.sel.id} (${R.sel.kg} kg)</td><td class="n">${fmt(R.sel.v,1)}</td><td class="n">${R.nUso}${R.adotou?" (adotado)":""}</td>${G.reserva?`<td class="n">${R.nRes}</td>`:""}<td class="n">${R.total} · ${fmt(R.massa,0)} kg</td></tr></tbody></table>
       <div class="r-concl"><b>Conclusão:</b> ${R.erro?"informar os equipamentos a gás.":`casa de gás com <b>${R.total} cilindros ${R.sel.id}</b> (${R.nUso} em uso${R.adotou?` adotados — mínimo calculado ${R.sel.n}`:""}${R.nRes?` + ${R.nRes} de reserva`:""}), ${fmt(R.massa,0)} kg de GLP armazenados; capacidade de vaporização ${fmt(R.capVap,1)} kg/h para consumo de ${fmt(R.kgh,2)} kg/h.`}</div></div>`)}
+    ${(()=>{ const d = R.erro ? null : desenhoCgl(R, G); return d ? sec("Desenho da casa de gás", `<div class="diag-r">${d.svg(true)}<p>Planta sem escala, medidas internas em cm. ${esc(d.txt)}</p></div>`) : ""; })()}
     ${sec("Memorial de cálculo", memorialCgl(R))}
     ${linhasObs(G.obs).length ? sec("Observações", `<ol class="r-obs">${linhasObs(G.obs).map(o=>`<li>${esc(o)}</li>`).join("")}</ol>`) : ""}
     ${relAssinatura(MREL)}</div>`;
