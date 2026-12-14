@@ -10548,8 +10548,12 @@ function expAuxPisCorpo(c, cond, r){
   if(op.borda) umDe('borda', PIS_GR.borda, c.bo.eq, 1);
   let combo = null;
   if(op.hidro){ const b = Math.max(0, Math.round(pisN(c.hi.bicos)));
-    const B = pisEqsDe(cfg, PIS_GR.hidro).map(e => { const k = String(e.nome).trim().toLowerCase(); return { e, bicos: PIS_HIDRO_BICOS[k] || 0, preco: PIS_HIDRO_PRECO_DIM[k] || Number((EXP.prod[expCod(e.codigo)] || {}).preco) || 0 }; }).filter(x => x.bicos > 0);
-    const modo = c.hi.op === 'barata' ? 'barata' : 'menos'; combo = b > 0 && B.length ? pisHidroCombo(B, b, modo) : null; if(combo) combo.modo = modo;
+    // 14/12 (Júlio, print: "Mais barato" saía R$ 4.640 mais caro): 'menos' desempata pela tabela do Dimensionamento; 'barata' compara o que
+    // entra no orçamento — cada bomba com o que vem junto (kit hidromassagem, base…), preços do ERP
+    const modo = c.hi.op === 'barata' ? 'barata' : 'menos';
+    const B = pisEqsDe(cfg, PIS_GR.hidro).map(e => { const k = String(e.nome).trim().toLowerCase(), pE = Number((EXP.prod[expCod(e.codigo)] || {}).preco) || 0;
+      return { e, bicos: PIS_HIDRO_BICOS[k] || 0, preco: modo === 'barata' ? (custo([{ cod: expCod(e.codigo), q: 1, nome: e.nome, gre: PIS_GR.hidro }]) || pE) : (PIS_HIDRO_PRECO_DIM[k] || pE) }; }).filter(x => x.bicos > 0);
+    combo = b > 0 && B.length ? pisHidroCombo(B, b, modo) : null; if(combo){ combo.modo = modo; combo.pedidos = b; }
     if(combo){ combo.qtd.forEach((q, k) => { if(q) add('hidro', expCod(B[k].e.codigo), q, B[k].e.nome, PIS_GR.hidro); }); combo.txt = combo.qtd.map((q, k) => q ? (q > 1 ? q + ' × ' : '') + B[k].e.nome : '').filter(Boolean).join(' + ');
       const bi = pisEqsDe(cfg, PIS_GR.bicos)[0]; if(bi) add('hidro', expCod(bi.codigo), b, bi.nome, PIS_GR.bicos);
       // 08/12 (Júlio: "tem que calcular os ralos laterais também"): regra do Dimensionamento — vazão = bicos × vazão por bico (5 m³/h);
@@ -10737,7 +10741,7 @@ async function expAuxiliado(opt){
         if(m === 'aquec' && X.c0) h += `<div style="font-size:13px;margin:2px 0 4px">Carga térmica: ${X.ps && X.cO ? `piscina ${expAuxFmt(X.V1)} m³ → <b>${expAuxFmtK(X.c0.Q)} kcal/h</b> · spa ${expAuxFmt(X.V2)} m³ → <b>${expAuxFmtK(X.cO.Q)} kcal/h</b> <br><span class="muted">Pool-spa: o mesmo equipamento aquece um de cada vez; o tempo é de cada um. ${X.soSpa ? `Dimensionado pelo <b>spa</b> (até ${pisHorasTxt(pisN(A.pi.P.hMaxSpa))}); a piscina demora o tempo mostrado.` : `Dimensionado pela <b>piscina</b> (até ${pisHorasTxt(pisN(A.pi.P.hMaxPool))}).`}</span>` : `${expAuxFmt(X.V1)} m³ a ${expAuxFmt(X.c0.T, 0)} °C → <b>${expAuxFmtK(X.c0.Q)} kcal/h</b>`}</div>`
           + X.bcL.map(o => linha(o, X.bcRec && o.id === X.bcRec.id, X.bc && o.id === X.bc.id, 'xaPiB-' + c.id, o.ok, o.hO != null ? `piscina ${pisHorasTxt(o.h)} · spa ${pisHorasTxt(o.hO)}` : pisHorasTxt(o.h), 'para subir 10 °C')).join('');
         if(m === 'filtro' && X.f) h += `<div class="muted" style="font-size:12px">Vazão adotada: ${expAuxFmt(Math.max(X.V / Math.max(0.5, pisN(c.filtroT) || 6), X.bc ? X.bc.b.vmin * X.bc.b.q : 0) + 2, 1)} m³/h (filtro até ${expAuxFmt(X.f.vaz, 0)} m³/h)</div>`;
-        if(m === 'hidro' && X.combo) h += `<div class="muted" style="font-size:12px">${X.combo.bicos} bicos atendidos por ${esc(X.combo.txt)} (bombas: ${X.combo.modo === 'barata' ? 'a combinação mais barata' : 'menos bombas'}, pela tabela do Dimensionamento; ${esc((X.combo.ralo || PIS_RALOS[0])[1].toLowerCase())}: ${expAuxFmt(X.combo.vazao || 0, 0)} m³/h ÷ ${(X.combo.ralo || PIS_RALOS[0])[2]} m³/h${X.combo.semRalo ? ' — <b>ralo sem preço na Configuração do Express, não entrou no valor</b>' : ''})</div>`;
+        if(m === 'hidro' && X.combo) h += `<div class="muted" style="font-size:12px">${X.combo.pedidos || X.combo.bicos} bicos atendidos por ${esc(X.combo.txt)} (${X.combo.bicos > (X.combo.pedidos || 0) && X.combo.pedidos ? 'as bombas aguentam até ' + X.combo.bicos + ' bicos; ' : ''}bombas: ${X.combo.modo === 'barata' ? 'a mais barata no orçamento, contando o que vem junto com cada bomba' : 'menos bombas, como no Dimensionamento'}; ${esc((X.combo.ralo || PIS_RALOS[0])[1].toLowerCase())}: ${expAuxFmt(X.combo.vazao || 0, 0)} m³/h ÷ ${(X.combo.ralo || PIS_RALOS[0])[2]} m³/h${X.combo.semRalo ? ' — <b>ralo sem preço na Configuração do Express, não entrou no valor</b>' : ''})</div>`;
         h += av ? `<div style="color:#b45309;font-size:12.5px">${esc(av)}</div>` : '';
         h += L.length ? `<div style="display:flex;gap:8px;align-items:baseline;flex-wrap:wrap;font-size:13px;margin-top:3px"><span style="flex:1 1 260px">${eqs} <span class="muted" style="font-size:11.5px">+ o que vem junto</span></span><b>${R$(X.custo[m] || 0)}</b></div>` : '';
         b.innerHTML = h; }); });
