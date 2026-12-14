@@ -2655,8 +2655,9 @@ function renderEsgoto(){
   const R = calcEsgoto(), E = S.esg;
   $("unid-n").textContent = R.P.u;
   $("params").innerHTML = [
-    ["Contribuição (C)", fmt(R.C), `L/${R.P.s}·dia`],["Lodo fresco (Lf)", fmt(R.Lf, R.Lf<1?2:0), `L/${R.P.s}·dia`],
-    [R.agua ? `Contribuição (${fmt(R.aguaPct)} % da água)` : R.mista ? "Contribuição diária (soma)" : "Contribuição diária (L)", fmt(R.L), "L/dia"],["Detenção na fossa (T)", fmt(R.T,2), "dia"],["Detenção no filtro (T)", fmt(R.TF,2), "dia"],
+    ...(R.mista ? [] : [["Contribuição (C)", fmt(R.C), `L/${R.P.s}·dia`],["Lodo fresco (Lf)", fmt(R.Lf, R.Lf<1?2:0), `L/${R.P.s}·dia`]]),
+    [R.agua ? `Contribuição (${fmt(R.aguaPct)} % da água)` : R.mista ? "Contribuição diária (soma)" : "Contribuição diária (L)", fmt(R.L), "L/dia"],
+    ...(R.mista ? [["Lodo fresco (soma)", fmt(R.lodo, 1), "L/dia"]] : []),["Detenção na fossa (T)", fmt(R.T,2), "dia"],["Detenção no filtro (T)", fmt(R.TF,2), "dia"],
     ["Acúmulo de lodo (K)", fmt(R.K), "dias"],[R.kPerc ? "Infiltração (ensaio)" : "Infiltração (estimada)", R.Ci ? fmt(R.Ci) : "—", "L/m²·dia"]
   ].map(([a,b,c])=>`<div class="param"><small>${a}</small><strong>${b}</strong><em>${c}</em></div>`).join("");
   if($("esg-avisos")) $("esg-avisos").innerHTML = R.avisos.map(t=>`<p class="dica" style="margin:6px 0">⚠ ${t}</p>`).join("");
@@ -3362,13 +3363,14 @@ function relEsgoto(){
       <div>Verificação: V<sub>equip.</sub> = ${fmt(R.cg.Veq)} L ${R.cg.ok?"≥":"<"} V<sub>nec.</sub> = ${fmt(R.cg.Vnec)} L</div></div>${tabEquip(R.cg)}`});
   const Nf = v(R.N/R.fs.qtd), Na = v(R.N/R.fa.qtd), geral = R.mista || R.agua;      // uso misto ou vazão pela água medida: fórmula com a contribuição total
   const Lf_ = q => v(R.L/q), lodo_ = q => v(R.lodo/q);
+  const QS = R.agua ? "Q" : "Σ(N × C)";      // 14/12: no uso misto as fórmulas mostram a soma das ocupações
   itens.push({t:"Tanque séptico (fossa séptica)", nbr:"NBR 17076/24 · Anexo A", html:`<div class="r-calc">
-      <div><em>Volume útil:</em> <b>V = 1.000 + N × (q × T + K × Lf)</b></div>${porUn(R.fs, "A.2: os 1.000 L se repetem em cada tanque")}
-      <div>${geral ? `V${R.fs.qtd>1?" por tanque":""} = 1.000 + Q × T + K × Σ(N × Lf) = 1.000 + ${Lf_(R.fs.qtd)} × ${v(R.fs.Tun)} + ${K} × ${lodo_(R.fs.qtd)}` : `V${R.fs.qtd>1?" por tanque":""} = 1.000 + ${Nf} × (${C} × ${v(R.fs.Tun)} + ${K} × ${Lf})`} = <b>${fmt(R.fs.Vun)} L</b>${R.fs.qtd>1?` · contribuição por tanque ${fmt(R.L/R.fs.qtd)} L/dia → T = ${v(R.fs.Tun)} dia (tabela A.1)`:""}</div>
+      <div><em>Volume útil:</em> <b>${R.mista ? `V = 1.000 + T × ${QS} + K × Σ(N × Lf)` : "V = 1.000 + N × (q × T + K × Lf)"}</b></div>${porUn(R.fs, "A.2: os 1.000 L se repetem em cada tanque")}
+      <div>${R.mista ? `V${R.fs.qtd>1?" por tanque":""} = 1.000 + ${v(R.fs.Tun)} × ${Lf_(R.fs.qtd)} + ${K} × ${lodo_(R.fs.qtd)}` : geral ? `V${R.fs.qtd>1?" por tanque":""} = 1.000 + Q × T + K × Σ(N × Lf) = 1.000 + ${Lf_(R.fs.qtd)} × ${v(R.fs.Tun)} + ${K} × ${lodo_(R.fs.qtd)}` : `V${R.fs.qtd>1?" por tanque":""} = 1.000 + ${Nf} × (${C} × ${v(R.fs.Tun)} + ${K} × ${Lf})`} = <b>${fmt(R.fs.Vun)} L</b>${R.fs.qtd>1?` · contribuição por tanque ${fmt(R.L/R.fs.qtd)} L/dia → T = ${v(R.fs.Tun)} dia (tabela A.1)`:""}</div>
       <div>Verificação: V<sub>equip.</sub> = ${R.fs.mod?fmt(R.fs.mod.v):"—"} L ${R.fs.ok?"≥":"<"} V<sub>nec.</sub> = ${fmt(R.fs.Vun)} L${R.fs.qtd>1?" (cada tanque)":""}</div></div>${tabEquip(R.fs)}`});
   itens.push({t:"Filtro anaeróbio", nbr:"NBR 17076/24 · Anexo D", html:`<div class="r-calc">
-      <div><em>Volume útil:</em> <b>Vu = Iv × N × q × T</b>, com Iv = 1,6 e T da tabela D.1 (temperatura média do mês mais frio ${colT})</div>${porUn(R.fa, "D.4")}
-      <div>${geral ? `Vu${R.fa.qtd>1?" por filtro":""} = 1,6 × Q × T = 1,6 × ${Lf_(R.fa.qtd)} × ${v(R.fa.Tun)}` : `Vu${R.fa.qtd>1?" por filtro":""} = 1,6 × ${Na} × ${C} × ${v(R.fa.Tun)}`} = <b>${fmt(R.fa.calc)} L</b>${R.fa.min ? ` → adotado o mínimo de <b>1.000 L</b> (D.2)` : ""}</div>
+      <div><em>Volume útil:</em> <b>${R.mista ? `Vu = Iv × ${QS} × T` : "Vu = Iv × N × q × T"}</b>, com Iv = 1,6 e T da tabela D.1 (temperatura média do mês mais frio ${colT})</div>${porUn(R.fa, "D.4")}
+      <div>${geral ? `Vu${R.fa.qtd>1?" por filtro":""} = 1,6 × ${R.mista ? QS : "Q"} × T = 1,6 × ${Lf_(R.fa.qtd)} × ${v(R.fa.Tun)}` : `Vu${R.fa.qtd>1?" por filtro":""} = 1,6 × ${Na} × ${C} × ${v(R.fa.Tun)}`} = <b>${fmt(R.fa.calc)} L</b>${R.fa.min ? ` → adotado o mínimo de <b>1.000 L</b> (D.2)` : ""}</div>
       <div>Verificação: V<sub>equip.</sub> = ${R.fa.mod?fmt(R.fa.mod.v):"—"} L ${R.fa.ok?"≥":"<"} V<sub>nec.</sub> = ${fmt(R.fa.Vun)} L${R.fa.qtd>1?" (cada filtro)":""}</div></div>${tabEquip(R.fa)}`});
   let suHtml;
   if(tp===4) suHtml = `<p>O efluente tratado do filtro anaeróbio será lançado na rede de águas pluviais, não havendo dimensionamento de unidade de infiltração no solo. O lançamento em galeria de água pluvial depende de autorização e do atendimento aos requisitos ambientais locais (NBR 17076, 5.2.3.1).</p>`;
@@ -3402,18 +3404,23 @@ function relEsgoto(){
     "Distâncias horizontais mínimas do sistema de tratamento (NBR 17076, 5.1.2): 1,5 m dos limites do terreno, de construções e do ramal predial de água; 3,0 m das tubulações da rede pública de água; 15,0 m de poços freáticos e de corpos de água; 3,0 m de árvores com raízes que possam interferir; 3,0 m de sumidouros e valas de infiltração.",
     `Recomenda-se a remoção do lodo do tanque séptico a cada ${E.limpeza} ano${E.limpeza>1?"s":""}, conforme o intervalo de limpeza adotado no cálculo.`, ...linhasObs(E.obs)];
   const S2 = secoes(), sec = S2.sec;
+  // 14/12 (Marcelo, Linox: restaurante + lojas): no uso misto, a contribuição de cada ocupação e o total (5.11.3-c)
+  const tabMista = !R.mista ? "" : `<p>Uso misto: ${R.ocup.length} ocupações no mesmo sistema. As contribuições são somadas e o período de detenção é um só, pela contribuição total (NBR 17076, 5.11.3-c e A.2).</p>
+    <table class="r-t" style="margin-bottom:3mm"><thead><tr><th>Ocupação (NBR 17076, tabela 1)</th><th class="n">N</th><th class="n">C (L/un.·dia)</th><th class="n">N × C (L/dia)</th><th class="n">Lf (L/un.·dia)</th><th class="n">N × Lf (L/dia)</th></tr></thead><tbody>
+    ${R.ocup.map(o=>`<tr><td>${esc(o.P.n)}</td><td class="n">${fmt(o.N)} ${esc(o.P.u)}</td><td class="n">${fmt(o.P.c)}</td><td class="n">${fmt(o.N*o.P.c)}</td><td class="n">${fmt(o.P.lf,2)}</td><td class="n">${fmt(o.N*o.P.lf,1)}</td></tr>`).join("")}
+    <tr class="tot"><td>Total</td><td class="n">—</td><td class="n">—</td><td class="n">Σ = ${fmt(R.Lcalc)}</td><td class="n">—</td><td class="n">Σ = ${fmt(R.lodo,1)}</td></tr></tbody></table>`;
   return `<div class="r">${relCarimbo("Sistema de tratamento de esgoto sanitário", E.doc, E.rev, "Instalações sanitárias")}
     ${sec("Identificação", relIdent(MREL))}
     ${sec("Objetivo", `<p>Apresentar o dimensionamento do sistema individual de tratamento de esgoto sanitário da edificação, composto por ${R.cg.on?"caixa de gordura, ":""}tanque séptico, filtro anaeróbio${tp<4?` e ${nomeSu.toLowerCase()} para disposição final do efluente`:", com lançamento do efluente tratado na rede de águas pluviais"}, em conformidade com as normas técnicas da ABNT.</p>`)}
     ${sec("Normas de referência", `<ul class="r-normas"><li><b>ABNT NBR 17076:2024</b><span>Projeto de sistema de tratamento de esgoto de menor porte: requisitos (cancela e substitui a NBR 7229:1993 e a NBR 13969:1997)</span></li>
       ${R.cg.on?`<li><b>ABNT NBR 8160:1999</b><span>Sistemas prediais de esgoto sanitário: projeto e execução</span></li>`:""}</ul>`)}
-    ${sec("Dados de projeto", `<table class="r-t"><tbody>${R.mista ? R.ocup.map((o, i)=>td(`Ocupação ${i+1}`, `${esc(o.P.n)}: ${fmt(o.N)} ${o.P.u} × ${fmt(o.P.c)} L = ${fmt(o.N*o.P.c)} L/dia · lodo fresco ${fmt(o.N*o.P.lf,1)} L/dia`)).join("") : td("Tipo de edificação", R.P.n) + td("Número de contribuintes (N)", `${fmt(R.N)} ${R.P.u}`)}
+    ${sec("Dados de projeto", `${tabMista}<table class="r-t"><tbody>${R.mista ? "" : td("Tipo de edificação", R.P.n) + td("Número de contribuintes (N)", `${fmt(R.N)} ${R.P.u}`)}
       ${R.agua ? td("Consumo médio de água medido", `${fmt(num(E.agua))} L/dia × ${fmt(R.aguaPct)} % = ${fmt(R.agua)} L/dia de esgoto (NBR 17076, 5.11.3-b; histórico de pelo menos 1 ano)`) : ""}
       ${td("Tipo de solo", R.so.n)}${td("Intervalo entre limpezas", `${E.limpeza} ano${E.limpeza>1?"s":""}`)}${td("Temperatura média do mês mais frio", `${fmt(num(E.temp))} ºC`)}${td("Ensaio de percolação", R.kPerc ? `${fmt(R.kPerc)} min/m` : "não informado")}</tbody></table>`)}
     ${sec("Parâmetros de cálculo", `<table class="r-t"><thead><tr><th>Parâmetro</th><th class="c">Símbolo</th><th class="n">Valor</th><th>Unidade</th><th>Referência</th></tr></thead><tbody>
-      <tr><td>Contribuição diária de esgoto</td><td class="c">C</td><td class="n">${fmt(R.C)}</td><td>L/${R.P.s}·dia</td><td>NBR 17076, Tabela 1</td></tr>
-      <tr><td>Contribuição de lodo fresco</td><td class="c">Lf</td><td class="n">${fmt(R.Lf,2)}</td><td>L/${R.P.s}·dia</td><td>NBR 17076, Tabela 1</td></tr>
-      <tr><td>Contribuição diária total</td><td class="c">Q</td><td class="n">${fmt(R.L)}</td><td>L/dia</td><td>${R.agua ? `${fmt(R.aguaPct)} % do consumo de água medido (pela tabela 1 seriam ${fmt(R.Lcalc)} L/dia)` : R.mista ? "Soma das ocupações (5.11.3-c)" : `${N} × ${C}`}</td></tr>
+      ${R.mista ? "" : `<tr><td>Contribuição diária de esgoto</td><td class="c">C</td><td class="n">${fmt(R.C)}</td><td>L/${R.P.s}·dia</td><td>NBR 17076, Tabela 1</td></tr>
+      <tr><td>Contribuição de lodo fresco</td><td class="c">Lf</td><td class="n">${fmt(R.Lf,2)}</td><td>L/${R.P.s}·dia</td><td>NBR 17076, Tabela 1</td></tr>`}
+      <tr><td>Contribuição diária total</td><td class="c">Q</td><td class="n">${fmt(R.L)}</td><td>L/dia</td><td>${R.agua ? `${fmt(R.aguaPct)} % do consumo de água medido (pela tabela 1 seriam ${fmt(R.Lcalc)} L/dia)` : R.mista ? "Soma das ocupações (5.11.3-c)" : `${N} × ${C}`}</td></tr>${R.mista ? `<tr><td>Contribuição de lodo fresco total</td><td class="c">Σ(N × Lf)</td><td class="n">${fmt(R.lodo,1)}</td><td>L/dia</td><td>Soma das ocupações (5.11.3-c)</td></tr>` : ""}
       <tr><td>Período de detenção no tanque séptico</td><td class="c">T</td><td class="n">${fmt(R.T,2)}</td><td>dia</td><td>NBR 17076, Tabela A.1</td></tr>
       <tr><td>Tempo de detenção no filtro anaeróbio</td><td class="c">T</td><td class="n">${fmt(R.TF,2)}</td><td>dia</td><td>NBR 17076, Tabela D.1 (${colT})</td></tr>
       <tr><td>Taxa de acumulação total de lodo</td><td class="c">K</td><td class="n">${fmt(R.K)}</td><td>dias</td><td>NBR 17076, Tabela A.2</td></tr>
