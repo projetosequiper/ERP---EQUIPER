@@ -8672,9 +8672,16 @@ function desenhoCgl(R, G){
   const yM = prof - 0.07*vao, rC = 0.36*vao;
   const o = [];
   o.push(`<defs><pattern id="cgHach" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="7" stroke="#8c8c8c" stroke-width="1"/></pattern></defs>`);
-  o.push(`<path d="M${-t} ${-t}H${larg+t}V${prof+t}H${-t}Z M0 0V${prof}H${larg}V0Z" fill="url(#cgHach)" fill-rule="evenodd" stroke="#000" stroke-width="1.2"/>`);
-  // saída do gás: sobe do regulador e atravessa a parede do fundo
-  o.push(`<line x1="${xv}" y1="${f1(yM)}" x2="${xv}" y2="${-t-34}" stroke="${CON}" stroke-width="6"/><line x1="${xv}" y1="${f1(yM)}" x2="${xv}" y2="${-t-34}" stroke="${AM}" stroke-width="3.6"/>`);
+  // paredes em U: laterais e a parede do regulador; do lado oposto ao regulador fica a porta ripada (Júlio, 14/12: "nunca desenha uma parede do lado oposto ao regulador")
+  o.push(`<path d="M${-t} ${-t}H0V${prof}H${larg}V${-t}H${larg+t}V${prof+t}H${-t}Z" fill="url(#cgHach)" stroke="#000" stroke-width="1.2"/>`);
+  { const nF = Math.max(1, Math.ceil(larg/120)), yA = f1(-t*0.75), yB = f1(-t*0.25), rip = [];
+    for(let x = 4; x < larg - 2; x += 5) rip.push(`<line x1="${f1(x)}" y1="${yA}" x2="${f1(x)}" y2="${yB}"/>`);
+    for(let k = 1; k < nF; k++){ const x = f1(k*larg/nF); rip.push(`<line x1="${x}" y1="${-t}" x2="${x}" y2="0" stroke-width="1.6"/>`); }
+    o.push(`<rect x="0" y="${yA}" width="${larg}" height="${f1(yB-yA)}" fill="#fff" stroke="#000" stroke-width="1"/><g stroke="#000" stroke-width="0.7">${rip.join("")}</g>`);
+    o.push(`<text x="${f1(larg/2)}" y="${-t-6}" font-size="${fsP}" text-anchor="middle" fill="#333" font-family="Arial,sans-serif">PORTA RIPADA${nF > 1 ? ` · ${nF} FOLHAS` : ""}</text>`); }
+  // saída do gás: desce do regulador e atravessa a parede da frente (do lado oposto à porta)
+  const yS = prof + t + 26;
+  o.push(`<line x1="${xv}" y1="${f1(yM)}" x2="${xv}" y2="${yS}" stroke="${CON}" stroke-width="6"/><line x1="${xv}" y1="${f1(yM)}" x2="${xv}" y2="${yS}" stroke="${AM}" stroke-width="3.6"/>`);
   // coletor na frente
   const frente = []; bancos.forEach(b=>{ for(let c=0; c<Math.min(b.cols, b.n); c++) frente.push(b.x0 + (c+0.5)*vao); });
   const xa = Math.min(...frente, xv) - 0.2*vao, xb = bancos.length > 1 ? Math.max(...frente, xv) + 0.2*vao : xv;   // sem reserva: o coletor termina no regulador
@@ -8704,9 +8711,9 @@ function desenhoCgl(R, G){
   const xD = larg + t + 24;
   o.push(`<g stroke="#000" stroke-width="0.8"><line x1="${larg+t+3}" y1="0" x2="${xD+8}" y2="0"/><line x1="${larg+t+3}" y1="${prof}" x2="${xD+8}" y2="${prof}"/><line x1="${xD}" y1="-8" x2="${xD}" y2="${prof+8}"/></g>${tic(xD, 0)}${tic(xD, prof)}`);
   o.push(`<text x="${xD+6}" y="${f1(prof/2)}" font-size="${fs}" text-anchor="middle" font-family="Arial,sans-serif" transform="rotate(90 ${xD+6} ${f1(prof/2)})" dy="-0.2em">${prof}</text>`);
-  const x0 = Math.min(-t - 24, larg/2 - tw/2 - 6), y0 = -t - 44, x1 = Math.max(xD + fs + 16, larg + t + 24, larg/2 + tw/2 + 6), y1 = yD + 18;
+  const x0 = Math.min(-t - 24, larg/2 - tw/2 - 6), y0 = -t - fsP - 16, x1 = Math.max(xD + fs + 16, larg + t + 24, larg/2 + tw/2 + 6), y1 = yD + 18;
   const W = x1 - x0, H = y1 - y0;
-  const txt = `Medidas internas ${fmt(larg/100,2)} × ${fmt(prof/100,2)} m, altura ${fmt(M.alt,2)} m · ${M.total} cilindros ${M.sel.id} (${M.nUso} em uso${M.nRes?` + ${M.nRes} de reserva`:""}) · cada cilindro em ${fmt(M.vaoM,2)} × ${fmt(M.vaoM,2)} m · vão de ${fmt(CG_VAO_VALV/100,2)} m para as válvulas e o regulador.`;
+  const txt = `Medidas internas ${fmt(larg/100,2)} × ${fmt(prof/100,2)} m, altura ${fmt(M.alt,2)} m · ${M.total} cilindros ${M.sel.id} (${M.nUso} em uso${M.nRes?` + ${M.nRes} de reserva`:""}) · cada cilindro em ${fmt(M.vaoM,2)} × ${fmt(M.vaoM,2)} m · vão de ${fmt(CG_VAO_VALV/100,2)} m para as válvulas e o regulador · porta ripada do lado oposto ao regulador.`;
   return {M, W, H, txt, svg: rel => `<svg class="diag cg-des" xmlns="http://www.w3.org/2000/svg" viewBox="${x0} ${y0} ${W} ${H}" width="100%" style="height:auto;max-width:${rel ? `${Math.round(W*0.25)}mm` : `${Math.round(W*1.35)}px`}">${o.join("")}</svg>`};
 }
 function memorialCgl(R){
