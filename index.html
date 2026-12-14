@@ -4451,6 +4451,20 @@ window.__erpRev = async (tipo, args) => {
   if(!ST.eu || ST.eu.perfil === 'agente') return { data: null, error: { message: 'Sem acesso às revisões.' } };
   try{ return await sb.rpc(tipo === 'lista' ? 'rev_lista' : tipo === 'registro' ? 'rev_meu_registro' : 'rev_acao', args); }catch(e){ return { data: null, error: { message: String(e && e.message || e) } }; }
 };
+// 14/12 (Douglas, script 147): Revit ↔ ERP etapa 2. O Dimensionamento (aqui ou dentro do app de Projetos) chama esta função pela chave do
+// cálculo (origem_app_id ou 'dim:<id>'): situação (o que chegou, o que foi mandado, piscina e diagrama que vieram do Revit), mandar
+// (o botão ou sozinho ao salvar, sem repetir), marcar como aplicado e o link da imagem do diagrama (Storage 'revit', privado, 1 hora).
+// Só quem pode alterar o Dimensionamento; o Agente nunca.
+window.__erpRevit = async (tipo, a = {}) => {
+  if(!ST.eu || ST.eu.perfil === 'agente' || nivelTela('pj_dim') < 3) return { data: null, error: { message: 'Seu perfil não pode trocar dados com o Revit.' } };
+  try{
+    if(tipo === 'situacao') return await sb.rpc('revit_situacao_chave', { p_chave: a.chave });
+    if(tipo === 'mandar') return await sb.rpc('revit_mandar_chave', { p_chave: a.chave, p_disciplina: a.disciplina || 'Elétrica', p_formato: a.formato || 'equiper-dimensionamento', p_conteudo: a.conteudo, p_auto: !!a.auto });
+    if(tipo === 'aplicado') return await sb.rpc('revit_aplicado', { p_troca: a.troca, p_dim: a.dim || null });
+    if(tipo === 'imagem'){ const r = await sb.storage.from(a.bucket || 'revit').createSignedUrl(a.caminho, 3600); return { data: r && r.data ? r.data.signedUrl : null, error: (r && r.error) || null }; }
+    return { data: null, error: { message: 'Pedido desconhecido: ' + tipo } };
+  }catch(e){ return { data: null, error: { message: String(e && e.message || e) } }; }
+};
 let _dimOuvinte = null, _dimFila = Promise.resolve();
 async function abrirDimensionamento(obraId, dimId){
   const o = obra(obraId); if(!o){ ST.dimObra = null; return telaDimensionamento(); }
