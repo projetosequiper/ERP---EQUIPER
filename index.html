@@ -8263,7 +8263,12 @@ async function formOrc(id, pre){
     parcelas: (lerParc(), P), prazo_texto: $('#ocPrazo') ? $('#ocPrazo').value.trim() || null : null, vendedor: $('#ocVend').value.trim() || null, observacoes: $('#ocObs').value.trim() || null, obs_internas: $('#ocObsInt') ? $('#ocObsInt').value.trim() || null : null,
     textos: T === 'projeto' ? Object.fromEntries([...document.querySelectorAll('[data-tx]')].map(e => [e.dataset.tx, e.type === 'checkbox' ? (e.checked ? '1' : '') : e.value])) : {}, solicitacao_id: O.solicitacao_id || null,
     area_m2: $('#ocArea') && $('#ocArea').value.trim() ? num($('#ocArea').value) : null, condicao_pagamento_id: $('#ocCond').value ? +$('#ocCond').value : null, tipo_operacao: $('#ocTOp').value || null, pdf_nome: $('#ocPdfNome') && $('#ocPdfNome').value === 'apelido' ? 'apelido' : 'nome' }; };
-  async function salvar(silencioso){
+  /* 14/12 (Júlio: "consegue descobrir pq criou duplicado?" — 011065/011066): o orçamento novo era gravado de novo a cada clique enquanto a ficha
+     não reabria com o número (o "id" continuava vazio) → um segundo Salvar criava outro orçamento. Agora: um salvar por vez (os outros esperam
+     na fila) e, gravado o orçamento novo, a ficha já passa a usar o número (salvar de novo só atualiza). */
+  let svFila = Promise.resolve();
+  function salvar(silencioso){ const p = svFila.then(() => salvar0(silencioso)); svFila = p.catch(() => null); return p; }
+  async function salvar0(silencioso){
     lerItens(); const d = dadosCab();
     if(!d.pagador_id){ await aviso('Falta o cliente', 'No campo Cliente, digite o nome, o apelido ou o código e clique na empresa da lista (ou cadastre uma nova).'); inpCli.focus(); return null; }
     if(!d.obra_id && $('#ocObra').value !== '__nova'){ await aviso('Falta a obra', 'Este cliente tem mais de uma obra: escolha em qual é o orçamento (ou “Nova obra ao aprovar”).'); return null; }
@@ -8271,7 +8276,7 @@ async function formOrc(id, pre){
     if(multi && G.some(g => g.itens.length && !g.titulo)){ await aviso('Falta o sistema', 'Dê um nome a cada pedido (ex.: PRESSURIZAÇÃO).'); return null; }
     try{
       let oid = id;
-      if(id) await exec(sb.from('orcamentos').update(d).eq('id', id)); else oid = (await exec(sb.from('orcamentos').insert(d).select('id,numero').single())).id;
+      if(id) await exec(sb.from('orcamentos').update(d).eq('id', id)); else { const n = await exec(sb.from('orcamentos').insert(d).select('id,numero').single()); oid = id = n.id; O.id = n.id; O.numero = n.numero; }
       await exec(sb.from('orcamento_grupos').delete().eq('orcamento_id', oid).is('aprovado', null));
       let ordem = 0;
       for(const g of G.filter(g => g.itens.length && g.aprovado == null)){
@@ -8288,10 +8293,13 @@ async function formOrc(id, pre){
       return oid;
     }catch(e){ return null; }
   }
-  if($('#bSalvar')) $('#bSalvar').onclick = async () => { const oid = await salvar(); if(!oid) return;
-    /* 01/12 (Júlio: "o card fecha e depois abre"): salvar não fecha mais a ficha. Orçamento já existente fica como está (a lista atrás é atualizada);
-       orçamento novo é aberto de novo por cima, já com o número, sem passar pela tela vazia. */
-    ST._painelSujo = false; if(ST.aba === 'orc') telaOrc(); if(!id) formOrc(oid); };
+  if($('#bSalvar')) $('#bSalvar').onclick = async () => { const bt = $('#bSalvar'); if(bt.dataset.ocupado) return;   // 14/12: um clique por vez ("Salvando…")
+    bt.dataset.ocupado = '1'; const rot0 = bt.textContent, novo = !id; bt.disabled = true; bt.textContent = 'Salvando…';
+    try{ const oid = await salvar(); if(!oid) return;
+      /* 01/12 (Júlio: "o card fecha e depois abre"): salvar não fecha mais a ficha. Orçamento já existente fica como está (a lista atrás é atualizada);
+         orçamento novo é aberto de novo por cima, já com o número, sem passar pela tela vazia. */
+      ST._painelSujo = false; if(ST.aba === 'orc') telaOrc(); if(novo){ bt.textContent = 'Abrindo…'; await formOrc(oid); } }
+    finally{ if(document.body.contains(bt)){ delete bt.dataset.ocupado; bt.disabled = false; bt.textContent = rot0; } } };
   if($('#ocVisN')){ const visPrev = () => { $('#ocVisTxt').textContent = 'Sai na proposta: ' + fraseVisita({ visitas: $('#ocVisN').value, visita_valor: $('#ocVisV').value, visita_viagem: $('#ocVisViag').checked ? '1' : '' }); };
     /* com viagem não há visita incluída: o campo vai para 0 e fica travado; desmarcando, volta o número de antes (ou 1) */
     let nAntes = $('#ocVisN').value !== '0' ? $('#ocVisN').value : '1';
@@ -8446,9 +8454,21 @@ async function pdfOrcamento(id, juntos, opt){   // opt.arquivo: devolve o arquiv
   const resumoTot = extra => pdfResumo([...extra, ...(Number(O.frete) ? [['Frete', R$(O.frete)]] : []),
     ...(desc > 0 ? [['Total geral', R$(bruto), 'g'], ['Desconto', '− ' + R$(desc)], ['Total com desconto', R$(total), 'v']] : [['Total geral', R$(total), 'v']])]);
   /* 14/12 (Júlio: "colocar a estimativa de tempo de aquecimento deles no pdf, igual fizemos no online"): orçamento de piscina/spa feito pelo auxiliado */
-  const aqPdf = q => !q || !Array.isArray(q.L) || !q.L.length ? '' : pdfNota(`<b>Estimativa de tempo de aquecimento</b> · bomba de calor ${esc(q.eq || '')}<br>`
-    + q.L.map(([t, v, h]) => `${esc(t)}${Number(v) ? ' ' + String(Math.round(v * 10) / 10).replace('.', ',') + ' m³' : ''}: <b>≈ ${pisHorasTxt(h)}</b> para aquecer ${q.dT || 10} °C`).join(' · ')
-    + (q.spa ? ' (dimensionado pelo spa)' : '') + '<br><span style="color:#666">Tempo estimado para a primeira elevação de temperatura, com a piscina coberta fora do uso.</span>');
+  /* 14/12 (Júlio: "tira essa ultima observação, e quero bonitinho igual no online"): os cartões de tempo da proposta online (auxiliado_tpl) */
+  const aqPdf = q => { if(!q || !Array.isArray(q.L) || !q.L.length) return '';
+    const nf = v => String(v).replace('.', ','), m = /^(\d+)\s*×\s*(.*)$/.exec(q.eq || ''), nb = m ? +m[1] : 1, mod = m ? m[2] : (q.eq || '');
+    const big = h => { if(h >= 48){ const d = Math.floor(h / 24), r = Math.round(h % 24); return `<b style="font-size:24px">${d}</b> dia${d > 1 ? 's' : ''}${r ? ` e <b style="font-size:24px">${r}</b> h` : ''}`; }
+      const v = h >= 10 ? Math.round(h) : Math.round(h * 10) / 10; return `<b style="font-size:24px">${nf(v)}</b> hora${v === 1 ? '' : 's'}`; };
+    const card = ([nome, vol, h, temp, max, info]) => { if(h == null) return ''; const ok = !(max > 0) || h <= max + 1e-9, w = max > 0 ? Math.max(4, Math.min(100, h / max * 100)) : 0, cor = ok ? '#15803d' : '#b45309';
+      const sub = [Number(vol) ? nf(Math.round(vol * 10) / 10) + ' m³' : '', temp ? temp + ' °C' : ''].filter(Boolean).join(' · ');
+      return `<div style="flex:1;min-width:0;border:1px ${info ? 'dashed' : 'solid'} #d8d8d8;border-radius:8px;padding:9px 12px;background:${info ? '#fff' : '#fafafa'}">
+        <div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px;font-size:9.5px;color:#666"><b style="font-size:10px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:#111">${esc(nome)}</b><span>${sub}</span></div>
+        <div style="font-size:12px;font-weight:700;color:${info ? '#666' : '#111'};margin-top:3px;line-height:1.1">${big(h)}</div>
+        <div style="font-size:9.5px;color:#666">para aquecer ${q.dT || 10} °C (estimativa)</div>
+        ${info ? '<div style="font-size:9.5px;font-weight:600;color:#666;margin-top:3px">Informativo: a prioridade é o spa</div>'
+          : max > 0 ? `<div style="height:5px;border-radius:99px;background:#e9e9e9;overflow:hidden;margin-top:6px"><i style="display:block;height:100%;width:${w}%;border-radius:99px;background:${cor}"></i></div><div style="font-size:9.5px;font-weight:600;color:${cor};margin-top:2px">${ok ? '✓ Dentro do recomendado' : 'Acima do recomendado'}</div>` : ''}</div>`; };
+    return `<div style="margin:10px 0 4px;break-inside:avoid;page-break-inside:avoid"><div style="font-size:10px;color:#666;margin-bottom:6px"><b style="font-size:10px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:#d0151b">Aquecimento</b> · <b style="color:#111">${nb} bomba${nb > 1 ? 's' : ''} de calor</b> · ${esc(mod)}${q.L.length > 1 ? ' · aquece um de cada vez' : ''}</div>
+      <div style="display:flex;gap:8px">${q.L.map(card).join('')}</div></div>`; };
   let corpo;
 
   if(O.tipo === 'projeto'){
@@ -9069,9 +9089,12 @@ async function telaExpress(){
   /* 08/12 (Júlio, DM4: "um dobrado e o outro zerado, isso não pode acontecer"): dois salvamentos ao mesmo tempo (💾 Salvar do Dimensionamento + Publicar de novo,
      ou dois toques) apagavam e regravavam os itens juntos → orçamento com os itens em dobro e pressurização criada várias vezes. Agora um espera o outro. */
   const SV = window._expSalvando = window._expSalvando || new WeakMap();   // fora do X: o X vira JSON em alguns lugares
-  const salvar = async (perguntaNome, semSinc) => { while(SV.get(X)){ try{ await SV.get(X); }catch(e){} }
+  /* 14/12 (orçamentos duplicados 011008/011009, 011036/011037, 011043/011044): "Gerar orçamentos" rodava fora desta fila → dois toques, ou gerar
+     junto com um salvar, criavam o mesmo pedido duas vezes. Agora gerar também entra na fila (o segundo já encontra o número e só atualiza). */
+  const naFila = async fn => { while(SV.get(X)){ try{ await SV.get(X); }catch(e){} }
     let fim; SV.set(X, new Promise(r => fim = r));
-    try{ return await salvar0(perguntaNome, semSinc); }finally{ SV.delete(X); fim(); } };
+    try{ return await fn(); }finally{ SV.delete(X); fim(); } };
+  const salvar = (perguntaNome, semSinc) => naFila(() => salvar0(perguntaNome, semSinc));
   /* antes de trocar o que está na tela: se há algo não salvo, pergunta */
   X._salvar = () => salvar(false);
   const podeTrocar = async () => { if(vazio || !X.sujo) return true;
@@ -9158,7 +9181,7 @@ async function telaExpress(){
     if(!podeOrc('equipamento')) return aviso('Sem permissão', 'Seu perfil não monta orçamentos de equipamento.');
     const val = i => mudouFora(i) ? mudouFora(i).total : itensDe(i).reduce((a, x) => a + (x.tipo === 'titulo' ? 0 : x.quantidade * x.preco_unit), 0), novos = com.filter(i => !i.orc).length;
     if(!await modal(novos === com.length ? 'Gerar orçamentos' : 'Atualizar orçamentos', `Cada sistema é <b>um orçamento separado</b>, com o seu número:<br><br>${com.map(i => '• ' + esc(tituloDe(i)) + ' — ' + R$(val(i)) + (mudouFora(i) ? ` <span class="muted">· ${numOrc(i.orc.numero)} alterado em Orçamentos: fica como está</span>` : i.orc ? ` <span class="muted">· atualiza o ${numOrc(i.orc.numero)}</span>` : ' <span class="muted">· número novo</span>')).join('<br>')}<br><br>Ficam em Vendas → Orçamentos.`, [['Cancelar', false], [novos === com.length ? 'Gerar ' + com.length + ' orçamento(s)' : 'Confirmar', true, 'pri']])) return;
-    X.cliente = cli; const res = await sincOrcs(); X.sujo = true; if(RASC) await salvar(false, true);
+    X.cliente = cli; const res = await naFila(sincOrcs); X.sujo = true; if(RASC) await salvar(false, true);
     await telaExpress(); mostraResultado(res);
   };
   /* ---- 08/12 (Júlio): "no final apareça enviar proposta online" — um link para todos os sistemas do auxiliado (script 128) ---- */
@@ -10789,8 +10812,11 @@ async function expAuxiliado(opt){
       corpo, arquivo: ['DIMENSIONAMENTO', limpo(cli)].filter(Boolean).join('_') + (comValor ? '' : '_SEM VALORES') }); };
   /* 14/12 (Júlio: "quando o orçamento de piscina ou spa for feito pelo auxiliado, colocar a estimativa de tempo de aquecimento deles no pdf,
      igual fizemos no online"): vai no orçamento (textos.aquec) e o PDF mostra abaixo do pedido */
-  const piAquec = X => !X.aq || !X.bc || X.bc.h == null ? null : { eq: X.bc.t, dT: PIS_DT, spa: !!X.soSpa,
-    L: (X.ehSpa ? [['Spa', X.V1, X.bc.h]] : [['Piscina', X.V1, X.bc.h]].concat(X.ps && X.bc.hO != null ? [['Spa', X.V2, X.bc.hO]] : [])).map(x => [x[0], x[1], Math.round(x[2] * 100) / 100]) };
+  // 14/12 (Júlio: "quero bonitinho igual no online"): [nome, m³, horas, °C, tempo máximo, informativo] — o PDF desenha os cartões do online
+  const piAquec = (c, X, P) => { if(!X.aq || !X.bc || X.bc.h == null) return null; const K = pisCondDe(P), r2 = h => Math.round(h * 100) / 100;
+    const tP = Math.round(pisN(c.temp)) || (X.ehSpa ? 35 : 30), tS = Math.round(pisN(c.tempS)) || 35, mP = pisN(K.hMaxPool), mS = pisN(K.hMaxSpa);
+    return { eq: X.bc.t, dT: PIS_DT, spa: !!X.soSpa, L: X.ehSpa ? [['Spa', X.V1, r2(X.bc.h), tP, mS, false]]
+      : [['Piscina', X.V1, r2(X.bc.h), tP, mP, !!X.soSpa]].concat(X.ps && X.bc.hO != null ? [['Spa', X.V2, r2(X.bc.hO), tS, mS, false]] : []) }; };
   const piNota = (c, X) => `${pisNome(c).toLowerCase()} ${expAuxFmt(X.V1)} m³${X.ps ? ` + spa ${expAuxFmt(X.V2)} m³` : ''}: filtração ${X.f ? X.f.n + ' com ' + X.f.bn : ''}`
     + PIS_ADIC.filter(a => c.op[a[0]] && X.mods[a[0]]).map(a => a[0] === 'aquec' && X.bc ? `; aquecimento ${expAuxFmtK(X.c0.Q)} kcal/h, ${X.bc.t} sobe 10 °C em ${pisHorasTxt(X.bc.h)}${X.bc.hO != null ? ` (piscina) e ${pisHorasTxt(X.bc.hO)} (spa)${X.soSpa ? ', dimensionado pelo spa' : ''}` : ''}`
       : a[0] === 'hidro' && X.combo ? `; hidromassagem ${X.combo.bicos} bicos (${X.combo.txt})` : a[0] === 'ilum' ? `; iluminação ${X.mods.ilum[0].q} LED` : '; ' + a[1].replace(/^\S+\s/, '').toLowerCase()).join('');
@@ -11172,7 +11198,7 @@ async function expAuxiliado(opt){
     out.slice(n0).forEach(o => { if(i > 0) o.k += ':' + u.id; if(u.obs){ o.titulo = o.sis.nome + ' - ' + u.obs.toUpperCase(); o.nota = u.obs + ': ' + o.nota; } }); });
   const EP = escolhas('Pi');
   if(A.piscina && EP.Pi) EP.Pi.forEach(({ c, R: X }, i) => { if(!X || X.vazio || c.fora) return;
-    out.push({ k: 'piscina:' + c.id, sis: X.fin.sis, inst: X.fin.inst, resp: X.fin.resp, titulo: pisNome(c), dim: i === 0 ? A.pi.dim || null : null, nota: piNota(c, X), aquec: piAquec(X) }); });
+    out.push({ k: 'piscina:' + c.id, sis: X.fin.sis, inst: X.fin.inst, resp: X.fin.resp, titulo: pisNome(c), dim: i === 0 ? A.pi.dim || null : null, nota: piNota(c, X), aquec: piAquec(c, X, A.pi.P) }); });
   return out; }
 }
 
