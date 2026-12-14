@@ -7772,11 +7772,14 @@ const rvChave = (q, c) => `${impNorm(q)}|${String(c.n||"").trim()}`;
 const rvPrev = t => { const s = String(t||""), re = /\s*[(\[]?\s*previs[aã]o\s*(de\s+)?[)\]]?\s*/i;
   return re.test(s) ? {t: s.replace(re, " ").replace(/\s{2,}/g, " ").replace(/^[\s·\-–]+|[\s·\-–]+$/g, "").trim(), prev: true} : {t: s.trim(), prev: false}; };
 async function rvAbrir(f, alvo){
+  let d = null; try{ d = JSON.parse(await lerTextoArq(f)); }catch(e){ aviso("Não foi possível ler o arquivo do Revit.", true); return; }
+  rvAbrirDados(d, f.name, alvo);
+}
+function rvAbrirDados(d, nomeArq, alvo, troca){   // 14/12: o mesmo para o arquivo e para o "Chegou do Revit" (sem arquivo, troca = id em revit_trocas)
   try{
-    const d = JSON.parse(await lerTextoArq(f));
     if(d?.formato==="equiper-dimensionamento"){ aviso("Este arquivo é a saída do Dimensionamento para o Revit: abra-o no Revit, com o botão Receber do Dimensionamento.", true); return; }
     if(d?.formato!=="equiper-revit" || !Array.isArray(d.quadros)){ aviso("Arquivo .json que não veio do botão Enviar ao Dimensionamento do Revit.", true); return; }
-    IMP = null; if(typeof renderImp==="function" && $("cm-imp")) renderImp(); if(typeof QC!=="undefined" && QC){ QC = null; qcRender(); } RV = {d, arq: f.name, modo: "sub", alvo: alvo || "cm-imp", papel: {}, cat: {}, cv: {}, cargas: true, verCargas: false};
+    IMP = null; if(typeof renderImp==="function" && $("cm-imp")) renderImp(); if(typeof QC!=="undefined" && QC){ QC = null; qcRender(); } RV = {d, arq: nomeArq || "Revit", troca: troca || null, modo: "sub", alvo: alvo || "cm-imp", papel: {}, cat: {}, cv: {}, cargas: true, verCargas: false};
     rvResumoBase().forEach(r=>{ RV.papel[impNorm(r.q.nome)] = r.papelAuto; r.circ.forEach(c=>{ const k = rvChave(r.q.nome, c); RV.cat[k] = rvCatAuto(c); if(RV.cat[k]==="mo") RV.cv[k] = rvCvAuto(c); }); });
     rvRender();
   }catch(e){ aviso("Não foi possível ler o arquivo do Revit.", true); }
@@ -7912,7 +7915,8 @@ async function rvAcao(a){
   let RV_cargasMsg = RV.cargas ? " · cargas levadas ao Cálculo de demanda (falta a área útil de cada quadro)" : "";
   if(apagar){ const fora = new Set(brancos.filter(q=>dmVazio(q)).map(q=>q.id)); D.quadros = D.quadros.filter(q=>!fora.has(q.id)); if(fora.has(DM.sel)) DM.sel = D.quadros[0]?.id;
     if(fora.size) RV_cargasMsg += ` · ${brancos.filter(q=>fora.has(q.id)).map(q=>q.nome).join(", ")} apagado${fora.size>1?"s":""}`; }
-  const falta = novos.filter(c=>!c.comp).length; RV = null; rvRender(); renderCmxLista(); if(S.modulo==="dem") renderDem(); resumo(); salvar();
+  const falta = novos.filter(c=>!c.comp).length, trocaRv = RV.troca; RV = null; rvRender();
+  if(trocaRv) try{ window.parent.postMessage({tipo:"revit-aplicado", id: trocaRv}, "*"); }catch(e){}   // 14/12: veio pelo ERP → marca como aplicado renderCmxLista(); if(S.modulo==="dem") renderDem(); resumo(); salvar();
   aviso(`${Rq.length} quadro${Rq.length!==1?"s":""} importado${Rq.length!==1?"s":""} · ${novos.length} alimentador${novos.length!==1?"es":""} em Comprimento de circuitos${qtaMsg}${doCalc ? ` (${doCalc} sem cabo no Revit: usado o cabo e o disjuntor de Alimentadores)` : ""}${RV_cargasMsg}${falta?` (${falta} sem comprimento)`:""}${criados?` · ${criados} quadro${criados!==1?"s":""} criado${criados!==1?"s":""} no Cálculo de demanda`:""}`);
 }
 // app → Revit: {formato:"equiper-dimensionamento", versao:1, cliente, revisao, aprovado, aprovadoPor, dataAprovacao, gerado,
@@ -8061,6 +8065,48 @@ window.addEventListener("message", e=>{ const m = e.data; if(!m) return;
   if(m.tipo==="anexar-na-tarefa-ok") aviso(m.ok ? `Salvo no quadro de tarefas: ${m.msg}` : (m.msg || "Não foi possível salvar na tarefa."), !m.ok);
 });
 document.addEventListener("click", e=>{ if(e.target.closest("[data-salvar-tarefa]")) salvarNaTarefaOrigem(); });
+/* ---------- 14/12: ligação direta com o Revit pelo ERP (tabela revit_trocas, script 143) ----------
+   O host (ERP) manda: revit-estado {mandado} · revit-chegou {id, formato, conteudo, arquivo, enviadoPor, enviadoEm} · revit-mandar-ok {ok, quando, msg}.
+   O app manda: revit-mandar {disciplina, formato, conteudo} · revit-aplicado {id}. Os botões de arquivo continuam iguais. */
+let RV_CHEGOU = null, RV_MANDAR_APROV = true;
+const rvDH = s => { if(!s) return ""; const d = new Date(s); return d.toLocaleDateString("pt-BR", {day:"2-digit", month:"2-digit"}) + " " + d.toLocaleTimeString("pt-BR", {hour:"2-digit", minute:"2-digit"}); };
+function rvChegouFaixa(){
+  let el = $("rv-chegou");
+  if(!RV_CHEGOU){ if(el) el.remove(); return; }
+  if(!el){ el = document.createElement("div"); el.id = "rv-chegou";
+    el.style.cssText = "position:sticky;top:0;z-index:60;display:flex;gap:10px;align-items:center;flex-wrap:wrap;background:#fff8e1;border:1px solid #f0c36d;border-radius:10px;padding:10px 14px;margin:8px;box-shadow:0 2px 8px rgba(0,0,0,.12);font-size:14px";
+    document.body.prepend(el); }
+  const c = RV_CHEGOU;
+  el.innerHTML = `<span style="flex:1;min-width:220px">📐 <b>Chegou do Revit:</b> ${esc(c.arquivo || "sem nome do arquivo")}${c.enviadoPor ? " · enviado por " + esc(c.enviadoPor) : ""}${c.enviadoEm ? " em " + rvDH(c.enviadoEm) : ""}</span>
+    <button type="button" class="btn peq" id="rv-chegou-imp">Importar</button><button type="button" class="btn sec peq" id="rv-chegou-nao">Agora não</button>`;
+  $("rv-chegou-imp").onclick = ()=>{ const x = RV_CHEGOU; RV_CHEGOU = null; rvChegouFaixa();
+    try{ mFecharDisciplinas(); fecharClientes(); }catch(er){} trocarModulo("dem"); window.scrollTo({top:0});
+    setTimeout(()=>{ rvAbrirDados(x.conteudo, x.arquivo || "Revit", "dm-rv", x.id); $("dm-rv")?.scrollIntoView({behavior:"smooth", block:"start"}); }, 150); };
+  $("rv-chegou-nao").onclick = ()=>{ RV_CHEGOU = null; rvChegouFaixa(); };     // volta na próxima abertura
+}
+function rvMandadoTxt(m){ if(!m || !m.enviadoEm) return "";
+  return `Mandado em ${rvDH(m.enviadoEm)}${m.enviadoPor ? " por " + esc(m.enviadoPor) : ""} · ${m.aplicadoEm ? `aplicado no Revit em ${rvDH(m.aplicadoEm)}${m.aplicadoPor ? " por " + esc(m.aplicadoPor) : ""}` : "ainda não aplicado no Revit"}`; }
+function rvMandarBotao(m){
+  const b0 = $("al-revit"); if(!b0) return;
+  let bt = $("al-revit-mandar");
+  if(!bt){ bt = document.createElement("button"); bt.type = "button"; bt.className = b0.className; bt.id = "al-revit-mandar"; bt.textContent = "⇪ Mandar para o Revit";
+    bt.title = "Manda pelo ERP, sem arquivo: no Revit, Receber do Dimensionamento pega daqui"; b0.after(bt); }
+  let st = $("al-revit-st"); if(!st){ st = document.createElement("span"); st.id = "al-revit-st"; st.style.cssText = "font-size:12px;color:#6e6e73;align-self:center"; bt.after(st); }
+  st.innerHTML = rvMandadoTxt(m);
+}
+function rvMandar(){ const r = alDadosRevit(); if(!r) return; RV_MANDAR_APROV = r.aprov;
+  const b = $("al-revit-mandar"); if(b) b.disabled = true;
+  window.parent.postMessage({tipo:"revit-mandar", disciplina:"Elétrica", formato:"equiper-dimensionamento", conteudo: JSON.parse(r.texto)}, "*"); }
+document.addEventListener("click", e=>{ if(e.target.closest("#al-revit-mandar")) rvMandar(); });
+window.addEventListener("message", e=>{ const m = e.data; if(!m || e.source !== window.parent) return;
+  if(m.tipo==="revit-estado") rvMandarBotao(m.mandado || null);
+  if(m.tipo==="revit-chegou"){ RV_CHEGOU = m; rvChegouFaixa(); }
+  if(m.tipo==="revit-mandar-ok"){ const b = $("al-revit-mandar"); if(b) b.disabled = false;
+    if(!m.ok){ aviso(m.msg || "Não foi possível mandar para o Revit.", true); return; }
+    if(m.mandado) rvMandarBotao(m.mandado);
+    const h = new Date(m.quando || Date.now()).toLocaleTimeString("pt-BR", {hour:"2-digit", minute:"2-digit"});
+    aviso(`Mandado para o Revit às ${h}${RV_MANDAR_APROV ? "" : " · atenção: o cálculo dos alimentadores não está aprovado"}. No Revit: aba Equiper EL → Receber do Dimensionamento.`, !RV_MANDAR_APROV); }
+});
 function alDiagramaBloco(its){                              // bloco "diagrama" do .json do Revit (formato do exemplo_bloco_diagrama.json): as caixas que o diagrama de alimentação desenha (mesmas regras do dmDiagrama), cada uma depois de quem a alimenta
   const D = S.dem, c = concDe(D.conc), AL = alRotulosDe(its) || {}, GG = dmGerDisj();
   const R = Object.fromEntries(D.quadros.map(q=>[q.id, calcDemQ(q.id)]));
@@ -11492,7 +11538,7 @@ function revAoTrocar(){ const m = S.modulo; REV_UI.form = null; REV_UI.erro = ""
 // algum assunto que divide os mesmos dados (S.dem: demanda, alimentadores, Icc, SPDA; S.pis: as partes da piscina) está travado?
 function revIrmaoTravado(k){ return Object.keys(REV_ASSUNTO).find(x=>(HIST_CHAVE[x] || x)===k && revTravado(x)) || null; }
 // ---- trava dos campos (o painel de revisões, as abas dos quadros, zoom, tela cheia, ajuda e exportar continuam livres) ----
-const REV_LIVRE = "[data-dmq], #dm-cheio, #al-cheio, .fs-bt, .pl-zoom button, summary, [data-ir-tecnicos], [data-ir-mod], [data-aj], #al-revit, #al-ele, #al-mem-sel, #al-diag [data-alq], [data-salvar-tarefa]";
+const REV_LIVRE = "[data-dmq], #dm-cheio, #al-cheio, .fs-bt, .pl-zoom button, summary, [data-ir-tecnicos], [data-ir-mod], [data-aj], #al-revit, #al-revit-mandar, #al-ele, #al-mem-sel, #al-diag [data-alq], [data-salvar-tarefa]";
 let REV_AVISO_T = 0;
 function revTravar(m){
   const sec = apvSecao(m); if(!sec || !REV_ASSUNTO[m]) return;

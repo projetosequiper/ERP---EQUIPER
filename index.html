@@ -4470,6 +4470,18 @@ async function abrirDimensionamento(obraId, dimId){
       fr.contentWindow.postMessage({ tipo:'carregar-dimensionamento', clienteId: obraId, clienteNome: o.nome, enderecoCliente: endTxt, dados: d.data ? d.data.dados : null,
         revChave: dimId ? ((d.data && d.data.origem_app_id) || 'dim:' + dimId) : null }, '*');   // mesma chave que o app de Projetos usa (script 133)
       $('#dEstado').textContent = d.data ? 'cálculo carregado' : 'cálculo novo';
+      revitEstado(true);
+    } else if(msg.tipo === 'revit-aplicado'){ _dimFila = _dimFila.then(async () => {   // 14/12: importou o que chegou do Revit (script 143)
+      try{ const r = await sb.rpc('revit_aplicado', { p_troca: msg.id, p_dim: dimId || null }); if(r.error) toast('Revit: ' + erroBanco(r.error)); }catch(x){}
+    }, () => {});
+    } else if(msg.tipo === 'revit-mandar'){ _dimFila = _dimFila.then(async () => {      // 14/12: "Mandar para o Revit" (depois de salvar, para ir com o Dimensionamento)
+      let ok = false, quando = null, txt = '';
+      if(!revitPode()) txt = 'Seu perfil não pode mandar para o Revit (precisa poder alterar o Dimensionamento).';
+      else try{ const r = await sb.rpc('revit_mandar', { p_obra: obraId, p_dim: dimId || null, p_disciplina: msg.disciplina || 'Elétrica', p_formato: msg.formato || 'equiper-dimensionamento', p_conteudo: msg.conteudo });
+        if(r.error) txt = erroBanco(r.error); else { ok = true; quando = r.data && r.data.enviadoEm; } }catch(x){ txt = String(x && x.message || x); }
+      const m = ok ? await revitSituacao() : null;
+      try{ e.source.postMessage({ tipo:'revit-mandar-ok', ok, quando, msg: txt, mandado: m && m.mandado }, '*'); }catch(x){}
+    }, () => {});
     } else if(msg.tipo === 'dimensionamento-salvo'){ _dimFila = _dimFila.then(async () => {   // um salvamento de cada vez (o primeiro cria o registro)
       let ok = false;
       if(podeProj()){ const r = dimId ? await sb.from('dimensionamentos').update({ dados: msg.dados, atualizado_em: new Date().toISOString() }).eq('id', dimId) : await sb.from('dimensionamentos').insert({ obra_id: obraId, dados: msg.dados }).select('id').single();
@@ -4480,6 +4492,12 @@ async function abrirDimensionamento(obraId, dimId){
       try{ e.source.postMessage({ tipo:'dimensionamento-salvo-ok', seq: msg.seq, ok }, '*'); }catch(x){}
     }, () => {}); }
   };
+  /* 14/12: ligação direta com o Revit (revit_trocas, script 143) — só quem pode alterar o Dimensionamento; o Agente não */
+  const revitPode = () => !!(ST.eu && ST.eu.perfil !== 'agente' && nivelTela('pj_dim') >= 3);
+  const revitSituacao = async () => { try{ const r = await sb.rpc('revit_situacao', { p_obra: obraId, p_dim: dimId || null }); return (r && r.data) || null; }catch(x){ return null; } };
+  const revitEstado = async chegou => { if(!revitPode()) return; const s = await revitSituacao(); if(!s || !fr.contentWindow) return;
+    try{ fr.contentWindow.postMessage({ tipo:'revit-estado', mandado: s.mandado || null }, '*');
+      if(chegou && s.chegou) fr.contentWindow.postMessage({ tipo:'revit-chegou', ...s.chegou }, '*'); }catch(x){} };
   window.addEventListener('message', _dimOuvinte);
   fr.srcdoc = html;
 }
