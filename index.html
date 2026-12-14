@@ -10887,7 +10887,7 @@ async function expAuxiliado(opt){
   const piRefaz = () => { const el = $('#xaPiCorpos'); if(el) el.innerHTML = piHtml(); liga(); desenha(); };
   const banhosIn = id => `<label class="campo">Banhos ao mesmo tempo<input ${id ? `id="${id}"` : ''} data-xab type="number" min="1" max="40" step="1" value="${A.banhos}"></label>`;
   const chipsHtml = () => ABAS.map(a => TK[a[0]] ? A.U[a[0]].filter(u => !ehAq(a[0]) || aqVis().some(x => x[1] === u)).map(u => `<button type="button" class="chip" data-xaaba="${a[0]}:${u.id}"></button>`).join('') : `<button type="button" class="chip" data-xaaba="${a[0]}"></button>`).join('')
-    + (TIPOS.length ? `<select id="xaNovaAba" title="Mais um sistema do mesmo tipo (ex.: outro aquecedor para a casa do caseiro)" style="width:auto;font-size:13px;border-radius:999px;padding:3px 10px;margin:0 0 0 4px"><option value="">＋ Adicionar aba…</option>${TIPOS.filter(T => T !== 'B' || !TIPOS.includes('G')).map(T => `<option value="${T}">${esc(ehAq(T) ? '🔥 Aquecimento' : ABAS.find(a => a[0] === T)[1])}</option>`).join('')}</select>` : '');
+    + (TIPOS.length || temPi ? `<select id="xaNovaAba" title="Mais um sistema do mesmo tipo (ex.: outro aquecedor para a casa do caseiro, outra piscina ou spa)" style="width:auto;font-size:13px;border-radius:999px;padding:3px 10px;margin:0 0 0 4px"><option value="">＋ Adicionar aba…</option>${TIPOS.filter(T => T !== 'B' || !TIPOS.includes('G')).map(T => `<option value="${T}">${esc(ehAq(T) ? '🔥 Aquecimento' : ABAS.find(a => a[0] === T)[1])}</option>`).join('')}${temPi ? `<option value="Pi+">🏊 Piscina / spa (mais um corpo d'água)</option>` : ''}</select>` : '');
   const obsBox = T => { const u = uDe(A.aba); return `<div style="display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap;margin:0 0 10px"><label class="campo" style="flex:1 1 280px;margin:0">Observação / local <span class="muted" style="font-size:11.5px">(vai no nome da aba, no resumo e no título do sistema no orçamento)</span>
       <input id="xaObs" value="${esc(u ? u.obs : '')}" placeholder="ex.: caseiro, hóspedes, casa principal"></label>${u && u.proj ? `<div class="muted" style="flex:1 1 100%;font-size:12.5px;order:9">📐 Em Projetos: ${esc(u.proj)}</div>` : ''}${(ehAq(T) ? aqVis().length : A.U[T].length) > 1 ? '<button class="btn peq" type="button" id="xaTiraAba" title="Tirar esta aba">✕ Tirar esta aba</button>' : ''}</div>`; };
   const segueBox = () => P0() ? `<label style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:13.5px;margin:0 0 8px;background:#eff6ff;border:1px solid #bfdbfe;border-radius:9px;padding:7px 10px">
@@ -11137,7 +11137,7 @@ async function expAuxiliado(opt){
   const liga = () => { document.querySelectorAll('#xaB,#xaPr,#xaCP,#xaCG,#xaCS,#xaCB,#xaBPos,#xaBAp,#xaBRes,#xaBEx,#xaBExV,#xaBSol,#xaBRec,#xaAr,#xaBVol,#xaBQ,#xaBNR,#xaCC,#xaCD,#xaCPi,[data-xrc],[data-xdr],[data-xpi],[data-xpk],[data-xpo],#xaObs,#xaSegue,[data-xagas],[data-xav],[data-xat],[data-xab],[data-xas],[data-xai],[data-xac]').forEach(el => { el.oninput = le; el.onchange = le; });
     document.querySelectorAll('[data-xaaba]').forEach(b => b.onclick = () => { if(b.dataset.xaaba === A.aba) return; le(); guarda(); A.aba = b.dataset.xaaba;
       const u = uDe(A.aba); if(u) carrega(aT(), u); monta(); const m = $('#mTxt'); if(m) m.scrollTop = 0; });
-    if($('#xaNovaAba')) $('#xaNovaAba').onchange = e => novaAba(e.target.value);
+    if($('#xaNovaAba')) $('#xaNovaAba').onchange = e => e.target.value === 'Pi+' ? piMais() : novaAba(e.target.value);
     if($('#xaTiraAba')) $('#xaTiraAba').onclick = tiraAba;
     if($('#xaTipoAq')) $('#xaTipoAq').onchange = e => trocaTipo(e.target.value);
     if($('#xaPiAdd')) $('#xaPiAdd').onclick = () => { le(); A.pi.corpos.push(pisNovoCorpo()); piRefaz(); };
@@ -11147,6 +11147,10 @@ async function expAuxiliado(opt){
   const refazLista = k => { const el = document.querySelector(`[data-xal="${k}"]`); if(el) el.outerHTML = listaHtml(k); liga(); desenha(); };
   const box = $('#modal .box'); if(box) box.classList.add('larga');   // janela larga (os campos ficam lado a lado)
   const monta = () => { const b = $('#xaAbas'); if(!b) return; b.innerHTML = telaHtml(); const el = $('#xaPiCorpos'); if(el){ el.innerHTML = piHtml(); piDim(); } liga(); desenha(); };
+  /* 14/12 (Júlio: "pq não deixa um adicionar outra piscina e spa?, adiciona mais"): na aba Piscina e spa cada corpo d'água vira um sistema
+     PISCINA; o "＋ Adicionar aba…" também acrescenta um corpo novo, liga a piscina e abre a aba nele */
+  const piMais = () => { le(); guarda(); A.piscina = true; A.pi.corpos.push(pisNovoCorpo()); A.aba = 'Pi'; monta(); if($('#xaCPi')) $('#xaCPi').checked = true;
+    const c = A.pi.corpos[A.pi.corpos.length - 1], el = document.querySelector(`[data-xpk="${c.id}:tipo"]`); if(el){ el.scrollIntoView({ block: 'center' }); el.focus(); } };
   const novaAba = T => { if(!TK[T]) return; le(); guarda(); const v = cl(A.U[T][0].v); v[SELK[T]] = null; v[FLAG[T]] = true;
     if(T === 'G' || T === 'B') v.segue = !!P0(); if(T === 'B' && v.bo) v.bo.volAuto = true;
     if(T === 'C' && v.rc) Object.assign(v.rc, { q: '', h: '', cx: '', temCx: false }); if(T === 'D' && v.dr) Object.assign(v.dr, { q: '', h: '' }); if(T === 'S') v.sa = saPad();
