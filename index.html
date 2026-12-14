@@ -7969,6 +7969,7 @@ async function formOrc(id, pre){
     <div class="card"><div class="grade">
       <div class="campo largo"><span style="display:flex;align-items:center;gap:8px">Cliente *${travado ? '' : '<button type="button" class="btn peq" id="ocCliNovo" style="margin-left:auto">+ Nova empresa</button>'}</span><div style="position:relative"><input id="ocCli" autocomplete="off" placeholder="Digite o nome, apelido ou código do cliente…" value="${esc(pessoa(O.pagador_id)?.nome || pre?.cliente_texto || '')}"><div id="ocCliSug" class="sugestoes"></div></div>
         <div id="ocCliInfo" class="muted" style="font-size:12px;margin-top:3px"></div></div>
+      <label class="campo" title="Como o cliente aparece no nome do arquivo PDF (e do Excel) deste orçamento">Nome no arquivo do PDF<select id="ocPdfNome"><option value="nome" ${O.pdf_nome !== 'apelido' ? 'selected' : ''}>Nome</option><option value="apelido" ${O.pdf_nome === 'apelido' ? 'selected' : ''}>Apelido</option></select><span id="ocPdfNomeEx" class="muted" style="font-size:11.5px"></span></label>
       <label class="campo">Obra / local<select id="ocObra"></select></label>
       <label class="campo">Empresa que fatura<select id="ocEmp"><option value="">A definir</option>${['EQP','Equiper'].map(e => `<option ${O.empresa===e?'selected':''}>${e}</option>`).join('')}</select></label>
       <label class="campo">Pessoa de contato<input id="ocAtt" value="${esc(O.aos_cuidados)}" placeholder="Com quem falar no cliente"></label>
@@ -8033,7 +8034,12 @@ async function formOrc(id, pre){
   function infoCli(){ const p = pessoa(cliId);
     $('#ocCliInfo').innerHTML = p ? [(p.codigos_cigam || []).length ? 'cód. ' + p.codigos_cigam.join(', ') : 'sem código', p.apelido, (p.papeis || []).map(papelTxt).join(', '),
       cliDados ? [cliDados.bairro, [cliDados.municipio, cliDados.uf].filter(Boolean).join(' - ')].filter(Boolean).join(' · ') : ''].filter(Boolean).map(esc).join(' · ')
-      : (inpCli.value.trim() ? '<span style="color:var(--verm)">Clique numa empresa da lista (ou cadastre uma nova).</span>' : ''); }
+      : (inpCli.value.trim() ? '<span style="color:var(--verm)">Clique numa empresa da lista (ou cadastre uma nova).</span>' : '');
+    pdfNomeEx(); }
+  function pdfNomeEx(){ const p = pessoa(cliId), s = $('#ocPdfNome'), ex = $('#ocPdfNomeEx'); if(!s || !ex) return;
+    s.options[0].textContent = 'Nome' + (p ? ': ' + p.nome : ''); s.options[1].textContent = 'Apelido' + (p ? ': ' + (p.apelido || '(sem apelido — usa o nome)') : '');
+    ex.textContent = p ? 'Arquivo: ' + orcNomeArquivo([{ numero: O.numero || 0, tipo: T, referencia: '' }], [], orcNomeCli({ pdf_nome: s.value }, p)) + '…' : ''; }
+  if($('#ocPdfNome')) $('#ocPdfNome').onchange = pdfNomeEx;
   function desenhaObras(alvo){
     const sel = $('#ocObra'), minhas = obrasDoCli(), p = pessoa(cliId);
     let h = !p ? '<option value="">— escolha o cliente —</option>'
@@ -8242,7 +8248,7 @@ async function formOrc(id, pre){
     desconto_valor: $('#ocDTipo').value === 'valor' ? num($('#ocDesc').value) : 0, desconto_percentual: $('#ocDTipo').value === 'percentual' ? num($('#ocDesc').value) : 0, frete: t.frete,
     parcelas: (lerParc(), P), prazo_texto: $('#ocPrazo') ? $('#ocPrazo').value.trim() || null : null, vendedor: $('#ocVend').value.trim() || null, observacoes: $('#ocObs').value.trim() || null, obs_internas: $('#ocObsInt') ? $('#ocObsInt').value.trim() || null : null,
     textos: T === 'projeto' ? Object.fromEntries([...document.querySelectorAll('[data-tx]')].map(e => [e.dataset.tx, e.type === 'checkbox' ? (e.checked ? '1' : '') : e.value])) : {}, solicitacao_id: O.solicitacao_id || null,
-    area_m2: $('#ocArea') && $('#ocArea').value.trim() ? num($('#ocArea').value) : null, condicao_pagamento_id: $('#ocCond').value ? +$('#ocCond').value : null, tipo_operacao: $('#ocTOp').value || null }; };
+    area_m2: $('#ocArea') && $('#ocArea').value.trim() ? num($('#ocArea').value) : null, condicao_pagamento_id: $('#ocCond').value ? +$('#ocCond').value : null, tipo_operacao: $('#ocTOp').value || null, pdf_nome: $('#ocPdfNome') && $('#ocPdfNome').value === 'apelido' ? 'apelido' : 'nome' }; };
   async function salvar(silencioso){
     lerItens(); const d = dadosCab();
     if(!d.pagador_id){ await aviso('Falta o cliente', 'No campo Cliente, digite o nome, o apelido ou o código e clique na empresa da lista (ou cadastre uma nova).'); inpCli.focus(); return null; }
@@ -8318,7 +8324,7 @@ async function formOrc(id, pre){
       const [a, b] = await Promise.all([ sb.from('orcamentos').select('numero,tipo,referencia,pagador_id,obra_id').eq('id', id).single(), sb.from('orcamento_grupos').select('titulo').eq('orcamento_id', id).order('ordem') ]);
       if(a.error || b.error) throw new Error(erroBanco(a.error || b.error));
       const pgx = pessoa(a.data.pagador_id), obx = obra(a.data.obra_id) || {};
-      const nome = orcNomeArquivo([a.data], b.data || [], (pgx && pgx.nome) || obx.nome || '') + '.xlsx';
+      const nome = orcNomeArquivo([a.data], b.data || [], orcNomeCli(a.data, pgx, obx)) + '.xlsx';
       etapa = 'gravar o Excel na pasta';
       await pdfSalvarNaPasta([() => excelCotacao([id], { arquivo: true, nome })], O.tipo, { doc: 'Excel' }); }
     catch(e){ console.error(e); aviso('Não deu para gerar o Excel', `Parou ao <b>${esc(etapa)}</b> do orçamento ${esc(numOrc(O.numero))}.<div class="muted" style="font-size:12px;margin-top:8px">Detalhe: ${esc(String(e && (e.message || e.name) || e))}</div><br>Tente de novo; se repetir, mande um print desta mensagem.`); }
@@ -8376,6 +8382,8 @@ async function orcConfirmaZerados(ids){
 /* 26/11 (Júlio): nome do arquivo no padrão que a Equiper já usa — PEDIDO_010930_RONI ARGALJI_PENDENCIAS PREVENTIVA;
        vários pedidos num PDF só — PEDIDO_010972_a_10975_CARLOS MIRANDA. Maiúsculas, sem acento. */
 /* 10/12: a mesma regra serve para o Excel do orçamento gravado na pasta (PEDIDO_….xlsx ao lado do PEDIDO_….pdf) */
+/* 14/12 (Júlio): em cada orçamento se escolhe se o arquivo sai com o NOME ou o APELIDO do cliente (orcamentos.pdf_nome, script 145) */
+function orcNomeCli(O, pg, ob, resto){ return (O && O.pdf_nome === 'apelido' && pg && pg.apelido) || (pg && pg.nome) || (ob && ob.nome) || resto || ''; }
 function orcNomeArquivo(OS, G, nomeCliente, sufixo){ const O = OS[0], variosOrc = OS.length > 1, n = numOrc(O.numero);
   const limpo = t => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[\\/:*?"<>|]/g, ' ').replace(/\s+/g, ' ').trim().toUpperCase();
   const nomeCli = limpo(nomeCliente), tits = [...new Set(G.map(g => limpo(g.titulo)).filter(t => t && t !== 'ITENS'))];
@@ -8459,7 +8467,7 @@ async function pdfOrcamento(id, juntos, opt){   // opt.arquivo: devolve o arquiv
   }
   return pdfJanela({ emArquivo: !!(opt && opt.arquivo), titulo: tit, sub: `${variosOrc ? 'Orçamentos nº ' + nums.join(', ') : (O.tipo === 'projeto' ? 'Proposta' : 'Orçamento') + ' nº ' + n}${O.validade ? ' · válida até ' + dataBR(O.validade) : ''}`, emissao: dataBR(O.data_orcamento),
     faixa, corpo, direita: variosOrc ? `Nº ${nums[0]} a ${nums[nums.length - 1]}` : `Nº ${n}`,
-    arquivo: orcNomeArquivo(OS, G, (pg && pg.nome) || ob.nome || cli, opt && opt.sufixo) });   /* 07/12: sufixo = _R01, _R02… (revisão) */
+    arquivo: orcNomeArquivo(OS, G, orcNomeCli(O, pg, ob, cli), opt && opt.sufixo) });   /* 07/12: sufixo = _R01, _R02… (revisão) */
 }
 /* ============ 07/12 (Júlio): "se for uma revisão de uma proposta que já tem emissão de pdf, adicionar _R01, _R02, _R03… no fim do nome" ============
    Cada PDF gravado na pasta fica registrado (orcamento_pdfs, script 125) com uma "impressão digital" do conteúdo do orçamento
@@ -8640,7 +8648,8 @@ async function excelCotacao(ids, opt){ opt = opt || {};
   co.alignment = { wrapText: true, vertical: 'top' }; co.border = borda;
   if(obs.length + 1 > fim.length) ws.getRow(ln).height = 15 * (obs.length + 2 - fim.length);   // espaço para o texto das observações
   // baixa o arquivo
-  const nome = opt.nome || ('Cotação ' + (nums.length > 2 ? nums[0] + ' a ' + nums[nums.length - 1] : nums.join(' e ')) + (cli ? ' - ' + cli : '')).replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120) + '.xlsx';
+  const cliArq = typeof orcNomeCli === 'function' ? orcNomeCli(O, pg, ob) : cli;   // 14/12: nome ou apelido, como escolhido no orçamento
+  const nome = opt.nome || ('Cotação ' + (nums.length > 2 ? nums[0] + ' a ' + nums[nums.length - 1] : nums.join(' e ')) + (cliArq ? ' - ' + cliArq : '')).replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120) + '.xlsx';
   const buf = await wb.xlsx.writeBuffer();
   const arq = new File([buf], nome, { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
   if(opt.arquivo) return arq;
@@ -8791,7 +8800,7 @@ async function telaExpress(){
   if(EXP.erro) return $('#conteudo').innerHTML = expSemScript('Orçamento Express');
   const X = ST.express, ativos = EXP.sis.filter(s => s.ativo);
   const abreSalvo = async id => { const r = await sb.from('express_rascunhos').select('*').eq('id', id).maybeSingle(); if(r.error || !r.data){ aviso('Não achei', 'Este salvo não existe mais.'); return false; }
-    const d = r.data.dados || {}; ST.express = { id: r.data.id, nome: r.data.nome, cliente: d.cliente || r.data.pessoa_id || '', inst: Array.isArray(d.inst) ? d.inst : [], gerados: Array.isArray(d.gerados) ? d.gerados : [], desc: d.desc || undefined, aux: d.aux || null, sujo: false, salvoEm: r.data.atualizado_em }; return true; };
+    const d = r.data.dados || {}; ST.express = { id: r.data.id, nome: r.data.nome, cliente: d.cliente || r.data.pessoa_id || '', inst: Array.isArray(d.inst) ? d.inst : [], gerados: Array.isArray(d.gerados) ? d.gerados : [], pdfNome: d.pdfNome || 'nome', desc: d.desc || undefined, aux: d.aux || null, sujo: false, salvoEm: r.data.atualizado_em }; return true; };
   if(ST._abrirExpress){ const id = ST._abrirExpress; delete ST._abrirExpress; if(await abreSalvo(id)){ ST.express._abrePropAux = true; return telaExpress(); } }
   if(X._lista && RASC && RASC.length){   // sem nenhum salvo, entra direto num express em branco
     const naTela = !!(X.cliente || X.inst.length);
@@ -8896,7 +8905,9 @@ async function telaExpress(){
   $('#conteudo').innerHTML = `<div class="card"><h2>Orçamento Express <span class="muted" style="font-weight:400">· escolha o cliente e os sistemas; o ERP monta um orçamento numerado para cada sistema</span></h2>
       <div class="barra" style="margin:2px 0 12px;align-items:center"><span style="flex:1;font-size:13px" id="xEstado">${X.id ? `📄 <b>${esc(X.nome)}</b> <button class="btn peq" id="xRenomear" title="Trocar o título deste orçamento express">✏️ título</button> <span class="muted">· ${X.sujo ? '<b style="color:#b45309">alterado, não salvo</b>' : 'salvo' + (X.salvoEm ? ' em ' + fmtData(X.salvoEm) : '')}</span>` : vazio ? '<span class="muted">Orçamento novo (em branco).</span>' : '<span class="muted">Orçamento novo · <b style="color:#b45309">ainda não salvo</b></span>'}</span>
         ${X.aux && typeof expAuxiliado === 'function' ? '<button class="btn pri" id="xAux" title="Abrir o dimensionamento do orçamento auxiliado (banhos, vazão, pressão, aquecimento, piscina, sauna…), alterar e salvar">🧭 Dimensionamento</button>' : ''}<button class="btn" id="xNovo">+ Novo</button>${RASC ? `<button class="btn" id="xSalvar">💾 Salvar</button><button class="btn" id="xAbrir" title="Voltar à lista dos orçamentos express salvos">← Lista${RASC.length ? ' (' + RASC.length + ')' : ''}</button>` : ''}</div>
-      <div class="campo largo" data-nao-suja="1"><span><b>1.</b> Cliente</span><div id="xCli"></div></div>
+      <div class="campo largo" data-nao-suja="1"><span><b>1.</b> Cliente</span><div id="xCli"></div>
+        ${X.cliente ? (p => `<label style="display:inline-flex;gap:6px;align-items:center;font-size:13px;margin-top:6px" title="Como o cliente aparece no nome dos arquivos PDF e Excel destes orçamentos">Nome no arquivo do PDF
+          <select id="xPdfNome"><option value="nome" ${X.pdfNome !== 'apelido' ? 'selected' : ''}>Nome: ${esc(p.nome || '')}</option><option value="apelido" ${X.pdfNome === 'apelido' ? 'selected' : ''}>Apelido: ${esc(p.apelido || '(sem apelido — usa o nome)')}</option></select></label>`)(pessoa(X.cliente) || {}) : ''}</div>
       <div id="xDim" data-nao-suja="1"></div>
       <div style="margin-top:14px"><span style="font-size:13px"><b>2.</b> O que este orçamento vai ter? Toque para acrescentar um sistema (pode repetir):</span>
         <div class="chips" style="margin-top:6px">${ativos.map(s => `<button class="chip" data-xadd="${s.id}">+ ${esc(s.nome)}</button>`).join('') || '<span class="muted">Nenhum sistema cadastrado. Cadastre em Configuração do Express.</span>'}</div></div></div>
@@ -8935,6 +8946,10 @@ async function telaExpress(){
   document.querySelectorAll('[data-xnm]').forEach(n => n.onchange = () => { const [i, g, m] = kgm(n.dataset.xnm); i.mais[g][m].n = Math.max(1, Math.round(num(n.value) || 1)); mexeu(); telaExpress(); });
   document.querySelectorAll('[data-xmx]').forEach(b => b.onclick = () => { const [i, g, m] = kgm(b.dataset.xmx); i.mais[g].splice(m, 1); mexeu(); telaExpress(); });
   const pega = pickEmpresa($('#xCli'), X.cliente, pid => { X.cliente = pid; mexeu(); telaExpress(); }, { papel: 'cliente', rotulo: 'cliente' });
+  /* 14/12 (Júlio): nome ou apelido no nome do arquivo — vale para todos os orçamentos deste Express (os já gerados mudam na hora) */
+  if($('#xPdfNome')) $('#xPdfNome').onchange = async () => { X.pdfNome = $('#xPdfNome').value === 'apelido' ? 'apelido' : 'nome'; mexeu();
+    const ids = X.inst.filter(i => i.orc && i.orc.id).map(i => i.orc.id);
+    if(ids.length) try{ await exec(sb.from('orcamentos').update({ pdf_nome: X.pdfNome }).in('id', ids)); }catch(e){} };
   /* 04/12 (Júlio): orçamento auxiliado — banhos, vazão e pressão indicam a bomba e o aquecedor (mod/44c) */
   /* 08/12 (Júlio: "uma forma de salvar um dimensionamento feito no auxiliado"): as respostas ficam em X.aux e são salvas com o orçamento;
      abrir o auxiliado de novo volta com elas, e o sistema que já veio dele é TROCADO (o que não mudou fica como está, com os ajustes feitos à mão) */
@@ -9002,7 +9017,7 @@ async function telaExpress(){
     if(vazio){ aviso('Nada para salvar', 'Escolha o cliente ou acrescente um sistema primeiro.'); return false; }
     let nome = X.nome || nomePadrao();
     if(perguntaNome){ const n = await pedirTexto('Salvar orçamento express', 'Nome para achar depois:', nome); if(n === null) return false; nome = n.trim() || nome; }
-    const reg = { nome, pessoa_id: X.cliente || null, dados: { cliente: X.cliente, inst: X.inst, gerados: X.gerados || [], desc: X.desc || null, aux: X.aux || null }, total: Math.round((geral - descTot) * 100) / 100, atualizado_em: new Date().toISOString() };
+    const reg = { nome, pessoa_id: X.cliente || null, dados: { cliente: X.cliente, inst: X.inst, gerados: X.gerados || [], desc: X.desc || null, aux: X.aux || null, pdfNome: X.pdfNome || 'nome' }, total: Math.round((geral - descTot) * 100) / 100, atualizado_em: new Date().toISOString() };
     const r = X.id ? await sb.from('express_rascunhos').update(reg).eq('id', X.id).select('id,atualizado_em').maybeSingle() : await sb.from('express_rascunhos').insert(reg).select('id,atualizado_em').single();
     if(r.error){ aviso('Erro ao salvar', esc(erroBanco(r.error))); return false; }
     if(!r.data){ const n = await sb.from('express_rascunhos').insert(reg).select('id,atualizado_em').single(); if(n.error){ aviso('Erro ao salvar', esc(erroBanco(n.error))); return false; } r.data = n.data; }   // o salvo foi apagado por outra pessoa: grava de novo
@@ -9011,7 +9026,7 @@ async function telaExpress(){
       if(t.error) aviso('Taxa RT não gravada', esc(erroBanco(t.error))); else X._rtGrav = RT; }
     /* já tem orçamentos gerados: o que mudou aqui vai para eles (mesmo número) */
     if(!semSinc && X.cliente && X.inst.some(i => i.orc)){ const rs = await sincOrcs();
-      await sb.from('express_rascunhos').update({ dados: { cliente: X.cliente, inst: X.inst, gerados: X.gerados || [], desc: X.desc || null, aux: X.aux || null } }).eq('id', X.id);
+      await sb.from('express_rascunhos').update({ dados: { cliente: X.cliente, inst: X.inst, gerados: X.gerados || [], desc: X.desc || null, aux: X.aux || null, pdfNome: X.pdfNome || 'nome' } }).eq('id', X.id);
       X._sinc = rs.atualizados.length + rs.criados.length ? `${rs.atualizados.length} orçamento(s) atualizado(s)${rs.criados.length ? ' e ' + rs.criados.length + ' criado(s)' : ''}${rs.travados.length ? ' · ' + rs.travados.length + ' já fechado(s) não mudaram' : ''}${rs.mantidos.length ? ' · ' + rs.mantidos.length + ' alterado(s) em Orçamentos ficaram como estão' : ''}` : rs.mantidos.length ? rs.mantidos.length + ' pedido(s) alterado(s) em Orçamentos ficaram como estão' : (rs.travados.length ? 'os orçamentos já estão fechados e não mudaram' : ''); }
     return true; };
   /* 08/12 (Júlio, DM4: "um dobrado e o outro zerado, isso não pode acontecer"): dois salvamentos ao mesmo tempo (💾 Salvar do Dimensionamento + Publicar de novo,
@@ -9053,12 +9068,12 @@ async function telaExpress(){
         const o = i.orc ? atuais.find(a => a.id === i.orc.id && a.status !== 'inativo') : null;
         if(i.orc && !o) delete i.orc;                                             // o orçamento foi apagado/inativado: nasce outro
         if(o && !['elaboracao', 'enviado'].includes(o.etapa)){ res.travados.push({ numero: o.numero, titulo }); continue; }   // aprovado/perdido: não mexe
-        if(o){ await exec(sb.from('orcamentos').update({ referencia: titulo, pagador_id: cli, ...(i.dim ? { dim_id: i.dim.id, obra_id: i.dim.obra } : {}), ...descDe(i) }).eq('id', o.id));
+        if(o){ await exec(sb.from('orcamentos').update({ referencia: titulo, pagador_id: cli, pdf_nome: X.pdfNome === 'apelido' ? 'apelido' : 'nome', ...(i.dim ? { dim_id: i.dim.id, obra_id: i.dim.obra } : {}), ...descDe(i) }).eq('id', o.id));
           await exec(sb.from('orcamento_grupos').delete().eq('orcamento_id', o.id).is('aprovado', null)); await gravaItens(o.id, titulo, itens); await gravaRt(o.id); i.orc.ass = assItens(titulo, itens); delete i.orc.refaz;
           res.atualizados.push({ id: o.id, numero: o.numero, titulo }); continue; }
         const n = await exec(sb.from('orcamentos').insert({ tipo: 'equipamento', obra_id: i.dim ? i.dim.obra : obraId, ...(i.dim ? { dim_id: i.dim.id } : {}), pagador_id: cli, referencia: titulo, data_orcamento: hojeISO(), validade: somaDias(hojeISO(), 15),
           desconto_tipo: 'valor', desconto_valor: 0, desconto_percentual: 0, frete: 0, parcelas: parc, prazo_texto: 'A combinar', vendedor: ST.eu.nome, observacoes: 'Preço reajustável por itens.', textos: {},
-          condicao_pagamento_id: COND_PADRAO.equipamento, tipo_operacao: opPadrao('equipamento', obraId), ...descDe(i) }).select('id,numero').single());
+          condicao_pagamento_id: COND_PADRAO.equipamento, tipo_operacao: opPadrao('equipamento', obraId), pdf_nome: X.pdfNome === 'apelido' ? 'apelido' : 'nome', ...descDe(i) }).select('id,numero').single());
         await gravaItens(n.id, titulo, itens); await gravaRt(n.id); i.orc = { id: n.id, numero: n.numero, ass: assItens(titulo, itens) }; res.criados.push({ id: n.id, numero: n.numero, titulo });
       }catch(e){ res.erro = true; break; }
     }
