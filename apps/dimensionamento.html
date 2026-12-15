@@ -1383,7 +1383,7 @@ table.r-t{width:100%;border-collapse:collapse;font-size:8.8pt;break-inside:auto}
   <!-- ================= LISTA GERAL DE EQUIPAMENTOS (15/12) ================= -->
   <section class="modulo" id="mod-leq" hidden>
     <h1>Lista geral de equipamentos</h1>
-    <p class="sub">Todos os equipamentos dos dimensionamentos desta obra: pressurização, aquecimento, recalque, drenagem, sauna e piscina. Embaixo, o total de cada equipamento.</p>
+    <p class="sub">Todos os equipamentos e acessórios dos dimensionamentos desta obra: pressurização, aquecimento, recalque, drenagem, sauna e piscina. Filtre por equipamentos ou acessórios; embaixo, o total de cada item. O tipo de cada item pode ser trocado na tabela do sistema.</p>
     <section class="etapas"><article class="etapa"><div class="num">1</div><div><div class="etapa-cab"><h3>Equipamentos</h3></div><div id="leq-res"></div></div></article></section>
   </section>
 
@@ -13318,8 +13318,8 @@ function renderHx(){
         ${D.campos.map(f=>hxCampo(m, s, f)).join("")}</div>
       ${c.L.length ? `<table class="quadro" style="margin-top:12px"><tbody>${c.L.map(([a,b])=>`<tr><td style="width:34%">${a}</td><td>${b}</td></tr>`).join("")}</tbody></table>` : `<p class="vazio" style="font-size:14px;margin-top:10px">Preencha os dados acima para ver as contas.</p>`}
       <h3 style="margin:16px 0 6px">Equipamentos</h3>
-      <div class="rolar"><table class="quadro hx-eq"><thead><tr><th class="n" style="width:80px">Qtd.</th><th style="width:110px">Código</th><th>Equipamento</th><th style="width:150px">Parte</th><th style="width:34px"></th></tr></thead><tbody>
-        ${(s.eq||[]).map((x, j)=>`<tr data-hx-j="${j}"><td><input data-hx-e="q" value="${esc(x.q)}" inputmode="decimal" style="width:70px"></td><td><input data-hx-e="cod" value="${esc(x.cod)}" style="width:100px"></td><td><input data-hx-e="desc" value="${esc(x.desc)}"></td><td><input data-hx-e="grupo" value="${esc(x.grupo)}"></td><td><button class="x" type="button" data-hx-erm aria-label="Remover equipamento">×</button></td></tr>`).join("") || `<tr><td colspan="5" class="vazio" style="font-size:14px">Nenhum equipamento. Gere ou atualize o orçamento auxiliado no Express e envie para cá, ou acrescente à mão.</td></tr>`}
+      <div class="rolar"><table class="quadro hx-eq"><thead><tr><th class="n" style="width:80px">Qtd.</th><th style="width:110px">Código</th><th>Equipamento</th><th style="width:150px">Parte</th><th style="width:140px">Tipo</th><th style="width:34px"></th></tr></thead><tbody>
+        ${(s.eq||[]).map((x, j)=>`<tr data-hx-j="${j}"><td><input data-hx-e="q" value="${esc(x.q)}" inputmode="decimal" style="width:70px"></td><td><input data-hx-e="cod" value="${esc(x.cod)}" style="width:100px"></td><td><input data-hx-e="desc" value="${esc(x.desc)}"></td><td><input data-hx-e="grupo" value="${esc(x.grupo)}"></td><td><select data-hx-e="cl" aria-label="Tipo do item">${[["eq","Equipamento"],["ac","Acessório"]].map(([a,b])=>`<option value="${a}" ${leqClasse(x)===a?"selected":""}>${b}</option>`).join("")}</select></td><td><button class="x" type="button" data-hx-erm aria-label="Remover equipamento">×</button></td></tr>`).join("") || `<tr><td colspan="6" class="vazio" style="font-size:14px">Nenhum equipamento. Gere ou atualize o orçamento auxiliado no Express e envie para cá, ou acrescente à mão.</td></tr>`}
       </tbody></table></div>
       <button class="add" type="button" data-hx-eadd>Acrescentar equipamento</button>
       ${s.nota ? `<p class="fonte" style="margin-top:8px">Resumo do Express: ${esc(s.nota)}</p>` : ""}
@@ -13335,7 +13335,7 @@ function ligarHx(){
     if(f){ s.ent = s.ent || {}; s.ent[f] = e.target.value; alt(false); clearTimeout(ligarHx._t); ligarHx._t = setTimeout(()=>{ const a = document.activeElement, sel = a && a.dataset ? [a.dataset.hxF, a.closest("[data-hx-i]")?.dataset.hxI] : null;
       renderHx(); if(sel && sel[0]){ const n = document.querySelector(`[data-hx-i="${sel[1]}"] [data-hx-f="${sel[0]}"]`); if(n){ n.focus(); try{ n.setSelectionRange(n.value.length, n.value.length); }catch(x){} } } }, 600); return; }
     if(q){ const j = +e.target.closest("[data-hx-j]").dataset.hxJ; s.eq[j][q] = e.target.value; alt(false); } });
-  L.addEventListener("change", e=>{ if(e.target.tagName==="SELECT"){ const s = sisDe(e.target); if(!s) return; s.ent = s.ent || {}; s.ent[e.target.dataset.hxF] = e.target.value; alt(true); } });
+  L.addEventListener("change", e=>{ if(e.target.tagName==="SELECT" && e.target.dataset.hxF){ const s = sisDe(e.target); if(!s) return; s.ent = s.ent || {}; s.ent[e.target.dataset.hxF] = e.target.value; alt(true); } });
   L.addEventListener("click", async e=>{ const s = sisDe(e.target); if(!s) return;
     if(e.target.closest("[data-hx-eadd]")){ s.eq = s.eq || []; s.eq.push({q:"1", cod:"", desc:"", grupo:""}); alt(true); const ins = document.querySelectorAll(`[data-hx-i="${M().sis.indexOf(s)}"] [data-hx-e="desc"]`); if(ins.length) ins[ins.length-1].focus(); return; }
     if(e.target.closest("[data-hx-erm]")){ s.eq.splice(+e.target.closest("[data-hx-j]").dataset.hxJ, 1); alt(true); return; }
@@ -13357,34 +13357,49 @@ function relHx(m){
     ${relAssinatura(M)}</div>`;
 }
 /* ---- Lista geral de equipamentos: tudo o que os dimensionamentos desta obra pedem (sistemas acima + piscina) ---- */
+/* 15/12 (Júlio): "filtrar essa lista por equipamentos e ou acessórios". O cadastro não separa (tudo é "equipamento"), então a 1ª escolha
+   vem da descrição e cada item pode ser trocado na tabela do sistema (x.cl = "eq" | "ac"). */
+const LEQ_AC = /^kit\b|\bcano\b|v[aá]lvula|\buni[aã]o\b|amortecedor|termostato|tanque de expans|registro|conex|flange|man[oô]metro|pressostato|filtro\s*y\b|sensor|\bbocal|\bralo|dispositivo|quadro|cabo\b|tubo\b|luva|cotovelo|joelho|\bt[eê]\b|adaptador|mangueira|suporte|abra[cç]adeira|isolamento|resist[eê]ncia/i;
+const LEQ_EQ = /reservat|boiler|aquec|bomba|\bbba\b|twin|pressuriz|coletor|placa solar|gerador|filtro|clorador|trocador|ozon|ultravioleta|hidromass|motor|ilumina|refletor|led\b/i;
+const leqClasse = x => x.cl==="eq" || x.cl==="ac" ? x.cl : LEQ_AC.test(x.desc||"") ? "ac" : LEQ_EQ.test(x.desc||"") ? "eq" : "ac";
+let LEQ_FILTRO = "tudo"; try{ LEQ_FILTRO = localStorage.getItem("equiper-leq-filtro") || "tudo"; }catch(e){}
+const LEQ_NOME = {tudo:"Tudo", eq:"Equipamentos", ac:"Acessórios"};
 function leqLista(){
   const NA = S.naoAplica || {}, out = [];
-  HX_ORDEM.forEach(m=>{ if(NA[m]) return; hxM(m).sis.forEach((s, i, A)=>{ const it = (s.eq||[]).filter(x=>String(x.desc||x.cod||"").trim()).map(x=>({q:num(x.q)||0, cod:String(x.cod||"").trim(), desc:String(x.desc||"").trim(), grupo:String(x.grupo||"").trim()}));
+  HX_ORDEM.forEach(m=>{ if(NA[m]) return; hxM(m).sis.forEach((s, i, A)=>{ const it = (s.eq||[]).filter(x=>String(x.desc||x.cod||"").trim()).map(x=>({q:num(x.q)||0, cod:String(x.cod||"").trim(), desc:String(x.desc||"").trim(), grupo:String(x.grupo||"").trim(), cl:leqClasse(x)}));
     if(it.length) out.push({sis: HX_MOD[m].t + (s.nome ? " · " + s.nome : A.length>1 ? " " + (i+1) : ""), mod:m, itens:it}); }); });
   try{ if(num(S.pis?.pool?.vol) > 0 || num(S.pis?.spa?.vol) > 0){ const P = listaEquipPis();
-    P.forEach(g=>{ const it = g.itens.map(x=>({q:num(x.q)||1, cod:"", desc:`${x.eq}: ${x.mod}`, grupo:x.onde||""})); if(it.length) out.push({sis:"Piscina · " + g.sis.toLowerCase(), mod:"pls", itens:it}); }); } }catch(e){}
+    P.forEach(g=>{ const it = g.itens.map(x=>({q:num(x.q)||1, cod:"", desc:`${x.eq}: ${x.mod}`, grupo:x.onde||"", cl:LEQ_AC.test(x.eq||"") ? "ac" : "eq"})); if(it.length) out.push({sis:"Piscina · " + g.sis.toLowerCase(), mod:"pls", itens:it}); }); } }catch(e){}
   return out;
 }
 function leqResumo(L){   // soma por equipamento (código + descrição)
   const mp = new Map(); L.forEach(g=>g.itens.forEach(x=>{ const k = (x.cod || "") + "|" + x.desc.toLowerCase(); const a = mp.get(k) || {q:0, cod:x.cod, desc:x.desc, onde:[]}; a.q += x.q; if(!a.onde.includes(g.sis)) a.onde.push(g.sis); mp.set(k, a); }));
   return [...mp.values()].sort((a,b)=>a.desc.localeCompare(b.desc, "pt-BR"));
 }
+const leqFiltrar = (L, f) => f==="eq" || f==="ac" ? L.map(g=>({...g, itens:g.itens.filter(x=>x.cl===f)})).filter(g=>g.itens.length) : L;
 function htmlLeq(L, rel){
+  if(!L.length && LEQ_FILTRO!=="tudo") return `<p class="vazio">Nenhum item em ${LEQ_NOME[LEQ_FILTRO].toLowerCase()}.</p>`;
   if(!L.length) return rel ? "<p>Nenhum equipamento dimensionado.</p>" : `<p class="vazio">Nenhum equipamento ainda. Preencha Pressurização, Aquecimento, Recalque, Drenagem, Sauna ou Piscina — ou envie do orçamento auxiliado do Express.</p>`;
   let n = 0; const R = leqResumo(L), cls = rel ? "r-t" : "quadro";
-  return `<div class="rolar"><table class="${cls} pls-sis"><thead><tr><th>Item</th><th class="n">Qtd.</th><th>Código</th><th>Equipamento</th><th>Parte</th></tr></thead><tbody>
-    ${L.map(g=>`<tr class="pls-grupo"><td colspan="5">${esc(g.sis)}</td></tr>${g.itens.map(x=>`<tr><td>${++n}</td><td class="n">${fmt(x.q, x.q%1?2:0)}</td><td>${esc(x.cod)}</td><td>${esc(x.desc)}</td><td>${esc(x.grupo)}</td></tr>`).join("")}`).join("")}</tbody></table></div>
-    <h3 style="margin:18px 0 6px">Total por equipamento</h3>
+  return `<div class="rolar"><table class="${cls} pls-sis"><thead><tr><th>Item</th><th class="n">Qtd.</th><th>Código</th><th>${LEQ_FILTRO==="ac"?"Acessório":"Equipamento"}</th><th>Parte</th>${LEQ_FILTRO==="tudo"?"<th>Tipo</th>":""}</tr></thead><tbody>
+    ${L.map(g=>`<tr class="pls-grupo"><td colspan="${LEQ_FILTRO==="tudo"?6:5}">${esc(g.sis)}</td></tr>${g.itens.map(x=>`<tr><td>${++n}</td><td class="n">${fmt(x.q, x.q%1?2:0)}</td><td>${esc(x.cod)}</td><td>${esc(x.desc)}</td><td>${esc(x.grupo)}</td>${LEQ_FILTRO==="tudo"?`<td>${x.cl==="eq"?"Equipamento":"Acessório"}</td>`:""}</tr>`).join("")}`).join("")}</tbody></table></div>
+    <h3 style="margin:18px 0 6px">Total por ${LEQ_FILTRO==="ac"?"acessório":"equipamento"}</h3>
     <div class="rolar"><table class="${cls}"><thead><tr><th class="n">Qtd.</th><th>Código</th><th>Equipamento</th><th>Onde</th></tr></thead><tbody>
     ${R.map(x=>`<tr><td class="n"><b>${fmt(x.q, x.q%1?2:0)}</b></td><td>${esc(x.cod)}</td><td>${esc(x.desc)}</td><td>${esc(x.onde.join("; "))}</td></tr>`).join("")}</tbody></table></div>`;
 }
-function renderLeq(){ $("leq-res").innerHTML = htmlLeq(leqLista(), false); }
+function renderLeq(){
+  const L = leqLista(), n = f => leqFiltrar(L, f).reduce((a,g)=>a+g.itens.length, 0);
+  $("leq-res").innerHTML = `<div class="leq-filtro" role="group" aria-label="Filtrar a lista" style="display:flex;gap:6px;flex-wrap:wrap;margin:0 0 12px">
+    ${["tudo","eq","ac"].map(f=>`<button type="button" class="add" data-leq-f="${f}" aria-pressed="${LEQ_FILTRO===f}" style="margin:0;${LEQ_FILTRO===f?"background:var(--tinta,#222);color:#fff;border-color:transparent":""}">${LEQ_NOME[f]} (${n(f)})</button>`).join("")}</div>`
+    + htmlLeq(leqFiltrar(L, LEQ_FILTRO), false);
+}
+document.addEventListener("click", e=>{ const b = e.target.closest("[data-leq-f]"); if(!b) return; LEQ_FILTRO = b.dataset.leqF; try{ localStorage.setItem("equiper-leq-filtro", LEQ_FILTRO); }catch(x){} renderLeq(); });
 function resumoLeqParte(){ const L = leqLista(); if(!L.length) return null; return {det:`${L.reduce((a,g)=>a+g.itens.length,0)} item(ns) · ${L.length} sistema(s)`, ok:true}; }
 function relLeq(){
   const M = S.hid, S2 = secoes(), sec = S2.sec;
   return `<div class="r">${relCarimbo("Todos os dimensionamentos desta obra", "", "00", "Instalações", "Lista geral de equipamentos")}
     ${sec("Identificação", relIdent(M))}
-    ${sec("Equipamentos", htmlLeq(leqLista(), true))}
+    ${sec(LEQ_FILTRO==="tudo" ? "Equipamentos e acessórios" : LEQ_NOME[LEQ_FILTRO], htmlLeq(leqFiltrar(leqLista(), LEQ_FILTRO), true))}
     ${relAssinatura(M)}</div>`;
 }
 
