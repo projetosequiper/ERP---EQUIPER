@@ -11240,6 +11240,8 @@ function expAuxProjDe(D){
       txt: `elevatória de esgoto ${expAuxFmt(qls, 2)} L/s (${expAuxFmt(qls * 3.6, 2)} m³/h), desnível ${expAuxFmt(Hg, 1)} m + perda ${expAuxFmt(hf, 1)} m no recalque${e.bomba ? ' · bomba ' + String(e.bomba).toUpperCase() : ''}` }); });
   return r;
 }
+// 15/12: só conta o tipo de gás que alguém escolheu no dimensionamento (enquanto ninguém escolhe, ele fica "a definir" e gas.gas é só o padrão GN)
+const expAuxGasDef = D => { const G = (D || {}).gas; return !!G && /^(GN|GLP)$/.test(G.gas) && (G.gas === 'GLP' || !!G.definido || (G.trechos || []).length > 0 || (G.pontos || []).length > 0); };
 async function expAuxDoProjeto(pid){
   if(typeof pisDimsDoCliente !== 'function') return {};
   let L = []; try{ L = await pisDimsDoCliente(pid, true); }catch(e){}
@@ -11251,7 +11253,7 @@ async function expAuxDoProjeto(pid){
     if(typeof pisTemPiscina === 'function' && pisTemPiscina(D)){ const C = pisCorposDe(D.pis || {}, na);
       if(C.length) I.push({ k: 'pis', ic: '🏊', t: 'Piscina: ' + C.map(c => String((PIS_TIPOS.find(x => x[0] === c.tipo) || [, "corpo d'água"])[1]).toLowerCase() + (pisN(c.vol) > 0 ? ' ' + expAuxFmt(pisN(c.vol)) + ' m³' : '')).join(' + '),
         vai: 'aba Piscina, com as medidas, o volume e as condições (cobertura, local, temperatura)' }); }
-    if(D.gas && /^(GN|GLP)$/.test(D.gas.gas) && !na.gas) I.push({ k: 'gas', ic: '⛽', t: 'Tipo de gás: ' + (D.gas.gas === 'GN' ? 'GN (gás natural)' : 'GLP'), vai: 'aquecedores a gás e boiler já com esse gás' });
+    if(expAuxGasDef(D) && !na.gas) I.push({ k: 'gas', ic: '⛽', t: 'Tipo de gás: ' + (D.gas.gas === 'GN' ? 'GN (gás natural)' : 'GLP'), vai: 'aquecedores a gás e boiler já com esse gás' });
     const R = expAuxProjDe(D);
     R.G.forEach((g, i) => I.push({ k: 'G' + i, ic: '🔥', t: 'Aquecedor a gás: ' + g.txt, vai: `nova aba Aquecedor a gás${g.obs ? ' "' + g.obs + '"' : ''}, com esse modelo já escolhido (a quantidade sai da conta dos banhos)` }));
     R.D.forEach((x, i) => I.push({ k: 'D' + i, ic: '💧', t: (x.obs && x.obs !== 'elevatória de esgoto' ? x.obs.replace(/ · elevatória de esgoto$/, '') + ': ' + x.txt : x.txt.charAt(0).toUpperCase() + x.txt.slice(1)),
@@ -11282,7 +11284,7 @@ async function expAuxDoProjeto(pid){
   const D = esc1.dados || {}, na = D.naoAplica || {}, A = { doDim: { id: esc1.id, nome: nomeDe(esc1) } };
   if(marc.has('pis') && typeof pisTemPiscina === 'function' && pisTemPiscina(D)){ const P = D.pis || {}, C = pisCorposDe(P, na);
     if(C.length){ A.piscina = true; A.pi = { corpos: C, P: pisCondDe(P), r: {}, dim: { id: esc1.id, obra: esc1.obra_id } }; A.aba = 'Pi'; } }
-  if(marc.has('gas') && D.gas && /^(GN|GLP)$/.test(D.gas.gas) && !na.gas) A.gas = D.gas.gas;
+  if(marc.has('gas') && expAuxGasDef(D) && !na.gas) A.gas = D.gas.gas;
   const R0 = expAuxProjDe(D), R = { G: R0.G.filter((x, i) => marc.has('G' + i)), D: R0.D.filter((x, i) => marc.has('D' + i)) }; if(R.G.length || R.D.length){ A._proj = R; if(R.G.length) A.aquec = true; if(R.D.length) A.drenagem = true; if(!A.aba) A.aba = R.G.length ? 'G' : 'D'; }
   return A;
 }

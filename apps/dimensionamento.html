@@ -648,6 +648,8 @@ body.m-inicio .lat-atual{visibility:hidden}
 .modulo.na > :not(h1):not(.sub):not(.mod-na):not(.gas-topo){display:none}
 /* 14/12: Gás num item só do menu — tipo de gás da obra (GN / GLP / não terá) e, na obra GLP, as abas casa de gás · tubulação */
 .gas-topo{display:flex;flex-direction:column;gap:8px;margin:0 0 20px;padding:10px 12px;border:1px solid var(--cinza-2);border-radius:3px;background:var(--cinza-1)}
+.modulo.gas-indef > :not(.gas-topo){display:none}
+.gas-indef-msg{margin:2px 0 0;font-size:14px;color:var(--cinza-4)}
 .gas-linha{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
 .gas-linha small{min-width:122px;color:var(--cinza-4);font-size:13px;font-weight:600}
 .chave[hidden],label.campo[hidden]{display:none!important}
@@ -2230,7 +2232,7 @@ function estadoNovo(){
     esg:{predio:0, solo:3, n:5, limpeza:1, temp:20, perc:"", agua:"", aguaPct:80, mistas:[],
       cg:{on:false, modelo:"auto", qtd:1, crit:"eq", coz:1}, fs:{modelo:"auto", qtd:1}, fa:{modelo:"auto", qtd:1},
       su:{tipo:1, h:3, hv:"", d:2, l:3, n:2, dist:"", man:""}, respId:"", resp:"", crea:"", doc:"", rev:"00", obs:""},
-    gas:{gas:"GN", material:"cobre", classe:"E", L:20,
+    gas:{gas:"GN", definido:false, material:"cobre", classe:"E", L:20,
       pontos:[], trechos:[], modelo:2, pavMedidor:0, pavNomes:{}, respId:"", resp:"", crea:"", doc:"", rev:"00", obs:""},
     hid:{pav:[{id:"p0", nome:"Térreo", cota:0},{id:"p1", nome:"1º pav.", cota:3}], dcalc:"interno", vmax:3, dmin:20, pmaxEst:400, els:[], tubos:[], respId:"", resp:"", crea:"", doc:"", rev:"00", obs:""},
     cmx:{tensao:127, curva:"C", metodo:"B1", agrup:1, capac:true, smin:1.5, circs:[{nome:"C1", tipo:"mn", tensao:"", disj:"", curva:"", comp:""}], respId:"", resp:"", crea:"", doc:"", rev:"00", obs:""},
@@ -2250,18 +2252,21 @@ function estadoNovo(){
    Por dentro continuam as duas partes (gas e cgl: relatório, revisões, Visão da obra, edificações); a casa de gás só se aplica em obra GLP.
    O tipo sai de gas.gas ("GN"/"GLP") e dos "não se aplica": os dois marcados = obra sem gás.
    Obras de antes: casa de gás preenchida e tubulação vazia (ou marcada como não se aplica) = GLP (o padrão do tipo era GN).
-   Escolher GN marca a casa de gás como "não se aplica": é isso que impede a regra acima de voltar a obra para GLP. */
+   Escolher GN marca a casa de gás como "não se aplica": é isso que impede a regra acima de voltar a obra para GLP.
+   15/12 (Júlio): "enquanto a gente não abrir o dimensionamento de gás, ele tem que vir a definir. a gente escolhe GLP ou GN quando abrir
+   o dimensionamento pela primeira vez": gasTipo = "" (a definir) até alguém escolher. gas.gas continua "GN" por baixo (as contas usam o PCS);
+   quem diz que foi escolhido é gas.definido (ou a tubulação já ter trechos/pontos, nas obras de antes). */
 function gasTipo(d){
   d = d || S; const na = d.naoAplica || {}, g = d.gas || {}, c = d.cgl || {};
   const casa = Array.isArray(c.itens) && c.itens.length > 0, rip = (g.trechos||[]).length > 0 || (g.pontos||[]).length > 0;
   if(na.gas && na.cgl) return "sem";
   const glp = g.gas==="GLP" || (!na.cgl && casa && (!rip || !!na.gas));
   if(na.gas && !glp) return "sem";                  // "Esta obra não terá instalação de gás" (antes da tela única)
-  return glp ? "GLP" : "GN";
+  return glp ? "GLP" : (g.definido || rip) ? "GN" : "";   // "" = a definir
 }
 function gasNA(d){                                   // os "não se aplica" das duas partes, conforme o tipo
   const t = gasTipo(d), na = (d || S).naoAplica || {};
-  return t==="sem" ? {gas:true, cgl:true} : t==="GN" ? {gas:false, cgl:true} : {gas:!!na.gas, cgl:false};
+  return t==="sem" ? {gas:true, cgl:true} : t==="GLP" ? {gas:!!na.gas, cgl:false} : {gas:false, cgl:true};   // GN e a definir: casa de gás fora
 }
 function gasNormalizar(d){
   if(!d || !d.gas) return d;
@@ -3693,8 +3698,10 @@ function renderGasTopo(){
   const bt = (v, txt) => `<button type="button" class="inst-tab ${t===v?"on":""}" data-gas-tipo="${v}" aria-pressed="${t===v}">${txt}</button>`;
   const ab = (m, txt) => `<button type="button" class="inst-tab ${S.modulo===m?"on":""}" data-gas-aba="${m}" aria-pressed="${S.modulo===m}">${txt}</button>`;
   const html = `<div class="gas-linha"><small>Gás desta obra</small>${bt("GN", "Gás natural (GN)")}${bt("GLP", "GLP")}${bt("sem", "Não terá gás")}</div>`
-    + (glp ? `<div class="gas-linha"><small>Dimensionamentos</small>${ab("cgl", "Casa de gás")}${ab("gas", "Tubulação (RIP)")}</div>` : "");
+    + (glp ? `<div class="gas-linha"><small>Dimensionamentos</small>${ab("cgl", "Casa de gás")}${ab("gas", "Tubulação (RIP)")}</div>` : "")
+    + (t==="" ? `<p class="gas-indef-msg"><b>Gás a definir.</b> Escolha o gás desta obra: <b>GN</b> mostra só a tubulação (RIP); <b>GLP</b> mostra a casa de gás e a tubulação.</p>` : "");
   document.querySelectorAll("[data-gas-topo]").forEach(el=>{ if(el.innerHTML!==html) el.innerHTML = html; });
+  document.querySelectorAll("#mod-gas, #mod-cgl").forEach(el=>el.classList.toggle("gas-indef", t===""));   // 15/12: a definir = só a escolha do gás
   const lb = $("g-na-lb"); if(lb) lb.hidden = !glp;
 }
 async function gasEscolherTipo(t){
@@ -3705,7 +3712,7 @@ async function gasEscolherTipo(t){
   if(at==="GLP" && casa && !(await caixaConfirmar(`A casa de gás desta obra (${casa} equipamento${casa>1?"s":""}) sai do relatório. Os dados ficam guardados e voltam se escolher GLP de novo.`, {ok:"Mudar"}))) return;
   if(t==="sem" && rip && !(await caixaConfirmar("A tubulação de gás desta obra sai do relatório. Os dados ficam guardados e voltam se escolher GN ou GLP de novo.", {ok:"Mudar"}))) return;
   if(t==="sem"){ S.naoAplica.gas = true; S.naoAplica.cgl = true; }
-  else { S.gas.gas = t; S.naoAplica.gas = false; S.naoAplica.cgl = t!=="GLP"; $("g-gas").value = t; renderGasListas(); }
+  else { S.gas.gas = t; S.gas.definido = true; S.naoAplica.gas = false; S.naoAplica.cgl = t!=="GLP"; $("g-gas").value = t; renderGasListas(); }
   aplicarNA(); trocarModulo(t==="GLP" ? "cgl" : "gas"); window.scrollTo({top:0});
   aviso(t==="sem" ? "Obra sem gás: o gás não entra no relatório." : t==="GLP" ? "Obra GLP: casa de gás e tubulação (calculada em GLP)." : "Obra GN: só a tubulação (calculada em gás natural).");
 }
@@ -13883,7 +13890,8 @@ function levCandidatos(){
   if(cx==="Sim" || cx==="Não") add({mod:"res", rot:"Caixa d'água superior", novo:cx==="Sim", novoTxt:cx==="Sim" ? "tem caixa superior" : "não tem caixa superior", atual:!!S.res.superior, atualTxt:S.res.superior ? "com caixa superior" : "sem caixa superior", vazio:false, aplicar:v=>{ S.res.superior = v; }});
   // gás
   const gt = levV("gas.forn","tipo"), gv = /^GN/.test(gt) ? "GN" : /^GLP/.test(gt) ? "GLP" : "";
-  if(gv) add({mod:"gas", rot:"Tipo de gás", novo:gv, novoTxt:gv, atual:S.gas.gas, atualTxt:S.gas.gas || "—", vazio:false, aplicar:v=>{ S.gas.gas = v; }});
+  if(gv){ const at = gasTipo(S)==="" ? "" : S.gas.gas;   // 15/12: obra com o gás a definir
+    add({mod:"gas", rot:"Tipo de gás", novo:gv, novoTxt:gv, atual:at, atualTxt:at || "a definir", vazio:false, aplicar:v=>{ S.gas.gas = v; S.gas.definido = true; }}); }
   return L;
 }
 function levFaixas(){
