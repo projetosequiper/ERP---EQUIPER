@@ -835,6 +835,11 @@ table.r-t{width:100%;border-collapse:collapse;font-size:8.8pt;break-inside:auto}
       <div class="nav-sub">
         <button class="nav-it nsub" type="button" data-mod="hid">Água fria</button>
         <button class="nav-it nsub" type="button" data-mod="res">Reservatórios</button>
+        <button class="nav-it nsub" type="button" data-mod="prs">Pressurização</button>
+        <button class="nav-it nsub" type="button" data-mod="aqc">Aquecimento</button>
+        <button class="nav-it nsub" type="button" data-mod="rcl">Recalque</button>
+        <button class="nav-it nsub" type="button" data-mod="drn">Drenagem</button>
+        <button class="nav-it nsub" type="button" data-mod="sau">Sauna</button>
       </div>
     </div>
     <div class="nav-g" data-g="esg">
@@ -868,6 +873,7 @@ table.r-t{width:100%;border-collapse:collapse;font-size:8.8pt;break-inside:auto}
         <button class="nav-it nsub" type="button" data-mod="pls">Lista de equipamentos</button>
       </div>
     </div>
+    <button class="nav-it" type="button" data-mod="leq" title="Todos os equipamentos dos dimensionamentos desta obra"><i aria-hidden="true">EQP</i>Lista geral de equipamentos</button>
   </nav>
   <div class="lat-obra" id="lat-obra"></div>
   <div class="lat-arq">
@@ -1354,6 +1360,31 @@ table.r-t{width:100%;border-collapse:collapse;font-size:8.8pt;break-inside:auto}
         <label class="campo c6">Observações<textarea id="r-obs" placeholder="Opcional. Aparece no relatório impresso, uma observação por linha."></textarea></label>
       </div>
     </section>
+  </section>
+
+  <!-- ================= HIDRÁULICA · PRESSURIZAÇÃO / AQUECIMENTO / RECALQUE / DRENAGEM / SAUNA (15/12) ================= -->
+  <section class="modulo" id="mod-hx" hidden>
+    <h1 id="hx-tit">Hidráulica</h1>
+    <p class="sub" id="hx-sub"></p>
+    <div class="mod-na"><label class="chave"><input type="checkbox" id="hx-na" data-na="prs"> <span id="hx-na-txt">Esta obra não terá este dimensionamento</span></label>
+      <p class="mod-na-msg">Marcado como <b>não se aplica</b> nesta obra. O dimensionamento não entra no relatório nem na lista geral de equipamentos. Desmarque para voltar a dimensionar.</p></div>
+    <div id="hx-lista"></div>
+    <button class="add" type="button" id="hx-add">Adicionar outro sistema (outro local ou uso)</button>
+    <section class="bloco-dados" style="margin-top:28px">
+      <h2>Documento</h2>
+      <div class="grade">
+        <label class="campo c2">Responsável técnico<select id="hx-resp"></select><button type="button" class="lnk lnk-tec" data-ir-tecnicos>cadastrar ou editar técnicos</button></label>
+        <label class="campo c2">Nº do documento<input id="hx-doc" autocomplete="off"></label>
+        <label class="campo c2">Revisão<input id="hx-rev" autocomplete="off" placeholder="00"></label>
+        <label class="campo c6">Observações<textarea id="hx-obs" placeholder="Opcional. Aparece no relatório impresso, uma observação por linha."></textarea></label>
+      </div>
+    </section>
+  </section>
+  <!-- ================= LISTA GERAL DE EQUIPAMENTOS (15/12) ================= -->
+  <section class="modulo" id="mod-leq" hidden>
+    <h1>Lista geral de equipamentos</h1>
+    <p class="sub">Todos os equipamentos dos dimensionamentos desta obra: pressurização, aquecimento, recalque, drenagem, sauna e piscina. Embaixo, o total de cada equipamento.</p>
+    <section class="etapas"><article class="etapa"><div class="num">1</div><div><div class="etapa-cab"><h3>Equipamentos</h3></div><div id="leq-res"></div></div></article></section>
   </section>
 
   <!-- ================= ELÉTRICA · CÁLCULO DE DEMANDA ================= -->
@@ -2227,8 +2258,10 @@ const kcalCat = c => ({kgn: num(c.gn)*PCS.GN/60, kglp: num(c.glp)*PCS.GLP/60});
 
 function estadoNovo(){
   return {
-    v:2, id:uid(), modulo:"esgoto", inst:{}, naoAplica:{esgoto:false, est:false, gas:false, plu:false, hid:false, res:false, ele:false, cmx:false, dem:false, ali:false, icc:false, rsk:false, elv:false, cgl:false, paq:false, pfi:false, pcl:false, phi:false},
+    v:2, id:uid(), modulo:"esgoto", inst:{}, naoAplica:{esgoto:false, est:false, gas:false, plu:false, hid:false, res:false, ele:false, cmx:false, dem:false, ali:false, icc:false, rsk:false, elv:false, cgl:false, paq:false, pfi:false, pcl:false, phi:false, prs:false, aqc:false, rcl:false, drn:false, sau:false},
     obra:{cliente:"", endereco:"", resp:"", crea:"", local:"", clienteIdExterno:""},
+    prs:{sis:[], respId:"", resp:"", crea:"", doc:"", rev:"00", obs:""}, aqc:{sis:[], respId:"", resp:"", crea:"", doc:"", rev:"00", obs:""}, rcl:{sis:[], respId:"", resp:"", crea:"", doc:"", rev:"00", obs:""},
+    drn:{sis:[], respId:"", resp:"", crea:"", doc:"", rev:"00", obs:""}, sau:{sis:[], respId:"", resp:"", crea:"", doc:"", rev:"00", obs:""},
     esg:{predio:0, solo:3, n:5, limpeza:1, temp:20, perc:"", agua:"", aguaPct:80, mistas:[],
       cg:{on:false, modelo:"auto", qtd:1, crit:"eq", coz:1}, fs:{modelo:"auto", qtd:1}, fa:{modelo:"auto", qtd:1},
       su:{tipo:1, h:3, hv:"", d:2, l:3, n:2, dist:"", man:""}, respId:"", resp:"", crea:"", doc:"", rev:"00", obs:""},
@@ -2289,13 +2322,14 @@ function migrar(o){
     e.usado = campos.some(k=>e[k]!==undefined && String(e[k])!==String(d[k])) || !!(e.cg&&e.cg.on);
   }
   const r = {
-    v:2, id: o.id || uid(), modulo: ["gas","cgl","plu","hid","res","est","ele","cmx","dem","ali","icc","rsk","elv","paq","pfi","pcl","phi","pls"].includes(o.modulo) ? o.modulo : "esgoto",
+    v:2, id: o.id || uid(), modulo: ["gas","cgl","plu","hid","res","est","ele","cmx","dem","ali","icc","rsk","elv","paq","pfi","pcl","phi","pls","prs","aqc","rcl","drn","sau","leq"].includes(o.modulo) ? o.modulo : "esgoto",
     naoAplica: {...b.naoAplica, ...(o.naoAplica||{})},
     inst: (o.inst && typeof o.inst==="object") ? o.inst : {},
     plu:{...b.plu, ...lim(o.plu)},
     est:{...b.est, ...lim(o.est)},
     ele:{...b.ele, ...lim(o.ele)},
     res:{...b.res, ...lim(o.res)},
+    ...Object.fromEntries(["prs","aqc","rcl","drn","sau"].map(k=>{ const x = {...b[k], ...lim(o[k])}; if(!Array.isArray(x.sis)) x.sis = []; return [k, x]; })),
     cmx:{...b.cmx, ...lim(o.cmx)},
     cgl:{...b.cgl, ...lim(o.cgl)},
     dem:(()=>{ const d = {...b.dem, ...lim(o.dem)}; if(!Array.isArray(d.quadros) || !d.quadros.length) d.quadros = clone(b.dem.quadros); return d; })(),
@@ -2336,15 +2370,16 @@ function nomePDF(){
 }
 function atualizarTitulo(){ try{ document.title = OBRA_INTEIRA ? `${(S.obra.cliente||"").trim() || "Sem cliente"}_Memórias de cálculo`.replace(/[\\/:*?"<>|]+/g, "-") : nomePDF(); }catch(e){} }
 let OBRA_INTEIRA = false;
-const relDeBase = m => m==="gas" ? relGas() : m==="plu" ? relPluvial() : m==="hid" ? relHid() : m==="est" ? relEst() : m==="ele" ? relEle() : PIS_PARTES[m] ? relPis() : m==="res" ? relRes() : m==="cmx" ? relCmx() : m==="cgl" ? relCgl() : m==="dem" ? relDem() : m==="ali" ? relAli() : m==="icc" ? relIcc() : m==="rsk" ? relRsk() : m==="elv" ? relElv() : relEsgoto();
+const relDeBase = m => HX_MOD[m] ? relHx(m) : m==="leq" ? relLeq() : m==="gas" ? relGas() : m==="plu" ? relPluvial() : m==="hid" ? relHid() : m==="est" ? relEst() : m==="ele" ? relEle() : PIS_PARTES[m] ? relPis() : m==="res" ? relRes() : m==="cmx" ? relCmx() : m==="cgl" ? relCgl() : m==="dem" ? relDem() : m==="ali" ? relAli() : m==="icc" ? relIcc() : m==="rsk" ? relRsk() : m==="elv" ? relElv() : relEsgoto();
 const relDe = m => relComAprov(m, relDeBase(m));
 // todas as memórias da obra num PDF só (cada dimensionamento e cada edificação começa numa página)
 function htmlObraInteira(){
-  const ordem = ["hid","res","esgoto","est","elv","gas","cgl","plu","rsk","dem","ali","icc","cmx","ele","paq","pfi","pcl","phi"];
+  const ordem = ["hid","res","prs","aqc","rcl","drn","sau","esgoto","est","elv","gas","cgl","plu","rsk","dem","ali","icc","cmx","ele","paq","pfi","pcl","phi","pls","leq"];
   const itens = resumoObra(S).filter(r=>!S.naoAplica?.[r.mod]).sort((a,b)=>ordem.indexOf(a.mod)-ordem.indexOf(b.mod));
   // lista de equipamentos da piscina: uma por piscina que tenha alguma parte dimensionada
   const pis = itens.filter(r=>HIST_CHAVE[r.mod]==="pis"); const vistos = new Set();
   pis.forEach(r=>{ const k = r.inst||"_"; if(!vistos.has(k)){ vistos.add(k); itens.push({...r, mod:"pls"}); } });
+  if(itens.length && leqLista().length) itens.push({mod:"leq"});   // 15/12: lista geral de equipamentos no fim
   if(!itens.length) return "";
   const pags = [], sumario = [];
   itens.forEach(r=>{
@@ -2354,7 +2389,7 @@ function htmlObraInteira(){
       if(r.inst && S2.inst?.[k] && r.inst!==S2.inst[k].ativo){ const it = S2.inst[k].lista.find(x=>x.id===r.inst); if(it){ const at = S2.inst[k].lista.find(x=>x.id===S2.inst[k].ativo); if(at && !at.dados) at.dados = clone(S2[k]); S2[k] = instNormalizar(k, it.dados || estadoNovo()[k]); S2.inst[k].ativo = r.inst; } }
       S2.modulo = r.mod; S = S2;
       pags.push(`<div class="r-pag">${relDe(r.mod)}</div>`);
-      sumario.push(`<tr><td>${esc(NOME_MOD[r.mod]||r.mod)}${r.instNome?` · ${esc(r.instNome)}`:""}</td><td>${r.mod==="pls" ? "lista de equipamentos" : esc(r.det||"")}</td></tr>`);
+      sumario.push(`<tr><td>${esc(NOME_MOD[r.mod]||r.mod)}${r.instNome?` · ${esc(r.instNome)}`:""}</td><td>${r.mod==="pls" || r.mod==="leq" ? "lista de equipamentos" : esc(r.det||"")}</td></tr>`);
     } finally { S = bak; }
   });
   const capa = `<div class="r r-capa"><img src="${$("logo-img")?.src||""}" alt="Equiper" class="r-capa-logo"><h1>Memórias de cálculo</h1>
@@ -3579,6 +3614,7 @@ function trocarModulo(m){
   if(m==="cgl" && gasTipo(S)!=="GLP") m = "gas";      // 14/12: casa de gás só em obra GLP
   S.modulo = m;
   if(typeof marcarNav==="function") marcarNav();
+  $("mod-hx").hidden = !HX_MOD[m]; $("mod-leq").hidden = m!=="leq";
   $("mod-esgoto").hidden = m!=="esgoto"; $("mod-gas").hidden = m!=="gas"; $("mod-plu").hidden = m!=="plu"; $("mod-hid").hidden = m!=="hid"; $("mod-est").hidden = m!=="est"; $("mod-ele").hidden = m!=="ele"; $("mod-pis").hidden = !PIS_PARTES[m]; $("mod-res").hidden = m!=="res"; $("mod-cmx").hidden = m!=="cmx"; $("mod-dem").hidden = m!=="dem"; $("mod-ali").hidden = m!=="ali"; $("mod-rsk").hidden = m!=="rsk"; $("mod-icc").hidden = m!=="icc"; $("mod-elv").hidden = m!=="elv"; $("mod-cgl").hidden = m!=="cgl";
   if(m==="cmx") atualizarCmx();
   if(m==="cgl") renderCgl();
@@ -3589,6 +3625,8 @@ function trocarModulo(m){
   if(m==="icc") preencherIcc();
   if(m==="elv") preencherElv();
   if(m==="res") renderRes();
+  if(HX_MOD[m]) renderHx();
+  if(m==="leq") renderLeq();
   if(PIS_PARTES[m]) renderPis();
   if(m==="est") renderEst();
   if(m==="ele") atualizarEle();
@@ -3602,6 +3640,11 @@ function trocarModulo(m){
 function resumo(){
   if(S.naoAplica?.[S.modulo]){ $("resumo").innerHTML = `<span class="pilula">Não se aplica</span>`; return; }
   let itens;
+  if(HX_MOD[S.modulo] || S.modulo==="leq"){
+    const r = S.modulo==="leq" ? resumoLeqParte() : resumoHxParte(S.modulo), t = S.modulo==="leq" ? "Equipamentos" : HX_MOD[S.modulo].t;
+    $("resumo").innerHTML = r ? `<span class="pilula ${r.ok?"":"falha"}">${t}</span><span class="rotulo">${esc(r.det)}</span>` : `<span class="pilula">${t}</span><span class="rotulo">${S.modulo==="leq" ? "nenhum equipamento ainda" : "informe os dados ou envie do Express"}</span>`;
+    return;
+  }
   if(S.modulo==="cmx"){
     const r = resumoCmxParte();
     $("resumo").innerHTML = r ? `<span class="pilula ${r.ok?"":"falha"}">Circuitos</span><span class="rotulo">${r.det}</span>` : `<span class="pilula">Circuitos</span><span class="rotulo">informe disjuntor e comprimento</span>`;
@@ -3681,9 +3724,10 @@ function resumo(){
 }
 function aplicarNA(){
   gasNormalizar(S);                                   // 14/12: os "não se aplica" do gás seguem o tipo (GN / GLP / sem gás)
-  ["esgoto","est","gas","cgl","plu","hid","res","ele","cmx","dem","ali","icc","rsk","elv","paq","pfi","pcl","phi","pls"].forEach(m=>{
+  ["esgoto","est","gas","cgl","plu","hid","res","ele","cmx","dem","ali","icc","rsk","elv","paq","pfi","pcl","phi","pls","prs","aqc","rcl","drn","sau"].forEach(m=>{
     const na = !!S.naoAplica?.[m];
     if(PIS_PARTES[m]){ if(S.modulo===m) $("mod-pis").classList.toggle("na", na); }
+    else if(HX_MOD[m]){ if(S.modulo===m){ $("mod-hx").classList.toggle("na", na); const c = $("hx-na"); c.dataset.na = m; c.checked = na; } document.querySelectorAll(`.nav-it[data-mod="${m}"]`).forEach(b=>b.classList.toggle("nav-na", na)); return; }
     else $("mod-"+m).classList.toggle("na", na);
     const cb = document.querySelector(`[data-na="${m}"]`); if(cb) cb.checked = na;
     document.querySelectorAll(`.nav-it[data-mod="${m}"]`).forEach(b=>b.classList.toggle("nav-na", na));
@@ -3721,7 +3765,7 @@ function abrirVisaoObra(){
   let ov = $("visao-obra");
   if(!ov){ ov = document.createElement("div"); ov.id = "visao-obra"; ov.className = "vo-ov"; document.body.appendChild(ov);
     ov.addEventListener("click", e=>{ if(e.target===ov) ov.hidden = true; }); }
-  const ordem = ["hid","res","esgoto","est","elv","gas","cgl","plu","rsk","dem","ali","icc","cmx","ele","paq","pfi","pcl","phi"];
+  const ordem = ["hid","res","prs","aqc","rcl","drn","sau","esgoto","est","elv","gas","cgl","plu","rsk","dem","ali","icc","cmx","ele","paq","pfi","pcl","phi"];
   let st = {}; try{ st = statusObra(S); }catch(e){}
   const na = S.naoAplica || {};
   const dois = n => String(n).padStart(2,"0");
@@ -3805,11 +3849,12 @@ function lerArquivo(f){
 }
 
 function ligar(){
+  ligarHx();
   // Obra
   for(const k of ["cliente","endereco"]) $(k).addEventListener("input", e=>{ S.obra[k]=e.target.value; salvar(); });
   $("local").addEventListener("input", e=>{ try{ localStorage.setItem("equiper-local-emissao", e.target.value); }catch(err){} });
 
-  addEventListener("hashchange", ()=>{ const m = location.hash.slice(1); if(["gas","cgl","esgoto","plu","hid","res","est","ele","cmx","dem","ali","icc","rsk","elv","paq","pfi","pcl","phi","pls"].includes(m)){ fecharClientes(); trocarModulo(m); } else if(m==="clientes") abrirClientes(); else if(m==="tecnicos") abrirTecnicos(); else if(m==="conferencia"){ abrirTecnicos(); renderConferencia(true); $("conf")?.scrollIntoView(); } });
+  addEventListener("hashchange", ()=>{ const m = location.hash.slice(1); if(["gas","cgl","esgoto","plu","hid","res","est","ele","cmx","dem","ali","icc","rsk","elv","paq","pfi","pcl","phi","pls","prs","aqc","rcl","drn","sau","leq"].includes(m)){ fecharClientes(); trocarModulo(m); } else if(m==="clientes") abrirClientes(); else if(m==="tecnicos") abrirTecnicos(); else if(m==="conferencia"){ abrirTecnicos(); renderConferencia(true); $("conf")?.scrollIntoView(); } });
 
   // Esgoto
   const E = () => S.esg;
@@ -4001,8 +4046,8 @@ function ligar(){
    CLIENTES: cadastro de clientes e obras (com todos os dimensionamentos)
    ===================================================================== */
 const CHAVE_BIB = "equiper-clientes-v1";
-const ABREV = {hid:"HID", res:"HID", esgoto:"ESG", est:"ESG", elv:"ESG", gas:"GÁS", cgl:"GÁS", plu:"PLU", ele:"ELE", cmx:"ELE", dem:"ELE", ali:"ELE", icc:"ELE", rsk:"ELE", paq:"PIS", pfi:"PIS", pcl:"PIS", phi:"PIS"};
-const NOME_MOD = {hid:"Hidráulica · água fria", res:"Hidráulica · reservatórios", esgoto:"Esgoto · tratamento", est:"Esgoto · tubulação", elv:"Esgoto · elevatória", gas:"Tubulação de gás - RIP", cgl:"Gás · casa de gás (GLP)", plu:"Água pluvial", ele:"Elétrica · eletrodutos", cmx:"Elétrica · comprimento de circuitos", dem:"Elétrica · cálculo de demanda", ali:"Elétrica · alimentadores", icc:"Elétrica · Icc presumida", rsk:"Elétrica · análise de risco (SPDA)", paq:"Piscina · aquecimento", pfi:"Piscina · filtração", pcl:"Piscina · gerador de cloro", phi:"Piscina · hidromassagem", pls:"Piscina · lista de equipamentos"};
+const ABREV = {hid:"HID", res:"HID", prs:"HID", aqc:"HID", rcl:"HID", drn:"HID", sau:"HID", esgoto:"ESG", est:"ESG", elv:"ESG", gas:"GÁS", cgl:"GÁS", plu:"PLU", ele:"ELE", cmx:"ELE", dem:"ELE", ali:"ELE", icc:"ELE", rsk:"ELE", paq:"PIS", pfi:"PIS", pcl:"PIS", phi:"PIS"};
+const NOME_MOD = {hid:"Hidráulica · água fria", res:"Hidráulica · reservatórios", prs:"Hidráulica · pressurização", aqc:"Hidráulica · aquecimento", rcl:"Hidráulica · recalque", drn:"Hidráulica · drenagem", sau:"Hidráulica · sauna", leq:"Lista geral de equipamentos", esgoto:"Esgoto · tratamento", est:"Esgoto · tubulação", elv:"Esgoto · elevatória", gas:"Tubulação de gás - RIP", cgl:"Gás · casa de gás (GLP)", plu:"Água pluvial", ele:"Elétrica · eletrodutos", cmx:"Elétrica · comprimento de circuitos", dem:"Elétrica · cálculo de demanda", ali:"Elétrica · alimentadores", icc:"Elétrica · Icc presumida", rsk:"Elétrica · análise de risco (SPDA)", paq:"Piscina · aquecimento", pfi:"Piscina · filtração", pcl:"Piscina · gerador de cloro", phi:"Piscina · hidromassagem", pls:"Piscina · lista de equipamentos"};
 const DISC = [{s:"HID", n:"Hidráulica", m:["hid","res"]}, {s:"ESG", n:"Esgoto sanitário", m:["esgoto","est","elv"]}, {s:"GÁS", n:"Gás", m:["gas","cgl"]}, {s:"PLU", n:"Água pluvial", m:["plu"]}, {s:"ELE", n:"Elétrica", m:["dem","ali","icc","rsk","ele","cmx"]}, {s:"PIS", n:"Piscina", m:["paq","pfi","pcl","phi"]}];
 function juntarSt(sts){ if(sts.every(v=>v==="na")) return "na"; const r = sts.filter(v=>v!=="na"); return r.includes("rev") ? "rev" : r.every(v=>v==="ok") ? "ok" : "pend"; }
 const chaveCliente = n => String(n||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").trim().toLowerCase().replace(/\s+/g," ");
@@ -4068,6 +4113,7 @@ function resumoObraBase(dados){
       out.push({mod:"gas", det:`${S.gas.gas} · ${S.gas.trechos.length} trecho(s), ${S.gas.pontos.length} ponto(s)${a && !a.erro ? ` · saída do medidor ${rotDiam(a.d)}` : ""}`, ok: res.length>0 && !res.some(r=>r.erro)});
     }
     { const r = resumoResParte(); if(r) out.push({mod:"res", det:r.det, ok:r.ok}); }
+    HX_ORDEM.forEach(m=>{ const r = resumoHxParte(m); if(r) out.push({mod:m, det:r.det, ok:r.ok}); });
     { const r = resumoCglParte(); if(r) out.push({mod:"cgl", det:r.det, ok:r.ok}); }
     { const r = resumoDemParte(); if(r) out.push({mod:"dem", det:r.det, ok:r.ok}); }
     { const r = resumoAliParte(); if(r) out.push({mod:"ali", det:r.det, ok:r.ok}); }
@@ -13176,9 +13222,176 @@ function ligarResp(){
 }
 
 /* =====================================================================
+   HIDRÁULICA · PRESSURIZAÇÃO, AQUECIMENTO, RECALQUE, DRENAGEM E SAUNA + LISTA GERAL DE EQUIPAMENTOS (15/12 · Júlio)
+   "em dimensionamento hidráulica, criar dimensionamento pressurização, aquecimento, recalque e drenagem, piscina já existe, cria sauna
+   e no final de dimensionamento criar lista geral de equipamentos". Os dados chegam do orçamento auxiliado do Express (card ao gerar ou
+   atualizar os orçamentos) e podem ser preenchidos ou corrigidos aqui. Cada módulo guarda uma lista de sistemas (S.<m>.sis):
+   { id, nome, ent:{…entradas}, eq:[{q, cod, desc, grupo}], nota, origem:{rascunho, orc, numero, em} }.
+   As contas são as mesmas do orçamento auxiliado (planilha de boiler da Equiper, vazão dos banhos, tempo de abastecimento, volume da sauna);
+   a escolha do modelo fica no Express (ele conhece preços e curvas) e aqui vale o equipamento listado, que pode ser editado.
+   ===================================================================== */
+const HX_SEL = {
+  apoio: [["gas","Aquecedor a gás"],["resist","Resistência elétrica"],["nenhum","Sem apoio"]],
+  gas: [["GN","GN (gás natural)"],["GLP","GLP"]],
+  pos: [["Vertical","Vertical"],["Horizontal","Horizontal"]],
+  tipoRc: [["Fora da caixa","Fora da caixa"],["Submersa","Submersa"]],
+  fase: [["","—"],["Mono","Monofásica"],["Trif","Trifásica"],["Todas","Indiferente"]],
+  tipoSa: [["Vapor","Vapor"],["Seca","Seca"]],
+  regiao: [["Quente","Quente"],["Fria","Fria"]]
+};
+const HX_MOD = {
+  prs: {t:"Pressurização", sub:"Bombas de pressurização pela vazão dos banhos ao mesmo tempo e pela pressão desejada.", doc:"MC-PRS",
+    campos:[["banhos","Banhos ao mesmo tempo",""],["vz","Vazão por banho","L/min"],["p","Pressão desejada","bar"]]},
+  aqc: {t:"Aquecimento", sub:"Água quente dos banhos: boiler (volume, quantos banhos atende), apoio a gás ou elétrico, solar e recirculação — contas da planilha de dimensionamento de boiler da Equiper.", doc:"MC-AQC",
+    campos:[["banhos","Banhos ao mesmo tempo",""],["vz","Vazão por banho","L/min"],["tempo","Tempo de banho","min"],["taf","Água fria","°C"],["taq","Água quente armazenada","°C"],["tmix","Temperatura do banho","°C"],
+      ["vol","Volume de cada boiler (0 = sem boiler)","L"],["qb","Quantidade de boilers",""],["pos","Posição do boiler","","pos"],["apoio","Apoio","","apoio"],["gas","Gás","","gas"],["solar","Coletores solares","un."],["recirc","Recirculação","","sn"]]},
+  rcl: {t:"Recalque", sub:"Bombas de recalque pela vazão e pela altura manométrica; com o volume da caixa, o tempo de abastecimento.", doc:"MC-REC",
+    campos:[["q","Vazão","m³/h"],["h","Altura manométrica","m"],["n","Bombas (com reserva)",""],["cx","Volume da caixa a encher","L"],["tipo","Instalação","","tipoRc"],["fase","Alimentação","","fase"]]},
+  drn: {t:"Drenagem", sub:"Bombas de drenagem pela vazão e pela altura manométrica.", doc:"MC-DRN",
+    campos:[["q","Vazão","m³/h"],["h","Altura manométrica","m"],["n","Bombas (com reserva)",""],["fase","Alimentação","","fase"]]},
+  sau: {t:"Sauna", sub:"Volume da sauna e o gerador (vapor ou seca) que atende esse volume na região.", doc:"MC-SAU",
+    campos:[["tipo","Tipo","","tipoSa"],["regiao","Região","","regiao"],["larg","Largura","m"],["comp","Comprimento","m"],["alt","Altura","m"],["vol","Volume (se já calculado)","m³"]]}
+};
+const HX_ORDEM = ["prs","aqc","rcl","drn","sau"];
+const hxNovo = () => ({id:uid(), nome:"", ent:{}, eq:[], nota:"", origem:null});
+const hxM = m => { const M = S[m] = S[m] || {sis:[]}; if(!Array.isArray(M.sis)) M.sis = []; return M; };
+const hxTem = m => hxM(m).sis.some(s => Object.values(s.ent||{}).some(v => v!=="" && v!=null && v!==false) || (s.eq||[]).length);
+/* as contas de cada sistema: linhas [rótulo, valor] para a tela e o relatório, e uma frase para o resumo */
+function hxConta(m, e){
+  e = e || {}; const L = [], n = k => num(e[k]);
+  if(m==="prs"){ const mix = n("banhos")*n("vz");
+    if(!(mix>0)) return {L, det:"", ok:false};
+    L.push(["Vazão de projeto", `${fmt(n("banhos"))} banho(s) × ${fmt(n("vz"),1)} L/min = <b>${fmt(mix,1)} L/min (${fmt(mix*0.06,2)} m³/h)</b>`]);
+    if(n("p")>0) L.push(["Pressão desejada", `${fmt(n("p"),1)} bar ≈ ${fmt(n("p")*10.2,1)} mca`]);
+    return {L, det:`${fmt(n("banhos"))} banho(s) · ${fmt(mix*0.06,2)} m³/h${n("p")>0?` a ${fmt(n("p"),1)} bar`:""}`, ok:true}; }
+  if(m==="aqc"){ const banhos=n("banhos"), vz=n("vz"), tempo=n("tempo"), taf=n("taf"), taq=n("taq"), tmix=n("tmix");
+    if(!(banhos>0 && vz>0)) return {L, det:"", ok:false};
+    const pq = taq>taf ? Math.max(0, Math.min(1, (tmix-taf)/(taq-taf))) : 1, mix = banhos*vz, aq = mix*pq, dT = Math.max(0, tmix-taf), dTq = Math.max(0, taq-taf);
+    const aqBanho = vz*tempo*pq, V = n("vol")*Math.max(1, n("qb")||1), temB = n("vol")>0, pl = e.modo!=="fisica";   // "planilha": a conta da planilha de boiler da Equiper (padrão do orçamento auxiliado)
+    L.push(["Água quente no banho", `(${fmt(tmix,1)} − ${fmt(taf,1)}) ÷ (${fmt(taq,1)} − ${fmt(taf,1)}) = ${fmt(pq*100,0)} %`]);
+    L.push(["Vazão de mistura", `${fmt(banhos)} × ${fmt(vz,1)} L/min = ${fmt(mix,1)} L/min · água quente ${fmt(aq,1)} L/min`]);
+    if(tempo>0) L.push(["Água quente por banho", `${fmt(vz,1)} L/min × ${fmt(tempo,1)} min × ${fmt(pq*100,0)} % = ${fmt(aqBanho,1)} L · ${fmt(banhos)} banho(s): ${fmt(aqBanho*banhos,0)} L`]);
+    let det = `${fmt(banhos)} banho(s) de ${fmt(vz,1)} L/min`, ok = true;
+    if(temB){ const vb = tempo>0 ? V/tempo : 0, atende = aqBanho>0 ? V/aqBanho : 0, kcal = Math.max(0, pl ? (mix - vb)*dT*pq*60 : (aq - vb)*dTq*60);
+      L.push(["Boiler", `${fmt(Math.max(1,n("qb")||1))} × ${fmt(n("vol"))} L = <b>${fmt(V)} L</b> (${fmt(vb,1)} L/min no tempo do banho) · atende <b>${fmt(atende,1)} banho(s)</b>`]);
+      if(e.apoio!=="nenhum") L.push(["Potência de apoio", pl ? `(${fmt(mix,1)} − ${fmt(vb,1)} L/min) × ${fmt(dT,1)} °C × ${fmt(pq*100,0)} % × 60 = <b>${fmt(kcal,0)} kcal/h</b>` : `(${fmt(aq,1)} − ${fmt(vb,1)} L/min) × ${fmt(dTq,1)} °C × 60 = <b>${fmt(kcal,0)} kcal/h</b>`]);
+      det += ` · boiler ${fmt(V)} L (atende ${fmt(atende,1)})`; ok = atende >= banhos - 1e-9 || e.apoio!=="nenhum"; }
+    else { const kcal = (pl ? aq : mix)*dT*60; L.push(["Potência do aquecedor de passagem", `${fmt(pl ? aq : mix,1)} L/min × ${fmt(dT,1)} °C × 60 = <b>${fmt(kcal,0)} kcal/h</b>`]); det += ` · ${fmt(kcal,0)} kcal/h`; }
+    if(n("solar")>0) L.push(["Solar", `${fmt(n("solar"))} coletor(es)`]);
+    return {L, det, ok}; }
+  if(m==="rcl" || m==="drn"){ const q = n("q"), h = n("h");
+    if(!(q>0 && h>0)) return {L, det:"", ok:false};
+    L.push(["Ponto de operação", `<b>${fmt(q,2)} m³/h a ${fmt(h,1)} m</b>${n("n")>0?` · ${fmt(n("n"))} bomba(s)`:""}`]);
+    if(m==="rcl" && n("cx")>0){ const min = Math.round(n("cx")/1000/q*60); L.push(["Tempo de abastecimento", `${fmt(n("cx"),0)} L ÷ ${fmt(q,2)} m³/h = <b>${min<60?min+" min":Math.floor(min/60)+" h"+(min%60?" "+(min%60)+" min":"")}</b>`]); }
+    return {L, det:`${fmt(q,2)} m³/h a ${fmt(h,1)} m`, ok:true}; }
+  if(m==="sau"){ const v = n("vol") > 0 ? n("vol") : n("larg")*n("comp")*n("alt");
+    if(!(v>0)) return {L, det:"", ok:false};
+    L.push(["Volume", n("vol")>0 ? `<b>${fmt(v,2)} m³</b>${e.volTxt?` (${esc(e.volTxt)})`:""}` : `${fmt(n("larg"),2)} × ${fmt(n("comp"),2)} × ${fmt(n("alt"),2)} m = <b>${fmt(v,2)} m³</b>`]);
+    return {L, det:`sauna ${String(e.tipo||"").toLowerCase()} · ${fmt(v,2)} m³`, ok:true}; }
+  return {L, det:"", ok:false};
+}
+function resumoHxParte(m){
+  const M = hxM(m), R = M.sis.map(s=>({s, c:hxConta(m, s.ent)})).filter(x=>x.c.det || (x.s.eq||[]).length);
+  if(!R.length) return null;
+  return {det: R.map(x=>(x.s.nome ? x.s.nome + ": " : "") + (x.c.det || `${x.s.eq.length} equipamento(s)`)).join(" · "), ok: R.every(x=>x.c.ok || (x.s.eq||[]).length)};
+}
+const hxValor = (k, v) => { const o = HX_SEL[k]; return o ? ((o.find(x=>x[0]===String(v??"")) || [,v])[1] || "—") : v; };
+function hxCampo(m, s, [k, rot, un, sel]){
+  const v = (s.ent||{})[k] ?? "";
+  if(sel==="sn") return `<label class="campo c2">${rot}<select data-hx-f="${k}"><option value="" ${v===""?"selected":""}>—</option><option value="sim" ${v==="sim"||v===true?"selected":""}>Sim</option><option value="nao" ${v==="nao"||v===false?"selected":""}>Não</option></select></label>`;
+  if(sel && (s.ent||{})[k]==null){ s.ent = s.ent || {}; s.ent[k] = HX_SEL[sel][0][0]; }   // a 1ª opção vale como escolhida
+  if(sel) return `<label class="campo c2">${rot}<select data-hx-f="${k}">${HX_SEL[sel].map(([a,b])=>`<option value="${esc(a)}" ${String(v)===a?"selected":""}>${esc(b)}</option>`).join("")}</select></label>`;
+  return `<label class="campo c2">${rot}${un?` <small>(${un})</small>`:""}<input data-hx-f="${k}" value="${esc(v)}" inputmode="decimal" autocomplete="off"></label>`;
+}
+function renderHx(){
+  const m = S.modulo, D = HX_MOD[m]; if(!D) return;
+  const M = hxM(m);
+  $("hx-tit").textContent = "Hidráulica · " + D.t.toLowerCase(); $("hx-sub").textContent = D.sub;
+  const cb = $("hx-na"); cb.dataset.na = m; cb.checked = !!S.naoAplica?.[m]; $("hx-na-txt").textContent = `Esta obra não terá dimensionamento de ${D.t.toLowerCase()}`;
+  if(!M.sis.length) M.sis.push(hxNovo());
+  $("hx-lista").innerHTML = M.sis.map((s, i)=>{ const c = hxConta(m, s.ent);
+    return `<section class="bloco-dados hx-sis" data-hx-i="${i}">
+      <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><h2 style="margin:0;flex:1">${esc(D.t)}${M.sis.length>1?` ${i+1}`:""}${s.nome?` · ${esc(s.nome)}`:""}</h2>
+        ${M.sis.length>1?`<button class="x" type="button" data-hx-rm aria-label="Remover este sistema" title="Remover este sistema">×</button>`:""}</div>
+      ${s.origem ? `<p class="fonte" style="margin:4px 0 0">Veio do orçamento auxiliado do Express${s.origem.numero?` · orçamento ${esc(String(s.origem.numero).padStart(6,"0"))}`:""}${s.origem.em?` · ${esc(new Date(s.origem.em).toLocaleDateString("pt-BR"))}`:""}.</p>` : ""}
+      <div class="grade" style="margin-top:10px"><label class="campo c6">Nome (local / uso)<input data-hx-f="nome" value="${esc(s.nome)}" placeholder="Ex.: casa principal, caseiro, hóspedes" autocomplete="off"></label>
+        ${D.campos.map(f=>hxCampo(m, s, f)).join("")}</div>
+      ${c.L.length ? `<table class="quadro" style="margin-top:12px"><tbody>${c.L.map(([a,b])=>`<tr><td style="width:34%">${a}</td><td>${b}</td></tr>`).join("")}</tbody></table>` : `<p class="vazio" style="font-size:14px;margin-top:10px">Preencha os dados acima para ver as contas.</p>`}
+      <h3 style="margin:16px 0 6px">Equipamentos</h3>
+      <div class="rolar"><table class="quadro hx-eq"><thead><tr><th class="n" style="width:80px">Qtd.</th><th style="width:110px">Código</th><th>Equipamento</th><th style="width:150px">Parte</th><th style="width:34px"></th></tr></thead><tbody>
+        ${(s.eq||[]).map((x, j)=>`<tr data-hx-j="${j}"><td><input data-hx-e="q" value="${esc(x.q)}" inputmode="decimal" style="width:70px"></td><td><input data-hx-e="cod" value="${esc(x.cod)}" style="width:100px"></td><td><input data-hx-e="desc" value="${esc(x.desc)}"></td><td><input data-hx-e="grupo" value="${esc(x.grupo)}"></td><td><button class="x" type="button" data-hx-erm aria-label="Remover equipamento">×</button></td></tr>`).join("") || `<tr><td colspan="5" class="vazio" style="font-size:14px">Nenhum equipamento. Gere ou atualize o orçamento auxiliado no Express e envie para cá, ou acrescente à mão.</td></tr>`}
+      </tbody></table></div>
+      <button class="add" type="button" data-hx-eadd>Acrescentar equipamento</button>
+      ${s.nota ? `<p class="fonte" style="margin-top:8px">Resumo do Express: ${esc(s.nota)}</p>` : ""}
+    </section>`; }).join("");
+  $("hx-resp").innerHTML = opcoesResp(M.respId); $("hx-doc").value = M.doc || ""; $("hx-doc").placeholder = `Ex.: ${D.doc}-001`; $("hx-rev").value = M.rev || "00"; $("hx-obs").value = M.obs || "";
+}
+function ligarHx(){
+  const L = $("hx-lista"), M = () => hxM(S.modulo), sisDe = el => { const b = el.closest("[data-hx-i]"); return b ? M().sis[+b.dataset.hxI] : null; };
+  const alt = redesenha => { if(redesenha) renderHx(); resumo(); salvar(); };
+  L.addEventListener("input", e=>{ const s = sisDe(e.target); if(!s) return;
+    const f = e.target.dataset.hxF, q = e.target.dataset.hxE;
+    if(f==="nome"){ s.nome = e.target.value; alt(false); return; }
+    if(f){ s.ent = s.ent || {}; s.ent[f] = e.target.value; alt(false); clearTimeout(ligarHx._t); ligarHx._t = setTimeout(()=>{ const a = document.activeElement, sel = a && a.dataset ? [a.dataset.hxF, a.closest("[data-hx-i]")?.dataset.hxI] : null;
+      renderHx(); if(sel && sel[0]){ const n = document.querySelector(`[data-hx-i="${sel[1]}"] [data-hx-f="${sel[0]}"]`); if(n){ n.focus(); try{ n.setSelectionRange(n.value.length, n.value.length); }catch(x){} } } }, 600); return; }
+    if(q){ const j = +e.target.closest("[data-hx-j]").dataset.hxJ; s.eq[j][q] = e.target.value; alt(false); } });
+  L.addEventListener("change", e=>{ if(e.target.tagName==="SELECT"){ const s = sisDe(e.target); if(!s) return; s.ent = s.ent || {}; s.ent[e.target.dataset.hxF] = e.target.value; alt(true); } });
+  L.addEventListener("click", async e=>{ const s = sisDe(e.target); if(!s) return;
+    if(e.target.closest("[data-hx-eadd]")){ s.eq = s.eq || []; s.eq.push({q:"1", cod:"", desc:"", grupo:""}); alt(true); const ins = document.querySelectorAll(`[data-hx-i="${M().sis.indexOf(s)}"] [data-hx-e="desc"]`); if(ins.length) ins[ins.length-1].focus(); return; }
+    if(e.target.closest("[data-hx-erm]")){ s.eq.splice(+e.target.closest("[data-hx-j]").dataset.hxJ, 1); alt(true); return; }
+    if(e.target.closest("[data-hx-rm]")){ if(!(await caixaConfirmar(`Remover ${s.nome || "este sistema"} do dimensionamento?`, {perigo:true, ok:"Remover"}))) return; M().sis = M().sis.filter(x=>x!==s); alt(true); } });
+  $("hx-add").addEventListener("click", ()=>{ M().sis.push(hxNovo()); alt(true); const n = document.querySelectorAll('#hx-lista [data-hx-f="nome"]'); if(n.length) n[n.length-1].focus(); });
+  $("hx-resp").addEventListener("change", e=>{ aplicarResp(M(), e.target.value); salvar(); });
+  [["hx-doc","doc"],["hx-rev","rev"],["hx-obs","obs"]].forEach(([id,k])=>$(id).addEventListener("input", e=>{ M()[k] = e.target.value; salvar(); }));
+}
+function relHx(m){
+  m = HX_MOD[m] ? m : S.modulo; const D = HX_MOD[m], M = hxM(m), S2 = secoes(), sec = S2.sec, td = (a,b)=>`<tr><td class="k">${a}</td><td>${b}</td></tr>`;
+  const sis = M.sis.filter(s=>hxConta(m, s.ent).det || (s.eq||[]).length);
+  return `<div class="r">${relCarimbo(`Dimensionamento de ${D.t.toLowerCase()}`, M.doc, M.rev, "Instalações hidráulicas")}
+    ${sec("Identificação", relIdent(M))}
+    ${sis.map((s, i)=>{ const c = hxConta(m, s.ent);
+      return sec(`${D.t}${sis.length>1?` ${i+1}`:""}${s.nome?` · ${esc(s.nome)}`:""}`, `<table class="r-t"><tbody>${D.campos.filter(([k])=>s.ent?.[k]!=="" && s.ent?.[k]!=null).map(([k,rot,un,sel])=>td(rot, `${esc(sel==="sn" ? (s.ent[k]==="sim"||s.ent[k]===true?"Sim":"Não") : sel ? hxValor(sel, s.ent[k]) : fmtIn(s.ent[k]))}${un&&!sel?" "+un:""}`)).join("")}
+          ${c.L.map(([a,b])=>td(a,b)).join("")}</tbody></table>
+        ${(s.eq||[]).length ? `<table class="r-t" style="margin-top:8px"><thead><tr><th class="n">Qtd.</th><th>Código</th><th>Equipamento</th><th>Parte</th></tr></thead><tbody>${s.eq.map(x=>`<tr><td class="n">${esc(fmtIn(x.q))}</td><td>${esc(x.cod)}</td><td>${esc(x.desc)}</td><td>${esc(x.grupo)}</td></tr>`).join("")}</tbody></table>` : ""}`); }).join("") || sec(D.t, "<p>Nenhum sistema dimensionado.</p>")}
+    ${linhasObs(M.obs).length ? sec("Observações", `<ol class="r-obs">${linhasObs(M.obs).map(o=>`<li>${esc(o)}</li>`).join("")}</ol>`) : ""}
+    ${relAssinatura(M)}</div>`;
+}
+/* ---- Lista geral de equipamentos: tudo o que os dimensionamentos desta obra pedem (sistemas acima + piscina) ---- */
+function leqLista(){
+  const NA = S.naoAplica || {}, out = [];
+  HX_ORDEM.forEach(m=>{ if(NA[m]) return; hxM(m).sis.forEach((s, i, A)=>{ const it = (s.eq||[]).filter(x=>String(x.desc||x.cod||"").trim()).map(x=>({q:num(x.q)||0, cod:String(x.cod||"").trim(), desc:String(x.desc||"").trim(), grupo:String(x.grupo||"").trim()}));
+    if(it.length) out.push({sis: HX_MOD[m].t + (s.nome ? " · " + s.nome : A.length>1 ? " " + (i+1) : ""), mod:m, itens:it}); }); });
+  try{ if(num(S.pis?.pool?.vol) > 0 || num(S.pis?.spa?.vol) > 0){ const P = listaEquipPis();
+    P.forEach(g=>{ const it = g.itens.map(x=>({q:num(x.q)||1, cod:"", desc:`${x.eq}: ${x.mod}`, grupo:x.onde||""})); if(it.length) out.push({sis:"Piscina · " + g.sis.toLowerCase(), mod:"pls", itens:it}); }); } }catch(e){}
+  return out;
+}
+function leqResumo(L){   // soma por equipamento (código + descrição)
+  const mp = new Map(); L.forEach(g=>g.itens.forEach(x=>{ const k = (x.cod || "") + "|" + x.desc.toLowerCase(); const a = mp.get(k) || {q:0, cod:x.cod, desc:x.desc, onde:[]}; a.q += x.q; if(!a.onde.includes(g.sis)) a.onde.push(g.sis); mp.set(k, a); }));
+  return [...mp.values()].sort((a,b)=>a.desc.localeCompare(b.desc, "pt-BR"));
+}
+function htmlLeq(L, rel){
+  if(!L.length) return rel ? "<p>Nenhum equipamento dimensionado.</p>" : `<p class="vazio">Nenhum equipamento ainda. Preencha Pressurização, Aquecimento, Recalque, Drenagem, Sauna ou Piscina — ou envie do orçamento auxiliado do Express.</p>`;
+  let n = 0; const R = leqResumo(L), cls = rel ? "r-t" : "quadro";
+  return `<div class="rolar"><table class="${cls} pls-sis"><thead><tr><th>Item</th><th class="n">Qtd.</th><th>Código</th><th>Equipamento</th><th>Parte</th></tr></thead><tbody>
+    ${L.map(g=>`<tr class="pls-grupo"><td colspan="5">${esc(g.sis)}</td></tr>${g.itens.map(x=>`<tr><td>${++n}</td><td class="n">${fmt(x.q, x.q%1?2:0)}</td><td>${esc(x.cod)}</td><td>${esc(x.desc)}</td><td>${esc(x.grupo)}</td></tr>`).join("")}`).join("")}</tbody></table></div>
+    <h3 style="margin:18px 0 6px">Total por equipamento</h3>
+    <div class="rolar"><table class="${cls}"><thead><tr><th class="n">Qtd.</th><th>Código</th><th>Equipamento</th><th>Onde</th></tr></thead><tbody>
+    ${R.map(x=>`<tr><td class="n"><b>${fmt(x.q, x.q%1?2:0)}</b></td><td>${esc(x.cod)}</td><td>${esc(x.desc)}</td><td>${esc(x.onde.join("; "))}</td></tr>`).join("")}</tbody></table></div>`;
+}
+function renderLeq(){ $("leq-res").innerHTML = htmlLeq(leqLista(), false); }
+function resumoLeqParte(){ const L = leqLista(); if(!L.length) return null; return {det:`${L.reduce((a,g)=>a+g.itens.length,0)} item(ns) · ${L.length} sistema(s)`, ok:true}; }
+function relLeq(){
+  const M = S.hid, S2 = secoes(), sec = S2.sec;
+  return `<div class="r">${relCarimbo("Todos os dimensionamentos desta obra", "", "00", "Instalações", "Lista geral de equipamentos")}
+    ${sec("Identificação", relIdent(M))}
+    ${sec("Equipamentos", htmlLeq(leqLista(), true))}
+    ${relAssinatura(M)}</div>`;
+}
+
+/* =====================================================================
    DESFAZER / REFAZER (Ctrl+Z / Ctrl+Y) por disciplina da obra aberta
    ===================================================================== */
-const HIST_CHAVE = {esgoto:"esg", est:"est", elv:"est", gas:"gas", plu:"plu", hid:"hid", res:"res", ele:"ele", cmx:"cmx", dem:"dem", ali:"dem", icc:"dem", rsk:"dem", cgl:"cgl", paq:"pis", pfi:"pis", pcl:"pis", phi:"pis", pls:"pis"};
+const HIST_CHAVE = {prs:"prs", aqc:"aqc", rcl:"rcl", drn:"drn", sau:"sau", esgoto:"esg", est:"est", elv:"est", gas:"gas", plu:"plu", hid:"hid", res:"res", ele:"ele", cmx:"cmx", dem:"dem", ali:"dem", icc:"dem", rsk:"dem", cgl:"cgl", paq:"pis", pfi:"pis", pcl:"pis", phi:"pis", pls:"pis"};
 const HIST = {obra:null, ultimo:{}, desfazer:{}, refazer:{}, t:{}, restaurando:false};
 function histBase(){                                       // ponto de partida (abrir obra, obra nova)
   HIST.obra = S.id; HIST.ultimo = {}; HIST.desfazer = {}; HIST.refazer = {}; HIST.t = {};
@@ -13659,7 +13872,7 @@ document.addEventListener("click", async e=>{             // mesmo responsável 
 });
 ligarResp(); respPadrao(S.esg); respPadrao(S.gas); respPadrao(S.plu); respPadrao(S.hid); respPadrao(S.est); respPadrao(S.ele); respPadrao(S.pis); respPadrao(S.res); respPadrao(S.cmx); respPadrao(S.cgl); respPadrao(S.dem); renderResp();
 renderEsgoto();
-{ let h=""; try{ h = location.hash.slice(1); }catch(e){} trocarModulo(["gas","cgl","esgoto","plu","hid","res","est","ele","cmx","dem","ali","icc","rsk","elv","paq","pfi","pcl","phi","pls"].includes(h) ? h : S.modulo); if(h==="clientes") abrirClientes(); if(h==="tecnicos") abrirTecnicos(); if(h==="conferencia"){ abrirTecnicos(); renderConferencia(true); $("conf")?.scrollIntoView(); } renderLateralObra(); }
+{ let h=""; try{ h = location.hash.slice(1); }catch(e){} trocarModulo(["gas","cgl","esgoto","plu","hid","res","est","ele","cmx","dem","ali","icc","rsk","elv","paq","pfi","pcl","phi","pls","prs","aqc","rcl","drn","sau","leq"].includes(h) ? h : S.modulo); if(h==="clientes") abrirClientes(); if(h==="tecnicos") abrirTecnicos(); if(h==="conferencia"){ abrirTecnicos(); renderConferencia(true); $("conf")?.scrollIntoView(); } renderLateralObra(); }
 
 var EMBUTIDO = false;
 try{ EMBUTIDO = !!(window.parent && window.parent !== window && window.parent.EQUIPER_PAINEL_HOST); }catch(e){}

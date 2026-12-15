@@ -9188,6 +9188,7 @@ async function telaExpress(){
     if(!await modal(novos === com.length ? 'Gerar orçamentos' : 'Atualizar orçamentos', `Cada sistema é <b>um orçamento separado</b>, com o seu número:<br><br>${com.map(i => '• ' + esc(tituloDe(i)) + ' — ' + R$(val(i)) + (mudouFora(i) ? ` <span class="muted">· ${numOrc(i.orc.numero)} alterado em Orçamentos: fica como está</span>` : i.orc ? ` <span class="muted">· atualiza o ${numOrc(i.orc.numero)}</span>` : ' <span class="muted">· número novo</span>')).join('<br>')}<br><br>Ficam em Vendas → Orçamentos.`, [['Cancelar', false], [novos === com.length ? 'Gerar ' + com.length + ' orçamento(s)' : 'Confirmar', true, 'pri']])) return;
     X.cliente = cli; const res = await naFila(sincOrcs); X.sujo = true; if(RASC) await salvar(false, true);
     await telaExpress(); mostraResultado(res);
+    if(!res.erro && X.aux && typeof expDimOferecer === 'function') try{ await expDimOferecer(X); }catch(e){ console.error(e); }   // 15/12 (Júlio): card "enviar para o Dimensionamento?" (mod/44e)
   };
   /* ---- 08/12 (Júlio): "no final apareça enviar proposta online" — um link para todos os sistemas do auxiliado (script 128) ---- */
   const propAuxDados = async () => { ST._expAux = JSON.parse(JSON.stringify(X.aux)); let V = null;   // salvo antigo sem os dispositivos no orçamento: pisDispOrcado (mod/44c)
@@ -11528,6 +11529,119 @@ function auxConfere(par){
   return '';
 }
 Object.assign(TELAS, { vd_aux_cfg: telaAuxCfg });
+
+/* ============ Express auxiliado → Dimensionamento de Projetos (15/12 — pedido do Júlio) ============
+   "quando clicar em gerar orçamento ou atualizar orçamento tem que aparecer um card perguntando se queremos enviar os dados para o
+   dimensionamento, se clicar que sim tem que aparecer de quais sistemas queremos enviar, selecionar, padrão tudo desligado, confirmar."
+   Vai para o dimensionamento da obra (o mesmo do orçamento; escolhe se a obra tiver mais de um, ou cria um novo):
+   pressurização → Hidráulica · pressurização (prs); boiler e aquecedor a gás → aquecimento (aqc); recalque (rcl); drenagem (drn);
+   sauna (sau); piscina → Piscina (pis). Cada sistema leva as respostas do auxiliado e os equipamentos do orçamento gerado.
+   Mandar de novo o mesmo sistema substitui o que veio antes dele (origem.rascunho + origem.k); o que Projetos acrescentou à mão fica. */
+const EXD_TIPO = { press: ['P', 'prs', '💧 Pressurização'], boiler: ['B', 'aqc', '🛢 Aquecimento com boiler'], aquec: ['G', 'aqc', '🔥 Aquecedor a gás'],
+  recalque: ['C', 'rcl', '⬆️ Recalque'], drenagem: ['D', 'drn', '🌧 Drenagem'], sauna: ['S', 'sau', '♨️ Sauna'] };
+const exdNum = v => { const n = Number(String(v == null ? '' : v).replace(',', '.')); return isFinite(n) ? n : 0; };
+const exdTxt = v => v == null ? '' : String(v);
+/* a unidade do auxiliado (A.U[T]) de um sistema gerado: 'press' = a 1ª, 'press:u7' = a de id u7 */
+function exdUnidade(A, k){ const [k0, id] = String(k).split(':'), T = (EXD_TIPO[k0] || [])[0], L = ((A || {}).U || {})[T] || []; return id ? L.find(u => u.id === id) : L[0]; }
+/* as entradas do dimensionamento a partir das respostas do auxiliado */
+function exdEntradas(k0, v, i){
+  v = v || {}; const d = v.d || {};
+  if(k0 === 'press') return { banhos: exdTxt(v.banhos), vz: exdTxt(v.vz), p: exdTxt(v.p) };
+  if(k0 === 'boiler' || k0 === 'aquec'){ let modo = 'planilha'; try{ modo = auxPar('gas').modo === 'planilha' ? 'planilha' : 'fisica'; }catch(e){}
+    const e = { banhos: exdTxt(v.banhos), vz: exdTxt(v.vz), tempo: exdTxt(d.tempo), taf: exdTxt(d.taf), taq: exdTxt(d.taq), tmix: exdTxt(d.tmix), gas: v.gas || 'GN', modo };
+    if(k0 === 'aquec') return Object.assign(e, { vol: '0', apoio: 'gas' });
+    const bo = v.bo || {}, sol = String((i && i.aux) || '').match(/solar \((\d+) coletor/);
+    return Object.assign(e, { vol: exdTxt(bo.vol), qb: exdTxt(bo.q || 1), pos: bo.pos || 'Vertical', apoio: bo.apoio === 'gas' ? 'gas' : bo.apoio === 'resist' || (bo.resist && bo.resist !== 'Não') ? 'resist' : bo.apoio ? 'gas' : 'nenhum',
+      solar: bo.solar ? (sol ? sol[1] : '') : '0', recirc: bo.recirc ? 'sim' : 'nao' }); }
+  if(k0 === 'recalque'){ const rc = v.rc || {}; return { q: exdTxt(rc.q), h: exdTxt(rc.h), n: exdTxt(rc.n), cx: rc.temCx ? exdTxt(rc.cx) : '', tipo: rc.tipo || 'Fora da caixa', fase: rc.fase || '' }; }
+  if(k0 === 'drenagem'){ const dr = v.dr || {}; return { q: exdTxt(dr.q), h: exdTxt(dr.h), n: exdTxt(dr.n), fase: dr.fase || '' }; }
+  if(k0 === 'sauna'){ const sa = v.sa || {}; let V = null; try{ V = expAuxSaunaVol(sa); }catch(e){}
+    return { tipo: sa.tipo || 'Vapor', regiao: sa.regiao || 'Quente', larg: sa.modo === 'medidas' ? exdTxt(sa.larg) : '', comp: sa.modo === 'medidas' ? exdTxt(sa.comp) : '', alt: exdTxt(sa.alt),
+      vol: V && V.v > 0 ? String(Math.round(V.v * 100) / 100) : exdTxt(sa.vol), volTxt: V ? V.txt : '' }; }
+  return {};
+}
+/* a piscina (um corpo d'água do auxiliado) nos campos do dimensionamento de piscina — o caminho inverso de pisCorposDe/pisCondDe (mod/44c) */
+function exdPiscina(D, A, c){
+  const P = D.pis = Object.assign({}, D.pis || {}), Pa = (A.pi || {}).P || {}, n = (v, p) => exdNum(v) || p;
+  ['construcao', 'capa', 'vento', 'tar', 'uso', 'periodo', 'desclas', 'hMaxPool', 'hMaxSpa', 'fator24'].forEach(k => { if(Pa[k] != null && Pa[k] !== '') P[k] = isNaN(Number(Pa[k])) ? Pa[k] : Number(Pa[k]); });
+  const corpo = c.tipo === 'spa' ? 'spa' : 'pool';
+  if(c.tipo === 'poolspa'){ P.pool = Object.assign({}, P.pool, { vol: exdTxt(c.vol), temp: n(c.temp, 30) }); P.spa = Object.assign({}, P.spa, { vol: exdTxt(c.volS), temp: n(c.tempS, 35) }); P.poolspa = true; if(c.sel) P.bcPS = c.sel; }
+  else if(c.tipo === 'spa'){ P.spa = Object.assign({}, P.spa, { vol: exdTxt(c.vol), temp: n(c.temp, 35) }); if(c.sel) P.spa.bcSel = c.sel; }
+  else { P.pool = Object.assign({}, P.pool, { vol: exdTxt(c.vol), temp: n(c.temp, 30) }); if(c.sel) P.pool.bcSel = c.sel; }
+  P.filtro = Object.assign({}, P.filtro, { corpo, tempo: n(c.filtroT, 6) });
+  P.cloro = Object.assign({}, P.cloro, { corpo, margem: n(c.margem, 10), linha: c.cloroL === 'adv' ? 'adv' : 'pro' });
+  const op = c.op || {}, hi = c.hi || {};
+  if(op.hidro) P.hidro = Object.assign({}, P.hidro, { vazBico: n(hi.vaz, 5), ralo: hi.ralo || 'lat50', conjuntos: [{ nome: 'Conjunto 1', bicos: exdTxt(hi.bicos), op: hi.op === 'barata' ? 'barata' : 'menos' }] });
+  D.naoAplica = Object.assign({}, D.naoAplica, { paq: !op.aquec, pfi: false, pcl: !op.desinf, phi: !op.hidro });
+}
+/* os equipamentos de cada orçamento gerado: [{q, cod, desc, grupo}] (só os itens do tipo equipamento; o subtítulo vira a "parte") */
+async function exdEquip(ids){
+  const out = {}; if(!ids.length) return out;
+  const g = await sb.from('orcamento_grupos').select('id,orcamento_id,ordem').in('orcamento_id', ids); if(g.error) return out;
+  const gm = new Map((g.data || []).map(x => [x.id, x])), gids = [...gm.keys()]; if(!gids.length) return out;
+  const it = await sb.from('orcamento_itens').select('grupo_id,ordem,codigo,descricao,tipo,quantidade').in('grupo_id', gids); if(it.error) return out;
+  const L = (it.data || []).slice().sort((a, b) => (gm.get(a.grupo_id).ordem - gm.get(b.grupo_id).ordem) || a.ordem - b.ordem), tit = {};
+  L.forEach(x => { const oid = gm.get(x.grupo_id).orcamento_id;
+    if(x.tipo === 'titulo'){ tit[oid] = x.descricao || ''; return; }
+    if(x.tipo !== 'equipamento') return;
+    (out[oid] = out[oid] || []).push({ q: String(Number(x.quantidade) || 1).replace('.', ','), cod: x.codigo || '', desc: x.descricao || '', grupo: tit[oid] ? tit[oid].charAt(0) + tit[oid].slice(1).toLowerCase() : '' }); });
+  return out;
+}
+/* o card: chamado depois de gerar/atualizar os orçamentos do express (mod/41) */
+async function expDimOferecer(X){
+  if(!X || !X.aux || !(X.inst || []).length) return;
+  const A = X.aux, L = X.inst.filter(i => i.orc && i.doAux && (EXD_TIPO[String(i.doAux).split(':')[0]] || /^piscina:/.test(i.doAux)));
+  if(!L.length) return;
+  if(!ST.eu || ST.eu.perfil === 'agente' || nivelTela('pj_dim') < 3) return;   // quem não altera o Dimensionamento não vê a pergunta
+  if(!await modal('📐 Dimensionamento', 'Enviar os dados deste orçamento auxiliado para o <b>Dimensionamento</b> de Projetos?', [['Não', false], ['Sim', true, 'pri']])) return;
+  /* a obra: a dos orçamentos gerados; senão, as obras do cliente */
+  const ids = L.map(i => i.orc.id), os = (await sb.from('orcamentos').select('id,obra_id').in('id', ids)).data || [];
+  let obras = [...new Set(os.map(o => o.obra_id).filter(Boolean))];
+  if(!obras.length) obras = [...new Set((ST.pagadores || []).filter(g => g.pessoa_id === X.cliente).map(g => g.obra_id))];
+  if(!obras.length) return aviso('Dimensionamento', 'Este cliente não tem obra cadastrada. Cadastre a obra (ou ligue o orçamento a uma obra) e gere de novo para enviar ao Dimensionamento.');
+  const dims = (await sb.from('dimensionamentos').select('id,obra_id,titulo,atualizado_em').in('obra_id', obras).order('atualizado_em', { ascending: false })).data || [];
+  const nomeObra = id => ((typeof obra === 'function' && obra(id)) || {}).nome || 'Obra';
+  const destinos = dims.map(d => ({ v: 'd:' + d.id, t: `${nomeObra(d.obra_id)}${d.titulo ? ' · ' + d.titulo : ''} (atualizado em ${fmtData(d.atualizado_em)})` }))
+    .concat(obras.map(o => ({ v: 'n:' + o, t: `${nomeObra(o)} · criar um dimensionamento novo` })));
+  const nomeSis = i => { const k0 = String(i.doAux).split(':')[0]; if(k0 === 'piscina'){ const c = ((A.pi || {}).corpos || []).find(x => 'piscina:' + x.id === i.doAux); return '🏊 ' + (i.titulo || 'Piscina').replace(/^./, x => x.toUpperCase()) + (c && c.vol ? ` · ${c.vol} m³` : ''); }
+    const u = exdUnidade(A, i.doAux); return EXD_TIPO[k0][2] + (u && u.obs ? ' · ' + u.obs : ''); };
+  const marc = new Set(); let dest = destinos[0].v;
+  const pr = modal('📐 Enviar para o Dimensionamento', `<p style="margin-top:0">Marque os sistemas que vão para o Dimensionamento:</p>
+    ${L.map(i => `<label style="display:grid;grid-template-columns:22px 1fr;gap:4px 10px;align-items:start;padding:7px 2px;border-top:1px dashed var(--borda);cursor:pointer;margin:0">
+      <input type="checkbox" data-exd="${esc(i.doAux)}" style="width:18px;height:18px;min-height:0;margin:2px 0 0;padding:0"><span style="text-align:left;font-size:14px;line-height:1.35"><b>${esc(nomeSis(i))}</b>
+      <span class="muted" style="font-size:12px"> · orçamento ${esc(numOrc(i.orc.numero))}${i.aux ? ' · ' + esc(i.aux) : ''}</span></span></label>`).join('')}
+    <label style="display:block;margin-top:12px">Para qual dimensionamento<select id="exdDest">${destinos.map(o => `<option value="${esc(o.v)}">${esc(o.t)}</option>`).join('')}</select></label>
+    <p class="muted" style="font-size:12px;margin-bottom:0">Mandar de novo o mesmo sistema troca o que ele tinha mandado antes; o que Projetos acrescentou à mão continua lá. A piscina troca os dados da piscina do dimensionamento.</p>`,
+    [['Cancelar', false], ['Confirmar', true, 'pri']]);
+  document.querySelectorAll('[data-exd]').forEach(c => c.onchange = () => { c.checked ? marc.add(c.dataset.exd) : marc.delete(c.dataset.exd); });
+  const sel = $('#exdDest'); if(sel) sel.onchange = () => { dest = sel.value; };
+  if(!await pr) return;
+  if(!marc.size) return aviso('Dimensionamento', 'Nenhum sistema marcado: nada foi enviado.');
+  /* monta e grava */
+  let D, dimId = null, obraId;
+  if(dest.startsWith('d:')){ dimId = dest.slice(2); const r = await sb.from('dimensionamentos').select('obra_id,dados').eq('id', dimId).maybeSingle();
+    if(r.error || !r.data) return aviso('Dimensionamento', 'Não foi possível abrir o dimensionamento: ' + esc(r.error ? erroBanco(r.error) : 'não encontrado'));
+    D = JSON.parse(JSON.stringify(r.data.dados || {})); obraId = r.data.obra_id; }
+  else { obraId = dest.slice(2); D = { v: 2, modulo: 'prs', naoAplica: {}, inst: {}, obra: { cliente: nomeObra(obraId), endereco: '', resp: '', crea: '', local: '', clienteIdExterno: '' } }; }
+  D.naoAplica = D.naoAplica || {};
+  const eqs = await exdEquip(L.filter(i => marc.has(i.doAux)).map(i => i.orc.id)), agora = new Date().toISOString(), feitos = [];
+  L.filter(i => marc.has(i.doAux)).forEach(i => { const k0 = String(i.doAux).split(':')[0];
+    if(k0 === 'piscina'){ const c = ((A.pi || {}).corpos || []).find(x => 'piscina:' + x.id === i.doAux); if(c){ exdPiscina(D, A, c); feitos.push(nomeSis(i)); } return; }
+    const m = EXD_TIPO[k0][1], u = exdUnidade(A, i.doAux), M = D[m] = Object.assign({ sis: [], respId: '', resp: '', crea: '', doc: '', rev: '00', obs: '' }, D[m] || {});
+    if(!Array.isArray(M.sis)) M.sis = [];
+    M.sis = M.sis.filter(s => !(s.origem && s.origem.rascunho === X.id && s.origem.k === i.doAux) && (Object.values(s.ent || {}).some(v => v !== '' && v != null) || (s.eq || []).length || s.nome));   // tira o que este sistema mandou antes e os vazios
+    M.sis.push({ id: 'x' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), nome: (u && u.obs) || (k0 === 'aquec' ? 'Aquecedor a gás' : ''), ent: exdEntradas(k0, u && u.v, i),
+      eq: eqs[i.orc.id] || [], nota: i.aux || '', origem: { rascunho: X.id || null, k: i.doAux, orc: i.orc.id, numero: i.orc.numero, em: agora } });
+    D.naoAplica[m] = false; feitos.push(nomeSis(i)); });
+  if(!feitos.length) return aviso('Dimensionamento', 'Nada para enviar.');
+  const r = dimId ? await sb.from('dimensionamentos').update({ dados: D, atualizado_em: agora }).eq('id', dimId)
+    : await sb.from('dimensionamentos').insert({ obra_id: obraId, dados: D, titulo: 'Express ' + (X.nome || '').slice(0, 60) }).select('id').single();
+  if(r.error) return aviso('Não enviou', 'O Dimensionamento não foi gravado: ' + esc(erroBanco(r.error)));
+  const ir = await modal('📐 Enviado para o Dimensionamento', `<b>${esc(nomeObra(obraId))}</b> recebeu:<br><br>${feitos.map(t => '• ' + esc(t)).join('<br>')}<br><br>
+    <span class="muted" style="font-size:12.5px">Em Projetos → Dimensionamento: Hidráulica (pressurização, aquecimento, recalque, drenagem, sauna), Piscina e a Lista geral de equipamentos.</span>`,
+    [['OK', false], ...(nivelTela('pj_dim') >= 1 ? [['Abrir o Dimensionamento', true, 'pri']] : [])]);
+  if(ir){ ST.dimObra = { obra: obraId, id: dimId || (r.data && r.data.id) || null }; fecharPainel(); ST.aba = 'pj_dim'; desenhar(); }
+}
 
 /* =================== Pedidos do CIGAM (histórico) ===================
    Importa a exportação de pedidos do CIGAM (PEDIDOS.csv, ; ) e mostra como consulta.
