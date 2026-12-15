@@ -946,7 +946,12 @@ function telaPessoas(){
   if(!ST._prevEm || Date.now() - ST._prevEm > 120000){ ST._prevEm = Date.now();   // script 87: quem é cliente de manutenção preventiva (insígnia)
     sb.from('pessoas_preventiva').select('pessoa_id').then(r => { if(r.error) return; const n = new Set((r.data || []).map(x => x.pessoa_id)), mudou = !ST.prev || n.size !== ST.prev.size || [...n].some(x => !ST.prev.has(x)); ST.prev = n;
       if(mudou && ST.aba === 'pessoas' && $('#painel').classList.contains('hidden') && document.activeElement?.tagName !== 'INPUT') telaPessoas(); }, () => {}); }
-  const todas = filtra(ST.pessoas, p=>[p.nome,p.apelido,(p.papeis||[]).map(papelTxt).join(' '),(p.codigos_cigam||[]).join(' ')].join(' '));
+  if(humano() && (!ST._endPesEm || Date.now() - ST._endPesEm > 300000)){ ST._endPesEm = Date.now();   // endereço entra na busca (só quem vê dados privados)
+    priv().from('pessoas_dados').select('pessoa_id,logradouro,numero,complemento,bairro,municipio,uf,cep').then(r => { if(r.error) return; const m = new Map();
+      (r.data || []).forEach(x => m.set(x.pessoa_id, [x.logradouro, x.numero, x.complemento, x.bairro, x.municipio, x.uf, x.cep, (x.cep||'').replace(/\D/g,'')].filter(Boolean).join(' ')));
+      ST._endPes = m; if(ST.busca && ST.aba === 'pessoas' && $('#painel').classList.contains('hidden')) telaPessoas(); }, () => {}); }
+  const codTxt = p => (p.codigos_cigam||[]).map(c => /^\d+$/.test(c) ? c + ' ' + c.padStart(6, '0') : c).join(' ');   // acha 10395 e 010395
+  const todas = filtra(ST.pessoas, p=>[p.nome,p.apelido,(p.papeis||[]).map(papelTxt).join(' '),codTxt(p),(ST._endPes && ST._endPes.get(p.id))||''].join(' '));
   const l = ST.papel === '-' ? todas.filter(p => !(p.papeis||[]).length) : ST.papel ? todas.filter(p => (p.papeis||[]).includes(ST.papel)) : todas;
   const nP = k => todas.filter(p => (p.papeis||[]).includes(k)).length, MAX = 300;
   const pagaPor = new Map(); ST.pagadores.forEach(g => { const o = obra(g.obra_id); if(o) (pagaPor.get(g.pessoa_id) || pagaPor.set(g.pessoa_id, []).get(g.pessoa_id)).push(o.nome); });
@@ -957,7 +962,7 @@ function telaPessoas(){
     <div class="lista">${l.length?l.slice(0, MAX).map(p=>`<div class="item" data-abre="${p.id}"><div><div class="nome" data-ed="${p.id}" style="cursor:pointer">${esc(p.nome)}${tagStatus(p.status)}${tagPrev(p.id)}</div>
       <div class="sub">${[p.apelido ? 'Nome fantasia: ' + p.apelido : '', (p.codigos_cigam||[]).join(', '), p.tipo, (p.papeis||[]).map(papelTxt).join(', '), (pagaPor.get(p.id)||[]).map(n=>'🏠 '+n).join(' · ')].filter(Boolean).map(esc).join(' · ')}</div></div>
       <div class="acoes"><button class="btn peq" data-ed="${p.id}">${podeEditar(p)?'Editar':'Ver'}</button></div></div>`).join(''):'<div class="vazio">Nenhuma empresa encontrada.</div>'}</div>
-    ${l.length > MAX ? `<p class="muted" style="font-size:12px">Mostrando ${MAX} de ${l.length.toLocaleString('pt-BR')} — use a busca (nome, apelido, código) ou os filtros acima.</p>` : ''}</div>`;
+    ${l.length > MAX ? `<p class="muted" style="font-size:12px">Mostrando ${MAX} de ${l.length.toLocaleString('pt-BR')} — use a busca (nome, apelido, código, endereço) ou os filtros acima.</p>` : ''}</div>`;
   ligaBarra(()=>formPessoa(null));
   expRegistra(async () => {
     let dados = new Map();
