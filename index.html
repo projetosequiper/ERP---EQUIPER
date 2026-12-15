@@ -7709,12 +7709,23 @@ async function formProduto(id){
       <label class="campo" style="justify-content:flex-end"><span style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="prKit" style="width:auto" ${P.estrutura?'checked':''}> é um kit (vira vários itens no orçamento)</span></label>
       <label class="campo" style="justify-content:flex-end"><span style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="prAtivo" style="width:auto" ${P.ativo?'checked':''}> ativo</span></label>
     </div>
+    <div class="secao-sens" id="prFichaW"><h3>Ficha técnica <span class="muted" style="font-weight:400;font-size:12px">· vai para Projetos na lista geral de equipamentos do Dimensionamento</span></h3>
+      <div class="grade">
+        <label class="campo">Tensão (V)<input id="prTensao" value="${esc(P.tensao)}" placeholder="ex.: 220, 380, bivolt"></label>
+        <label class="campo">Fases<select id="prFases"><option value="">—</option>${[['mono','Monofásico'],['bi','Bifásico'],['tri','Trifásico']].map(([k, r]) => `<option value="${k}" ${P.fases === k ? 'selected' : ''}>${r}</option>`).join('')}</select></label>
+        <label class="campo">Potência (W)<input id="prPot" inputmode="decimal" value="${P.potencia_w != null ? String(P.potencia_w).replace('.', ',') : ''}"></label>
+        <label class="campo">Ruído (dB)<input id="prRuido" inputmode="decimal" value="${P.ruido_db != null ? String(P.ruido_db).replace('.', ',') : ''}"></label>
+        <label class="campo">Altura (mm)<input id="prAlt" inputmode="decimal" value="${P.altura_mm != null ? String(P.altura_mm).replace('.', ',') : ''}"></label>
+        <label class="campo">Largura (mm)<input id="prLarg" inputmode="decimal" value="${P.largura_mm != null ? String(P.largura_mm).replace('.', ',') : ''}"></label>
+        <label class="campo">Profundidade (mm)<input id="prProf" inputmode="decimal" value="${P.profundidade_mm != null ? String(P.profundidade_mm).replace('.', ',') : ''}"></label>
+        <label class="campo">Peso em operação (kg)<input id="prPesoOp" inputmode="decimal" value="${P.peso_operacao != null ? String(P.peso_operacao).replace('.', ',') : ''}" title="Ex.: filtro com a carga de areia e água, boiler cheio"></label>
+      </div><p class="muted" style="font-size:12px;margin:2px 0 0">O peso vazio é o campo "Peso (kg)" acima. Peso em operação: filtro com areia e água, boiler cheio etc.</p></div>
     <div class="secao-sens" id="prKitW"><h3>Itens do kit</h3><p class="muted" style="font-size:12px;margin-top:-4px">"× kit" = a quantidade acompanha a do kit (ex.: área em m²). Sem marcar, entra a quantidade fixa.</p>
       <div id="prComp"></div><div style="position:relative;margin-top:8px"><input id="prCompBusca" placeholder="🔎 adicionar item ao kit (código ou descrição)…" autocomplete="off"><div id="prCompSug" class="sugestoes"></div></div></div>
     <div class="grade" style="margin-top:8px"><label class="campo largo">Conta gerencial (área — centro de custo)<select id="prGer"><option value="">—</option></select></label></div>
     ${P.tipo_cigam || P.conta_gerencial ? `<p class="muted" style="font-size:12px">Classificação: tipo ${esc(P.tipo_cigam||'—')} · conta ${esc(P.conta_gerencial||'—')}</p>` : ''}
     </div><div class="rodape"><button class="btn pri" id="bSalvar">Salvar</button></div>`);
-  const vis = () => { const t = $('#prTipo').value, pj = ['projeto','consultoria','visita'].includes(t); $('#prDiscW').style.display = pj ? '' : 'none'; $('#prEscW').style.display = pj ? '' : 'none'; $('#prKitW').style.display = $('#prKit').checked ? '' : 'none'; };
+  const vis = () => { const t = $('#prTipo').value, pj = ['projeto','consultoria','visita'].includes(t); $('#prDiscW').style.display = pj ? '' : 'none'; $('#prEscW').style.display = pj ? '' : 'none'; $('#prKitW').style.display = $('#prKit').checked ? '' : 'none'; $('#prFichaW').style.display = t === 'equipamento' ? '' : 'none'; };
   $('#prTipo').onchange = vis; $('#prKit').onchange = vis; vis();
   sb.from('fin_plano').select('codigo,classificacao,nome,tipo,tipo_conta,ativo,ordem').eq('tipo', 'gerencial').eq('tipo_conta', 'A').order('ordem').then(r => { const s = $('#prGer'); if(!s || r.error || !(r.data || []).length) return;
     s.innerHTML = '<option value="">—</option>' + r.data.filter(g => g.ativo || g.classificacao === P.conta_gerencial).map(g => `<option value="${esc(g.classificacao)}" ${g.classificacao === P.conta_gerencial ? 'selected' : ''}>${esc(g.classificacao)} · ${esc(g.nome)}</option>`).join('')
@@ -7736,6 +7747,8 @@ async function formProduto(id){
     const d = { codigo: $('#prCod').value.trim(), descricao: $('#prDesc').value.trim(), tipo: $('#prTipo').value, ...('tem_st' in P || $('#prSt').value ? { tem_st: $('#prSt').value === '' ? null : $('#prSt').value === '1' } : {}), grupo: g1 || null, subgrupo: g2 || null, marca: $('#prMarca').value.trim() || null,
       referencia: $('#prRef').value.trim() || null, ncm: $('#prNcm').value.replace(/\D/g,'') || null, unidade: $('#prUn').value.trim().toUpperCase() || 'UN', preco: num($('#prPreco').value),
       disciplina: $('#prDisc').value || null, escopo: $('#prEsc').value.trim() || null, estrutura: $('#prKit').checked, ativo: $('#prAtivo').checked, ipi: $('#prIpi').value.trim() ? num($('#prIpi').value) : null, peso: $('#prPeso').value.trim() ? num($('#prPeso').value) : null,
+      ...(() => { const n = k => $(k).value.trim() ? num($(k).value) : null; return 'potencia_w' in P || !id ? { tensao: $('#prTensao').value.trim() || null, fases: $('#prFases').value || null, potencia_w: n('#prPot'), ruido_db: n('#prRuido'),
+        altura_mm: n('#prAlt'), largura_mm: n('#prLarg'), profundidade_mm: n('#prProf'), peso_operacao: n('#prPesoOp') } : {}; })(),   // 'potencia_w' in P: o banco já tem a ficha (script 149)
       origem: $('#prOrigem').value || null, controla_serie: $('#prSerie').checked, fornecedor_cigam: $('#prFornC').value.trim() || null, atualizado_em: new Date().toISOString() };
     if($('#prGer') && $('#prGer').dataset.ok) d.conta_gerencial = $('#prGer').value || null;
     if(!d.codigo || !d.descricao) return aviso('Faltam dados', 'Preencha código e descrição.');
@@ -11642,6 +11655,13 @@ async function expDimOferecer(X){
     [['OK', false], ...(nivelTela('pj_dim') >= 1 ? [['Abrir o Dimensionamento', true, 'pri']] : [])]);
   if(ir){ ST.dimObra = { obra: obraId, id: dimId || (r.data && r.data.id) || null }; fecharPainel(); ST.aba = 'pj_dim'; desenhar(); }
 }
+
+/* ficha técnica dos produtos para a Lista geral de equipamentos do Dimensionamento (window.top.__erpFichas, 15/12 · script 149) */
+window.__erpFichas = async codigos => {
+  const L = [...new Set((codigos || []).map(c => String(c || '').trim()).filter(Boolean))]; if(!L.length) return {};
+  const r = await sb.from('produtos').select('codigo,tensao,fases,potencia_w,altura_mm,largura_mm,profundidade_mm,peso,peso_operacao,ruido_db').in('codigo', L);
+  if(r.error) return {}; const out = {}; (r.data || []).forEach(p => { out[p.codigo] = p; }); return out;
+};
 
 /* =================== Pedidos do CIGAM (histórico) ===================
    Importa a exportação de pedidos do CIGAM (PEDIDOS.csv, ; ) e mostra como consulta.
