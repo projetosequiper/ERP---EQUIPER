@@ -1665,13 +1665,16 @@ table.r-t{width:100%;border-collapse:collapse;font-size:8.8pt;break-inside:auto}
         <label class="campo" style="min-width:230px">Capacidade de vaporização<select id="gl-vap"><option value="pratica">Prática (planilha)</option><option value="teorica">Teórica</option></select></label></div>
         <div id="gl-cil"></div>
         <div class="grade" style="margin-top:16px">
-          <label class="chave c3" style="align-self:end;padding-bottom:10px"><input type="checkbox" id="gl-res"> Bateria reserva com a mesma quantidade (troca sem desligar)</label>
+          <label class="chave c3" style="align-self:end;padding-bottom:10px"><input type="checkbox" id="gl-res"> <span><span id="gl-res-op" hidden>Opção 1 · </span>Bateria reserva com a mesma quantidade (troca sem desligar)</span></label>
           <label class="campo c3">Cilindros em uso adotados (opcional)<input id="gl-qtd" type="number" min="0" step="1" inputmode="numeric" placeholder="calculado"></label>
         </div>
         <div class="grade" style="margin-top:6px">
           <label class="campo c3">Segunda opção para o cliente<select id="gl-cil2"></select></label>
-          <label class="campo c3" id="gl-qtd2-c" hidden>Cilindros em uso da opção 2 (opcional)<input id="gl-qtd2" type="number" min="0" step="1" inputmode="numeric" placeholder="calculado"></label>
         </div>
+        <div id="gl-op2cil" hidden><div class="grade" style="margin-top:6px">
+          <label class="chave c3" style="align-self:end;padding-bottom:10px"><input type="checkbox" id="gl-res2"> Opção 2 · Bateria reserva com a mesma quantidade (troca sem desligar)</label>
+          <label class="campo c3" id="gl-qtd2-c" hidden>Cilindros em uso da opção 2 (opcional)<input id="gl-qtd2" type="number" min="0" step="1" inputmode="numeric" placeholder="calculado"></label>
+        </div></div>
         <div id="gl-fim" style="margin-top:14px"></div></div></article>
       <article class="etapa"><div class="num">3</div><div><div class="etapa-cab"><h3>Desenho da casa de gás</h3><span class="nbr">planta sem escala · medidas internas em cm</span></div>
         <div class="grade">
@@ -2232,7 +2235,7 @@ function estadoNovo(){
     hid:{pav:[{id:"p0", nome:"Térreo", cota:0},{id:"p1", nome:"1º pav.", cota:3}], dcalc:"interno", vmax:3, dmin:20, pmaxEst:400, els:[], tubos:[], respId:"", resp:"", crea:"", doc:"", rev:"00", obs:""},
     cmx:{tensao:127, curva:"C", metodo:"B1", agrup:1, capac:true, smin:1.5, circs:[{nome:"C1", tipo:"mn", tensao:"", disj:"", curva:"", comp:""}], respId:"", resp:"", crea:"", doc:"", rev:"00", obs:""},
     dem:{conc:"", tipo:"res", fp:0.7, loc:1, gerador:false, gerQ:"", gerKva:"", gerDjRede:"", gerDjGer:"", gerMin:"", gerMax:"", gerObs:"", fv:false, fvKwp:"", fvLig:"entrada", hib:false, hibQ:"", hibPlacas:true, hibKw:"", hibKwh:"", hibKwp:"", quadros:[{id:"qdg", nome:"QDG", pai:"", area:"", ilum:"", aq:[], ar:[], mo:[]}], respId:"", resp:"", crea:"", doc:"", rev:"00", obs:""},
-    cgl:{itens:[], uso:"", base:"", vap:"pratica", cil2:"", qtd2:"", vao2:"", fil2:"", cil:"", qtdUso:"", reserva:true, vao:"", fil:"2", alt:"", respId:"", resp:"", crea:"", doc:"", rev:"00", obs:""},
+    cgl:{itens:[], uso:"", base:"", vap:"pratica", cil2:"", qtd2:"", vao2:"", fil2:"", reserva2:"", cil:"", qtdUso:"", reserva:true, vao:"", fil:"2", alt:"", respId:"", resp:"", crea:"", doc:"", rev:"00", obs:""},
     res:{linhas:[{tipo:"res50m", qtd:""}], cisterna:true, superior:true, adotado:3, respId:"", resp:"", crea:"", doc:"", rev:"00", obs:""},
     pis:{pool:{vol:"", temp:30}, spa:{vol:"", temp:35}, construcao:1, capa:2, vento:3, tar:15, uso:2, periodo:1, freq:2, desclas:2, escala:2, dT:0, hMaxPool:24, hMaxSpa:4, poolspa:false, bcPS:"", alvo:3, fator24:0.2,
       custos:{ele:1.2, glp:8.46, gn:9.5, diesel:6.71}, filtro:{corpo:"pool", tempo:6, aquecida:true, bc:"", nbc:1, inst:"paralelo"}, cloro:{corpo:"pool", margem:10, linha:"pro"},
@@ -8603,17 +8606,20 @@ function cglNorma(R, G){
     ["Extintores (Tabela 9)", `<b>${ext}</b> · ${fmt(massa,0)} kg de GLP armazenados`],
     ["Sinalização (5.10.1 e 5.10.2)", "placas PERIGO, INFLAMÁVEL e NÃO FUME (letras de no mínimo 50 mm), visíveis de qualquer acesso, e aviso de acesso só para pessoas autorizadas"],
     ["Local e piso (5.3)", "fora da edificação, em local ventilado (nunca em porão, garagem subterrânea ou forro); piso incombustível, no nível do piso em volta ou acima, sem rebaixo; cilindros soltos (sem corrente ou chumbador) e nunca um sobre o outro; sem vegetação seca ou material combustível"],
-    ...(G.reserva ? [] : [["Troca dos cilindros (4.5)", "sem bateria reserva: a central precisa permitir a troca dos cilindros sem cortar o gás", true]])
+    ...(R.nRes ? [] : [["Troca dos cilindros (4.5)", "sem bateria reserva: a central precisa permitir a troca dos cilindros sem cortar o gás", true]])
   ];
   return {vol, massa, faixa, vent, ext, L, acima: !faixa};
 }
 /* 14/12 (Júlio): "quero poder dar duas opções de casa de gás para o cliente ... 2× 10 P45 ou 2 P190 ... na hora que eu imprimir
    mostrar as duas opções de desenho". Opção 2 = outro cilindro (quantidade em uso calculada ou adotada), com o mesmo consumo,
-   vaporização e reserva da opção 1; desenho com espaço e fileiras próprios. Fica fora do calcCgl (a conferência lê o retorno dele). */
+   vaporização da opção 1 (reserva própria desde 15/12); desenho com espaço e fileiras próprios. Fica fora do calcCgl (a conferência lê o retorno dele). */
+/* 15/12 (Júlio): "tem que ter a opção de escolher isso [bateria reserva] individualmente para a opção 1 e opção 2". reserva2 vazio
+   (obras de antes) = igual à opção 1. */
+const cglRes2 = G => typeof G.reserva2 === "boolean" ? G.reserva2 : !!G.reserva;
 function calcCgl2(R, G){
   G = G || S.cgl; if(!R || R.erro) return null;
   const sel = R.opcoes.find(o=>o.id===G.cil2); if(!sel) return null;
-  const qAd = Math.floor(num(G.qtd2)), adotou = qAd > 0, nUso = adotou ? qAd : sel.n, nRes = G.reserva ? nUso : 0, total = nUso + nRes;
+  const qAd = Math.floor(num(G.qtd2)), adotou = qAd > 0, nUso = adotou ? qAd : sel.n, nRes = cglRes2(G) ? nUso : 0, total = nUso + nRes;
   return {...R, sel, nUso, nRes, total, massa: total*sel.kg, capVap: nUso*sel.v, adotou, falta: adotou && nUso*sel.v < R.kgh - 1e-9};
 }
 function cglOpcoes(R, G){                                  // [{n, R, G}] · n = 0 quando há uma opção só
@@ -8667,6 +8673,7 @@ function renderCgl(){
   const OPS = cglOpcoes(R, G);                                            // 14/12: uma ou duas opções para o cliente
   $("gl-cil2").innerHTML = `<option value="">— sem segunda opção —</option>${R.opcoes.map(o=>`<option value="${o.id}">${o.id} · ${o.kg} kg — ${o.n} em uso pelo cálculo</option>`).join("")}`;
   $("gl-cil2").value = OPS.length > 1 ? G.cil2 : ""; $("gl-qtd2-c").hidden = OPS.length < 2; $("gl-op2des").hidden = OPS.length < 2;
+  $("gl-op2cil").hidden = OPS.length < 2; $("gl-res-op").hidden = OPS.length < 2; $("gl-res2").checked = cglRes2(G);
   if(document.activeElement!==$("gl-qtd2")) $("gl-qtd2").value = G.qtd2 ?? "";
   $("gl-fim").innerHTML = OPS.map(o=>{ const X = o.R;
     return `${X.falta?`<p class="dm-conc-msg" style="margin:0 0 10px">⚠ ${o.n?`Opção ${o.n}: `:""}${cglFaltaTxt(X)}</p>`:""}<div class="conclusao ok" style="padding:14px 16px;background:var(--cinza-1);border-left:4px solid var(--preto);margin-bottom:8px"><b>${o.n?`Opção ${o.n}`:"Casa de gás"}:</b> ${X.nUso} cilindro${X.nUso!==1?"s":""} ${X.sel.id} em uso${X.adotou?" (adotado)":""}${X.nRes?` + ${X.nRes} de reserva`:""} = <b>${X.total} cilindros ${X.sel.id}</b> · ${fmt(X.massa,0)} kg de GLP armazenados · vaporização ${fmt(X.capVap,1)} kg/h para ${fmt(X.kgh,2)} kg/h.</div>`; }).join("");
@@ -8810,8 +8817,9 @@ function ligarCgl(){
   $("gl-vao").addEventListener("input", e=>{ G().vao = e.target.value; alt(); });          // 14/12: desenho da casa de gás
   $("gl-alt").addEventListener("input", e=>{ G().alt = e.target.value; alt(); });
   $("gl-fil").addEventListener("change", e=>{ G().fil = e.target.value; alt(); });
-  $("gl-cil2").addEventListener("change", e=>{ G().cil2 = e.target.value; if(!e.target.value){ G().qtd2 = ""; G().vao2 = ""; G().fil2 = ""; } alt(); });   // 14/12: segunda opção
+  $("gl-cil2").addEventListener("change", e=>{ G().cil2 = e.target.value; if(!e.target.value){ G().qtd2 = ""; G().vao2 = ""; G().fil2 = ""; G().reserva2 = ""; } alt(); });   // 14/12: segunda opção
   $("gl-qtd2").addEventListener("input", e=>{ G().qtd2 = e.target.value; alt(); });
+  $("gl-res2").addEventListener("change", e=>{ G().reserva2 = e.target.checked; alt(); });   // 15/12: reserva própria da opção 2
   $("gl-vao2").addEventListener("input", e=>{ G().vao2 = e.target.value; alt(); });
   $("gl-fil2").addEventListener("change", e=>{ G().fil2 = e.target.value; alt(); });
 }
@@ -8827,8 +8835,8 @@ function relCgl(){
       <tr style="font-weight:700"><td colspan="4">Consumo calculado (C)</td><td class="n">${fmt(R.C,0)}</td></tr></tbody></table>`)}
     ${sec("Consumos", `<table class="r-t"><tbody>${td("A central atende", esc(cglUsoTxt(G)))}${td("Consumo calculado (C) · consumo máximo possível", `${kcm(R.C)} (${fmt(R.C*60,0)} kcal/h)`)}${td("Fator de simultaneidade (F)", `${fmt(R.F,2)}%`)}${td("Consumo adotado (A) · consumo máximo provável", `${kcm(R.A)} (${fmt(R.A*60,0)} kcal/h)`)}
       ${td("Meio-termo (A + C) / 2", `${kcm(R.M)} (${fmt(R.M*60,0)} kcal/h)`)}${td("Consumo usado nos cilindros", `<b>${R.base==="calc"?"calculado (C)":R.base==="adot"?"adotado (A)":"meio-termo (A + C) / 2"} = ${kcm(R.P)}</b>`)}${td("Consumo de GLP", `<b>${fmt(R.kgh,2)} kg/h</b> (PCI ${fmt(PCI_GLP_KG)} kcal/kg)`)}</tbody></table>${cglForaNorma(R, G)?`<div class="r-concl falha"><b>Atenção:</b> ${cglForaMsg(G)}</div>`:""}`)}
-    ${sec("Cilindros", `<div class="r-resumo"><table class="r-t"><thead><tr>${OPS.length>1?"<th>Opção</th>":""}<th>Cilindro</th><th class="n">Vaporização ${R.teor?"teórica":"prática"} (kg/h)</th><th class="n">Em uso</th>${G.reserva?`<th class="n">Reserva</th>`:""}<th class="n">Total</th></tr></thead><tbody>
-      ${OPS.map(o=>{ const X = o.R; return `<tr style="font-weight:700">${OPS.length>1?`<td>Opção ${o.n}</td>`:""}<td>${X.sel.id} (${X.sel.kg} kg)</td><td class="n">${fmt(X.sel.v,1)}</td><td class="n">${X.nUso}${X.adotou?" (adotado)":""}</td>${G.reserva?`<td class="n">${X.nRes}</td>`:""}<td class="n">${X.total} · ${fmt(X.massa,0)} kg</td></tr>`; }).join("")}</tbody></table>
+    ${sec("Cilindros", `<div class="r-resumo"><table class="r-t"><thead><tr>${OPS.length>1?"<th>Opção</th>":""}<th>Cilindro</th><th class="n">Vaporização ${R.teor?"teórica":"prática"} (kg/h)</th><th class="n">Em uso</th>${OPS.some(o=>o.R.nRes)?`<th class="n">Reserva</th>`:""}<th class="n">Total</th></tr></thead><tbody>
+      ${OPS.map(o=>{ const X = o.R; return `<tr style="font-weight:700">${OPS.length>1?`<td>Opção ${o.n}</td>`:""}<td>${X.sel.id} (${X.sel.kg} kg)</td><td class="n">${fmt(X.sel.v,1)}</td><td class="n">${X.nUso}${X.adotou?" (adotado)":""}</td>${OPS.some(o=>o.R.nRes)?`<td class="n">${X.nRes || "sem reserva"}</td>`:""}<td class="n">${X.total} · ${fmt(X.massa,0)} kg</td></tr>`; }).join("")}</tbody></table>
       ${OPS.map(o=>{ const X = o.R; return `<div class="r-concl${X.falta?" falha":""}"><b>${o.n?`Opção ${o.n}`:"Conclusão"}:</b> ${R.erro?"informar os equipamentos a gás.":`casa de gás com <b>${X.total} cilindros ${X.sel.id}</b> (${X.nUso} em uso${X.adotou?` adotados — mínimo calculado ${X.sel.n}`:""}${X.nRes?` + ${X.nRes} de reserva`:""}), ${fmt(X.massa,0)} kg de GLP armazenados; capacidade de vaporização ${fmt(X.capVap,1)} kg/h para consumo de ${fmt(X.kgh,2)} kg/h${X.falta?" — não atende o consumo":""}.`}</div>`; }).join("")}${OPS.length>1?`<p>O cliente escolhe uma das duas opções${OPS.some(o=>o.R.falta)?`. Atenção: ${OPS.filter(o=>o.R.falta).map(o=>`a opção ${o.n}`).join(" e ")} não atende${OPS.filter(o=>o.R.falta).length>1?"m":""} o consumo de ${fmt(R.kgh,2)} kg/h`:`; as duas atendem o consumo de ${fmt(R.kgh,2)} kg/h`}.</p>`:""}</div>`)}
     ${(()=>{ if(R.erro) return ""; const ds = OPS.map(o=>[o, desenhoCgl(o.R, o.G, o.n)]).filter(x=>x[1]); return ds.length ? sec(OPS.length>1 ? "Desenho da casa de gás · duas opções" : "Desenho da casa de gás", ds.map(([o,d])=>`<div class="diag-r">${o.n?`<p style="font-size:9pt;font-weight:700;color:#000;margin:0 0 1.5mm">${cglOpTit(o)}</p>`:""}${d.svg(true)}<p>Planta sem escala, medidas internas em cm. ${esc(d.txt)}</p></div>`).join(`<div style="height:4mm"></div>`)) : ""; })()}
     ${(()=>{ const L = R.erro ? null : cglNormaOps(OPS), dois = OPS.length > 1; return L ? sec("Exigências da central (NBR 13523)", `<table class="r-t">${dois?`<thead><tr><th></th>${OPS.map(o=>`<th>${cglOpTit(o)}</th>`).join("")}</tr></thead>`:""}<tbody>${L.map(([k,vs])=>`<tr><td class="k">${k}</td>${(vs.every(v=>v[0]===vs[0][0]) ? [vs[0]] : vs).map(([v,x], _, a)=>`<td${a.length<OPS.length?` colspan="${OPS.length}"`:""}>${x?`<span style="color:#d10a1e">${v}</span>`:v}</td>`).join("")}</tr>`).join("")}</tbody></table><p>Cilindros trocáveis (até 0,5 m³ cada). Afastamentos medidos a partir do cilindro mais próximo. Paredes resistentes ao fogo: totalmente fechadas, TRRF de 2 h, altura de no mínimo 1,8 m (5.4).</p>`) : ""; })()}
