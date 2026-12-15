@@ -2235,7 +2235,7 @@ function estadoNovo(){
     hid:{pav:[{id:"p0", nome:"Térreo", cota:0},{id:"p1", nome:"1º pav.", cota:3}], dcalc:"interno", vmax:3, dmin:20, pmaxEst:400, els:[], tubos:[], respId:"", resp:"", crea:"", doc:"", rev:"00", obs:""},
     cmx:{tensao:127, curva:"C", metodo:"B1", agrup:1, capac:true, smin:1.5, circs:[{nome:"C1", tipo:"mn", tensao:"", disj:"", curva:"", comp:""}], respId:"", resp:"", crea:"", doc:"", rev:"00", obs:""},
     dem:{conc:"", tipo:"res", fp:0.7, loc:1, gerador:false, gerQ:"", gerKva:"", gerDjRede:"", gerDjGer:"", gerMin:"", gerMax:"", gerObs:"", fv:false, fvKwp:"", fvLig:"entrada", hib:false, hibQ:"", hibPlacas:true, hibKw:"", hibKwh:"", hibKwp:"", quadros:[{id:"qdg", nome:"QDG", pai:"", area:"", ilum:"", aq:[], ar:[], mo:[]}], respId:"", resp:"", crea:"", doc:"", rev:"00", obs:""},
-    cgl:{itens:[], uso:"", base:"", vap:"pratica", cil2:"", qtd2:"", vao2:"", fil2:"", reserva2:"", cil:"", qtdUso:"", reserva:true, vao:"", fil:"2", alt:"", respId:"", resp:"", crea:"", doc:"", rev:"00", obs:""},
+    cgl:{itens:[], uso:"", base:"", vap:"pratica", cil2:"", qtd2:"", vao2:"", fil2:"", reserva2:"", cil:"", qtdUso:"", reserva:true, vao:"", fil:"", alt:"", respId:"", resp:"", crea:"", doc:"", rev:"00", obs:""},
     res:{linhas:[{tipo:"res50m", qtd:""}], cisterna:true, superior:true, adotado:3, respId:"", resp:"", crea:"", doc:"", rev:"00", obs:""},
     pis:{pool:{vol:"", temp:30}, spa:{vol:"", temp:35}, construcao:1, capa:2, vento:3, tar:15, uso:2, periodo:1, freq:2, desclas:2, escala:2, dT:0, hMaxPool:24, hMaxSpa:4, poolspa:false, bcPS:"", alvo:3, fator24:0.2,
       custos:{ele:1.2, glp:8.46, gn:9.5, diesel:6.71}, filtro:{corpo:"pool", tempo:6, aquecida:true, bc:"", nbc:1, inst:"paralelo"}, cloro:{corpo:"pool", margem:10, linha:"pro"},
@@ -8624,7 +8624,7 @@ function calcCgl2(R, G){
 }
 function cglOpcoes(R, G){                                  // [{n, R, G}] · n = 0 quando há uma opção só
   G = G || S.cgl; const R2 = calcCgl2(R, G);
-  return R2 ? [{n:1, R, G}, {n:2, R:R2, G:{...G, vao:G.vao2, fil:G.fil2 || G.fil}}] : [{n:0, R, G}];
+  return R2 ? [{n:1, R, G}, {n:2, R:R2, G:{...G, vao:G.vao2, fil:G.fil2}}] : [{n:0, R, G}];
 }
 const cglOpTit = o => `Opção ${o.n} · ${o.R.total} × ${o.R.sel.id}${o.R.nRes ? ` (${o.R.nUso} em uso + ${o.R.nRes} de reserva)` : ""}`;
 const cglFaltaTxt = R => `${R.nUso} cilindro${R.nUso!==1?"s":""} ${R.sel.id} adotado${R.nUso!==1?"s":""} vaporiza${R.nUso!==1?"m":""} ${fmt(R.capVap,1)} kg/h, menos que o consumo de ${fmt(R.kgh,2)} kg/h: o mínimo calculado é ${R.sel.n}.`;
@@ -8685,9 +8685,9 @@ function renderCgl(){
   { const vz = String(CG_VAO[R.sel.id] || 0.5);                          // 14/12: desenho da casa de gás
     $("gl-vao").placeholder = vz; if(document.activeElement!==$("gl-vao")) $("gl-vao").value = G.vao ?? "";
     if(document.activeElement!==$("gl-alt")) $("gl-alt").value = G.alt ?? "";
-    $("gl-fil").value = String(Math.max(1, Math.min(3, Math.round(num(G.fil) || 2))));
+    $("gl-fil").value = String(cglFil(G.fil, R.sel.id));
     if(OPS.length > 1){ $("gl-vao2").placeholder = String(CG_VAO[OPS[1].R.sel.id] || 0.5); if(document.activeElement!==$("gl-vao2")) $("gl-vao2").value = G.vao2 ?? "";
-      $("gl-fil2").value = String(Math.max(1, Math.min(3, Math.round(num(G.fil2 || G.fil) || 2)))); }
+      $("gl-fil2").value = String(cglFil(G.fil2, OPS[1].R.sel.id)); }
     $("gl-des").innerHTML = OPS.map(o=>{ const d = desenhoCgl(o.R, o.G, o.n); if(!d) return "";
       return `${o.n?`<p class="cg-op-tit" style="font-weight:700;margin:${o.n>1?18:0}px 0 6px">${cglOpTit(o)}</p>`:""}<div class="diag-caixa"><div class="diag-rolar">${d.svg(false)}</div></div><p class="fonte" style="margin-top:8px">${esc(d.txt)} Cada cilindro ligado ao coletor por um flexível; os das fileiras de trás passam entre os cilindros da frente.</p>`; }).join(""); }
 }
@@ -8695,15 +8695,18 @@ function renderCgl(){
    ocupa 0,50 × 0,50 m, duas fileiras, em uso à esquerda e reserva à direita, coletor na frente com as válvulas e o regulador no
    vão do meio de 0,60 m → 4,60 × 1,00 m por dentro, altura 2,10 m). Unidade do desenho = 1 cm. */
 const CG_VAO = {P13:0.40, P45:0.50, P90:0.60, P125:0.70, P190:0.80};   // espaço de cada cilindro (m): o do P45 é o do projeto; os outros são estimativa (editável)
+const CG_FIL = {P190:1};                                              // fileiras quando ninguém escolheu (Júlio, 15/12: casa do P190 com 1,00 m de largura como padrão)
+const CG_PROF = {P190:100};                                           // largura interna mínima da casa (cm) com o espaço padrão, do coletor até a porta ripada
+const cglFil = (fil, cil) => Math.max(1, Math.min(3, Math.round(num(fil) || CG_FIL[cil] || 2)));
 const CG_VAO_VALV = 60;                                               // vão do meio (cm) para as válvulas e o regulador
 const CG_ALT = 2.10;                                                  // altura padrão da casa (m)
 function cglMedidas(R, G){
   G = G || S.cgl; if(!R || R.erro || !R.nUso) return null;
   const vaoM = num(G.vao) >= 0.2 ? num(G.vao) : (CG_VAO[R.sel.id] || 0.5), vao = Math.round(vaoM*100);
-  const fil = Math.max(1, Math.min(3, Math.round(num(G.fil) || 2)));
+  const fil = cglFil(G.fil, R.sel.id);
   const bancos = [{n:R.nUso, rot:"EM USO"}, ...(R.nRes ? [{n:R.nRes, rot:"RESERVA"}] : [])].map(b=>{ const f = Math.min(fil, b.n); return {...b, f, cols:Math.ceil(b.n/f)}; });
   let x = 0; bancos.forEach((b,i)=>{ b.x0 = x; x += b.cols*vao + (i===0 ? CG_VAO_VALV : 0); });
-  const larg = bancos.reduce((a,b)=>a + b.cols*vao, 0) + CG_VAO_VALV, prof = Math.max(...bancos.map(b=>b.f))*vao;
+  const larg = bancos.reduce((a,b)=>a + b.cols*vao, 0) + CG_VAO_VALV, prof = Math.max(Math.max(...bancos.map(b=>b.f))*vao, num(G.vao) >= 0.2 ? 0 : (CG_PROF[R.sel.id] || 0));   // o espaço digitado vale como está
   const alt = num(G.alt) >= 1 ? num(G.alt) : CG_ALT;
   return {vao, vaoM, bancos, larg, prof, alt, xv: bancos[0].cols*vao + CG_VAO_VALV/2, total: R.nUso + R.nRes, sel: R.sel, nUso: R.nUso, nRes: R.nRes};
 }
