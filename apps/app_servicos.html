@@ -3980,7 +3980,7 @@ window.__ponteCfg={sobDemanda:true,guardaNoAparelho:true,tabela:'app_servicos_no
       </div>
       <div style="padding:0 20px 12px;">
         <div class="search-input-wrap">
-          <input type="text" id="galeriaClientSearchInput" placeholder="Buscar cliente">
+          <input type="text" id="galeriaClientSearchInput" placeholder="Buscar cliente (nome, número ou endereço)">
         </div>
       </div>
       <div id="galeriaClientList" style="padding:0 20px 30px;"></div>
@@ -4669,7 +4669,7 @@ window.__ponteCfg={sobDemanda:true,guardaNoAparelho:true,tabela:'app_servicos_no
     <div class="field" style="max-width:360px;">
       <label for="clienteSearchInput">Buscar cliente</label>
       <div class="search-clear-wrap">
-        <input type="text" id="clienteSearchInput" placeholder="Nome do cliente...">
+        <input type="text" id="clienteSearchInput" placeholder="Nome, número ou endereço do cliente...">
         <button type="button" class="search-clear-btn" data-clearsearch="clienteSearchInput">✕</button>
       </div>
     </div>
@@ -11902,7 +11902,7 @@ function renderManutencoes(){
   const listBox = document.getElementById('maintenanceList');
   const contractTerm = (document.getElementById('maintContractSearchInput').value || '').trim().toLowerCase();
   const listRows = rows
-    .filter(r => !contractTerm || r.client.toLowerCase().includes(contractTerm) || (r.contactName || '').toLowerCase().includes(contractTerm))
+    .filter(r => !contractTerm || r.client.toLowerCase().includes(contractTerm) || (r.contactName || '').toLowerCase().includes(contractTerm) || erpCliBate(r.client, contractTerm))
     .sort((a,b) => a.client.localeCompare(b.client, 'pt-BR'));
   if(listRows.length === 0){
     listBox.innerHTML = `<div class="empty-state">${maintenanceContracts.length === 0 ? 'Nenhum contrato de manutenção cadastrado ainda.' : 'Nenhum contrato encontrado com essa busca.'}</div>`;
@@ -12080,7 +12080,9 @@ async function erpCadCarregar(forcar){
       for(let i = 0; i < ids.length; i += 150){ const r = await sb.from('pessoas_leve').select('id,nome,apelido,codigos_cigam').in('id', ids.slice(i, i + 150)); (r.data || []).forEach(p => { pes[p.id] = p; }); }
       const obIds = [...new Set(Object.values(por).map(x => x.obra_id).filter(Boolean))], obras = {};
       for(let i = 0; i < obIds.length; i += 150){ const r = await sb.from('obras').select('id,nome').in('id', obIds.slice(i, i + 150)); (r.data || []).forEach(o => { obras[o.id] = o; }); }
-      ERP_CAD.porCli = por; ERP_CAD.pes = pes; ERP_CAD.obras = obras; ERP_CAD.nomeCache = {}; ERP_CAD.carregado = true;
+      const end = {};   // ERP 16/12 (Júlio): busca de cliente também pelo endereço do cadastro (só quem pode ver dados privados; técnico sem acesso fica sem)
+      try{ for(let i = 0; i < ids.length; i += 150){ const r = await sb.schema('privado').from('pessoas_dados').select('pessoa_id,logradouro,numero,complemento,bairro,municipio,cep').in('pessoa_id', ids.slice(i, i + 150)); if(r.error) break; (r.data || []).forEach(x => { end[x.pessoa_id] = erpEndTexto(x); }); } }catch(e){}
+      ERP_CAD.porCli = por; ERP_CAD.pes = pes; ERP_CAD.obras = obras; ERP_CAD.end = end; ERP_CAD.nomeCache = {}; ERP_CAD.carregado = true;
       try{ if(typeof renderAll === 'function' && typeof currentRole !== 'undefined' && currentRole) renderAll(); }catch(e){}   /* os cartões passam a mostrar o nome do cadastro */
       try{ if(typeof renderClientes === 'function' && document.getElementById('clientesList') && document.getElementById('clientesList').offsetParent) renderClientes(); }catch(e){}
     }catch(e){ console.warn('[ERP] cadastro de clientes', e); }
@@ -12102,6 +12104,17 @@ function erpLocalDe(c){
 }
 function erpClientePorNome(nome){ const k = typeof chaveClienteLigada === 'function' ? chaveClienteLigada(nome) : erpCadFold(nome);
   return (typeof clients !== 'undefined' ? clients : []).find(c => c && (typeof chaveClienteLigada === 'function' ? chaveClienteLigada(c.name) : erpCadFold(c.name)) === k) || null; }
+/* ERP 16/12 (Júlio: "número tem que entrar em todos os locais com pesquisa de cliente"): o termo bate também com o número do
+   cliente (código do CIGAM, com ou sem zeros), o nome do cadastro e o endereço (do app e do cadastro). Usado em todas as buscas por cliente. */
+var _erpCliTxt = { t: 0, m: new Map() };
+function erpCliBate(nome, q){
+  q = erpCadFold(q); if(!q || !nome) return false;
+  if(erpSb() && !ERP_CAD.carregado) erpCadCarregar();
+  if(Date.now() - _erpCliTxt.t > 5000){ _erpCliTxt.m.clear(); _erpCliTxt.t = Date.now(); }
+  let tx = _erpCliTxt.m.get(nome);
+  if(tx === undefined){ const c = erpClientePorNome(String(nome).replace(/^\s*preventiva\s*[–-]\s*/i, '')); tx = c ? erpCadFold(erpCadTexto(c)) : ''; _erpCliTxt.m.set(nome, tx); }
+  return tx.includes(q);
+}
 /* Nome para MOSTRAR (a atividade continua gravando o nome do cliente do app, que é a ligação com o cadastro):
    "Fantasia — Local" quando a empresa tem mais de um local; só o fantasia com um local; sem fantasia, a razão social;
    sem ligação com o cadastro, o nome do app. "Preventiva – " na frente é mantido. */
@@ -12183,22 +12196,38 @@ function erpEmpresaDigitada(nome){
   const hits = ids.filter(id => { const p = ERP_CAD.pes[id]; return p && (erpCadFold(p.apelido) === k || erpCadFold(p.nome) === k || erpCadFold(erpTitulo(p.apelido || p.nome)) === k); });
   return hits.length === 1 ? hits[0] : null;
 }
-function erpCadTexto(c){ const e = erpCadDe(c); return [c && c.name, e && e.nome, e && e.apelido, e && (e.codigos_cigam || []).join(' '), c && ERP_CAD.carregado ? erpNomeCliente(c.name) : ''].filter(Boolean).join(' '); }
+function erpEndTexto(x){ return x ? [x.logradouro, x.numero, x.complemento, x.bairro, x.municipio, x.cep, String(x.cep || '').replace(/\D/g, '')].filter(Boolean).join(' ') : ''; }
+function erpCodTexto(l){ return (l || []).map(c => /^\d+$/.test(c) ? c + ' ' + c.replace(/^0+/, '') + ' ' + c.padStart(6, '0') : c).join(' '); }   // acha 31267 e 031267
+function erpCadTexto(c){ const e = erpCadDe(c); return [c && c.name, c && c.address, e && e.nome, e && e.apelido, e && erpCodTexto(e.codigos_cigam), e && ERP_CAD.end && ERP_CAD.end[e.pessoaId], c && ERP_CAD.carregado ? erpNomeCliente(c.name) : ''].filter(Boolean).join(' '); }
 if(erpSb()) setTimeout(() => erpCadCarregar(), 1500);
 /* ERP (19/11): empresas do cadastro (CRM) que ainda não têm cliente no app, para as sugestões de cliente */
 const _erpCrmCache = {};
 async function erpBuscaCRM(q){
   const sb = erpSb(); const k = erpCadFold(q); if(!sb || k.length < 3) return [];
   if(_erpCrmCache[k]) return _erpCrmCache[k];
-  const ws = k.split(' ').filter(Boolean).slice(0, 3);
-  let r = sb.from('pessoas_leve').select('id,nome,apelido,codigos_cigam').neq('status', 'inativo').limit(12);
+  const ws = k.replace(/[,()*"]/g, ' ').split(' ').filter(Boolean).slice(0, 3);
+  const cols = 'id,nome,apelido,codigos_cigam';
+  // ERP 16/12 (Júlio): busca também pelo número do cliente (código do CIGAM, com ou sem zeros) e pelo endereço do cadastro
+  const num = /^\d{3,6}$/.test(k) ? k.replace(/^0+/, '') : '';
+  let r = sb.from('pessoas_leve').select(cols).neq('status', 'inativo').limit(12);
   ws.forEach(w => { r = r.or('nome.ilike.*' + w + '*,apelido.ilike.*' + w + '*'); });
-  const res = await r;
+  const buscas = [num ? Promise.resolve({ data: [] }) : r];
+  if(num) buscas.push(sb.from('pessoas_leve').select(cols).or('codigos_cigam.cs.{' + num + '},codigos_cigam.cs.{' + num.padStart(6, '0') + '}').limit(6));
+  const endDe = {};
+  buscas.push((async () => { try{
+    let q2 = sb.schema('privado').from('pessoas_dados').select('pessoa_id,logradouro,numero,complemento,bairro,municipio,cep').limit(10);
+    ws.forEach(w => { q2 = q2.or('logradouro.ilike.*' + w + '*,bairro.ilike.*' + w + '*,municipio.ilike.*' + w + '*,complemento.ilike.*' + w + '*,cep.ilike.*' + w + '*'); });
+    const e = await q2; if(e.error || !(e.data || []).length) return { data: [] };
+    e.data.forEach(x => { endDe[x.pessoa_id] = [x.logradouro, x.numero, x.bairro, x.municipio].filter(Boolean).join(', '); });
+    return await sb.from('pessoas_leve').select(cols).neq('status', 'inativo').in('id', e.data.map(x => x.pessoa_id));
+  }catch(err){ return { data: [] }; } })());
+  const rs = await Promise.all(buscas), vistos = new Set(), todos = [];
+  rs.forEach(x => (x && x.data || []).forEach(p => { if(!vistos.has(p.id)){ vistos.add(p.id); if(endDe[p.id]) p.endereco = endDe[p.id]; todos.push(p); } }));
   const ligadas = new Set(Object.values(ERP_CAD.porCli || {}).map(v => v.pessoa_id));
-  const l = (res.data || []).filter(p => !ligadas.has(p.id)).slice(0, 5);
+  const l = todos.filter(p => !ligadas.has(p.id)).slice(0, 6);
   _erpCrmCache[k] = l; setTimeout(() => { delete _erpCrmCache[k]; }, 20000); return l;
 }
-function erpCrmItemHtml(p, i){ const sub = [erpMostraRazao() && p.apelido && erpCadFold(p.apelido) !== erpCadFold(p.nome) ? p.nome : '', p.codigos_cigam && p.codigos_cigam.length ? p.codigos_cigam[0] : ''].filter(Boolean).join(' · ');
+function erpCrmItemHtml(p, i){ const sub = [erpMostraRazao() && p.apelido && erpCadFold(p.apelido) !== erpCadFold(p.nome) ? p.nome : '', p.codigos_cigam && p.codigos_cigam.length ? p.codigos_cigam[0] : '', p.endereco || ''].filter(Boolean).join(' · ');
   return `<div class="autocomplete-item app-sug-item" data-crm="${i}">${escapeHtml(erpTitulo(p.apelido || p.nome))}${sub ? `<small style="display:block;opacity:.65;font-size:11px;margin-top:1px">${escapeHtml(sub)}</small>` : ''}</div>`; }
 const ERP_CRM_TITULO = '<div style="padding:6px 10px;font-size:11px;opacity:.6;border-top:1px solid var(--line,#ddd)">Do cadastro (CRM) — cria o cliente aqui já ligado</div>';
 async function erpClienteDoCRM(p){
@@ -12219,7 +12248,7 @@ function getClientSuggestions(query){
   if(erpSb() && !ERP_CAD.carregado) erpCadCarregar();
   const qf = erpCadFold(q);
   return clients
-    .filter(c => c.name.toLowerCase().includes(q) || (ERP_CAD.carregado && erpCadFold(erpCadTexto(c)).includes(qf)))
+    .filter(c => c.name.toLowerCase().includes(q) || erpCadFold(c.address).includes(qf) || (ERP_CAD.carregado && erpCadFold(erpCadTexto(c)).includes(qf)))
     .sort((a,b) => a.name.localeCompare(b.name))
     .slice(0, 8);
 }
@@ -13716,7 +13745,7 @@ function renderOficinaGestorHistorico(){
   if(oeHistoricoFiltro === 'reinstalados') base = base.filter(eq => eq.status === 'reinstalado');
   else if(oeHistoricoFiltro === 'removidos') base = base.filter(eq => eq.status === 'removido_oficina');
   const q = normHistoricoBusca(oeHistoricoSearch);
-  if(q) base = base.filter(eq => oeHistoricoMatchesSearch(eq, q));
+  if(q) base = base.filter(eq => oeHistoricoMatchesSearch(eq, q) || erpCliBate(eq.client, oeHistoricoSearch));
   // Mais recente primeiro: reinstaladoAt para reinstalados, removedFromOficinaAt para removidos
   // — nunca a posição do objeto no Firebase.
   const dataOrdenacao = eq => eq.status === 'removido_oficina' ? (eq.removedFromOficinaAt || '') : (eq.reinstaladoAt || '');
@@ -13912,7 +13941,7 @@ function renderOficinaGestorTab(){
   const fold = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
   const termoBusca = fold(buscaEl ? buscaEl.value : '');
   let nBusca = 0;
-  oficinaEquipamentos.forEach(eq => { const g = oficinaEquipGrupo(eq); if(!g) return; if(termoBusca && !fold(eq.client + ' ' + eq.equipment).includes(termoBusca)) return; gruposEquip[g].push(eq); nBusca++; });
+  oficinaEquipamentos.forEach(eq => { const g = oficinaEquipGrupo(eq); if(!g) return; if(termoBusca && !fold(eq.client + ' ' + eq.equipment).includes(termoBusca) && !erpCliBate(eq.client, termoBusca)) return; gruposEquip[g].push(eq); nBusca++; });
   const infoBusca = document.getElementById('oficinaGestorBuscaInfo'); if(infoBusca) infoBusca.textContent = termoBusca ? (nBusca ? nBusca + (nBusca === 1 ? ' equipamento encontrado' : ' equipamentos encontrados') : 'Nenhum equipamento com esse nome nas 4 listas') : '';
   Object.keys(gruposEquip).forEach(g => gruposEquip[g].sort(porTempoParado));
 
@@ -15704,7 +15733,9 @@ let erpNovoPessoa = null;
   inp.addEventListener('input', () => { erpNovoPessoa = null; clearTimeout(t); const q = inp.value.trim(); if(q.length < 3){ box.style.display = 'none'; return; }
     t = setTimeout(async () => { const my = ++seq; const ws = erpCadFold(q).split(' ').filter(Boolean).slice(0, 3);
       let r = sb.from('pessoas_leve').select('id,nome,apelido,codigos_cigam').neq('status', 'inativo').limit(8);
-      ws.forEach(w => { r = r.or('nome.ilike.*' + w + '*,apelido.ilike.*' + w + '*,busca.ilike.*' + w + '*'); });
+      const num = /^\d{3,6}$/.test(q) ? q.replace(/^0+/, '') : '';   // ERP 16/12: número do cliente (código do CIGAM)
+      if(num) r = sb.from('pessoas_leve').select('id,nome,apelido,codigos_cigam').or('codigos_cigam.cs.{' + num + '},codigos_cigam.cs.{' + num.padStart(6, '0') + '}').limit(8);
+      else ws.forEach(w => { r = r.or('nome.ilike.*' + w + '*,apelido.ilike.*' + w + '*,busca.ilike.*' + w + '*'); });
       let res = await r; if(res.error && /busca/.test(res.error.message || '')){ r = sb.from('pessoas_leve').select('id,nome,apelido,codigos_cigam').limit(8); ws.forEach(w => { r = r.or('nome.ilike.*' + w + '*,apelido.ilike.*' + w + '*'); }); res = await r; }
       if(my !== seq) return; const l = res.data || [];
       if(!l.length){ box.style.display = 'none'; return; }
@@ -16731,7 +16762,7 @@ function renderFinanceiroOS(){
   let list = financeiroOSServices();
   const q = financeiroOSSearch.trim().toLowerCase();
   if(q){
-    list = list.filter(s => (s.client || '').toLowerCase().includes(q) || (s.numeroOS || '').toLowerCase().includes(q));
+    list = list.filter(s => (s.client || '').toLowerCase().includes(q) || (s.numeroOS || '').toLowerCase().includes(q) || erpCliBate(s.client, q));
   }
   if(financeiroOSFilter !== 'todos'){
     list = list.filter(s => (s.financialStatus || 'Cobrar') === financeiroOSFilter);
@@ -17750,7 +17781,7 @@ function renderOficinaEquipListOnly(){
   const buscaEl = document.getElementById('oficinaEquipBusca');
   const fold = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
   const termo = fold(buscaEl ? buscaEl.value : '');
-  const filtrados = termo ? relevant.filter(eq => fold(eq.client + ' ' + eq.equipment).includes(termo)) : relevant;
+  const filtrados = termo ? relevant.filter(eq => fold(eq.client + ' ' + eq.equipment).includes(termo) || erpCliBate(eq.client, termo)) : relevant;
   const infoEl = document.getElementById('oficinaEquipBuscaInfo'); if(infoEl) infoEl.textContent = termo ? (filtrados.length ? filtrados.length + (filtrados.length === 1 ? ' equipamento encontrado' : ' equipamentos encontrados') : 'Nenhum equipamento com esse nome') : '';
   const ETAPAS = [['vistoria', 'Aguardando vistoria', ['aguardando_vistoria', 'vistoria_iniciada'], 'red', '📋'], ['manutencao', 'Aguardando manutenção', ['vistoria_concluida', 'manutencao_iniciada'], 'yellow', '🔧'], ['teste', 'Aguardando teste', ['manutencao_concluida', 'teste_iniciado'], 'green', '🧪'], ['reinstalacao', 'Liberados para reinstalação', ['liberado_para_reinstalacao', 'reinstalacao_pendente'], 'blue', '📦']];
   const cardDe = (eq) => `
@@ -20370,7 +20401,7 @@ function renderGaleriaClientList(){
   if(!box) return;
   const q = galeriaClientSearch.trim().toLowerCase();
   let names = galeriaVisibleClients();
-  if(q) names = names.filter(n => n.toLowerCase().includes(q));
+  if(q) names = names.filter(n => n.toLowerCase().includes(q) || erpCliBate(n, q));
   box.innerHTML = names.length ? names.map(n =>
     `<div class="painel-stat-row" data-galeriaclient="${escapeHtml(n)}" style="cursor:pointer;"><div class="painel-stat-label">${escapeHtml(n)}</div></div>`
   ).join('') : '<div class="painel-block-empty">Nenhum cliente encontrado.</div>';
@@ -26954,7 +26985,7 @@ function renderOSQuadros(){
   const termo = typeof osNormalizarTexto === 'function' ? osNormalizarTexto((document.getElementById('osSearchInput') || {}).value) : '';
   const tecSel = (document.getElementById('osTecnicoFilter') || {}).value || '';
   if(tecSel) lista = lista.filter(q => tecnicosDoQuadro(q).includes(tecSel));
-  if(termo) lista = lista.filter(q => osNormalizarTexto([q.cliente, nomeDoTipo(q), tecnicosDoQuadro(q).join(' ')].join(' ')).includes(termo));
+  if(termo) lista = lista.filter(q => osNormalizarTexto([q.cliente, nomeDoTipo(q), tecnicosDoQuadro(q).join(' ')].join(' ')).includes(termo) || erpCliBate(q.cliente, termo));
   lista.sort((a, b) => String(a.testadoEm || '').localeCompare(String(b.testadoEm || '')));
   const foco = document.activeElement; const focoId = (foco && box.contains(foco) && foco.dataset) ? foco.dataset.qdOsnumero : null; const caret = focoId ? foco.selectionStart : null;
   box.innerHTML = lista.length ? `<div class="maint-section-title" style="margin-top:22px;">Quadros de comando aguardando cadastro de OS (${lista.length})</div>` + lista.map(cartaoOS).join('') : '';
@@ -27639,7 +27670,7 @@ function renderAba(){
   const todasOs = todas(); const n = todasOs.filter(o => o.status === 'decidir' || o.status === 'aguardando').length;
   const fold = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
   const termo = fold(buscaDecisao);
-  const lista = termo ? todasOs.filter(o => fold(o.numero + ' ' + o.cliente + ' ' + itensDe(o).map(l => l.descricao + ' ' + (l.tecnicos || []).join(' ')).join(' ')).includes(termo)) : todasOs;
+  const lista = termo ? todasOs.filter(o => fold(o.numero + ' ' + o.cliente + ' ' + itensDe(o).map(l => l.descricao + ' ' + (l.tecnicos || []).join(' ')).join(' ')).includes(termo) || erpCliBate(o.cliente, termo)) : todasOs;
   const aba = document.getElementById('prvOsTabDecisao'); if(aba){ aba.textContent = 'Não finalizados' + (n ? ' (' + n + ')' : ''); aba.style.display = ''; }   // a decisão agora é feita no próprio card; a aba só aparece enquanto sobrar OS antiga sem decisão
   if(box.style.display === 'none') return;
   const nDe = (f) => lista.filter(f).length;
@@ -27906,7 +27937,7 @@ function render(){
   let lista = todas;
   if(filtro.status === 'abertas') lista = lista.filter(o => st(o) !== 'recebida'); else if(filtro.status !== 'todas') lista = lista.filter(o => st(o) === filtro.status);
   const q = (filtro.busca || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
-  if(q) lista = lista.filter(o => (o.cliente + ' ' + o.numero).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().includes(q));
+  if(q) lista = lista.filter(o => (o.cliente + ' ' + o.numero).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().includes(q) || erpCliBate(o.cliente, q));
   if(filtro.de) lista = lista.filter(o => String(fin(o).cobradaEm || fin(o).enviadaAoFinanceiroEm || o.decididoEm || '').slice(0, 10) >= filtro.de);
   if(filtro.ate) lista = lista.filter(o => String(fin(o).cobradaEm || fin(o).enviadaAoFinanceiroEm || o.decididoEm || '').slice(0, 10) <= filtro.ate);
   let bv = null; if(filtro.valor.trim()){ bv = buscaValor(filtro.status === 'todas' ? todas : lista, filtro.valor); lista = bv.diretas; }
@@ -28012,7 +28043,7 @@ function dataRef(os){ return String(os.decididoEm || os.criadoEm || '').slice(0,
 function filtrar(){
   let lista = OS_API.todas();
   const fold = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
-  if(f.cliente) lista = lista.filter(o => fold(o.cliente).includes(fold(f.cliente)));
+  if(f.cliente) lista = lista.filter(o => fold(o.cliente).includes(fold(f.cliente)) || erpCliBate(o.cliente, f.cliente));
   if(f.decisao) lista = lista.filter(o => o.status === f.decisao);
   if(f.motivo) lista = lista.filter(o => o.status === 'nao_cobrar' && o.motivoNaoCobrar === f.motivo);
   if(f.fin) lista = lista.filter(o => o.status === 'cobrar' && ((o.fin || {}).status || 'a_cobrar') === f.fin);
@@ -30042,7 +30073,7 @@ function contratosManut(){
 function renderContratosManut(){
   const box = cmBox; if(!box || box.style.display === 'none') return;
   const ROT = { gerado: ['PDF gerado', 'amber'], enviado: ['Enviado', 'green'], aprovado: ['Aprovado', 'green'], ja_tem: ['Já tem contrato', 'gray'], recusou: ['Não quis', 'gray'] };
-  const q = fold(cmBusca); const lista = contratosManut().filter(x => !q || fold(x.cliente).includes(q));
+  const q = fold(cmBusca); const lista = contratosManut().filter(x => !q || fold(x.cliente).includes(q) || erpCliBate(x.cliente, q));
   const pend = cmPendentes();
   box.innerHTML = `<div class="tech-day-panel"><div class="tech-day-head"><div class="tech-day-title">Contratos de manutenção</div><div class="tech-day-date mono">${lista.length} ${lista.length === 1 ? 'contrato' : 'contratos'}</div></div>
     <div class="prv-kpi-grid" style="margin:0 20px 12px;">${PREV_API.kpiCards([
@@ -31522,7 +31553,7 @@ function render(){
   const ab = abertos(); const q = fold(ui.busca);
   const ordem = (a, b) => (a.dataLimite ? 0 : 1) - (b.dataLimite ? 0 : 1) || String(a.dataLimite || '').localeCompare(String(b.dataLimite || '')) || String(b.criadoEm || '').localeCompare(String(a.criadoEm || ''));
   const lista = (ui.aba === 'abertos' ? ab.slice().sort(ordem) : todos().filter(finalizado).sort((a, b) => String(b.enviadoEm || b.atualizadoEm || '').localeCompare(String(a.enviadoEm || a.atualizadoEm || ''))))
-    .filter(o => !q || fold(o.cliente + ' ' + (o.endereco || '') + ' ' + (o.obs || '') + ' ' + (o.sistemas || []).map(rotSis).join(' ') + ' ' + (o.outros || '')).includes(q));
+    .filter(o => !q || fold(o.cliente + ' ' + (o.endereco || '') + ' ' + (o.obs || '') + ' ' + (o.sistemas || []).map(rotSis).join(' ') + ' ' + (o.outros || '')).includes(q) || erpCliBate(o.cliente, q));
   const venc = ab.filter(o => { const d = diasAte(o.dataLimite); return d != null && d >= 0 && d <= 7; }), atras = ab.filter(o => { const d = diasAte(o.dataLimite); return d != null && d < 0; }), feitos = ab.filter(o => o.feitoEm);
   const nFin = todos().filter(finalizado).length;
   box.innerHTML = `<div class="tech-day-panel"><div class="tech-day-head"><div class="tech-day-title">Orçamentos</div><div class="tech-day-date mono">${ab.length} em aberto</div></div>
