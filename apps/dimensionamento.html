@@ -2032,6 +2032,7 @@ table.r-t{width:100%;border-collapse:collapse;font-size:8.8pt;break-inside:auto}
     <div class="botoes">
       <button class="btn sec bt-hist" type="button" data-hist="-1" title="Desfazer (Ctrl+Z)" aria-label="Desfazer">↶</button>
       <button class="btn sec bt-hist" type="button" data-hist="1" title="Refazer (Ctrl+Y)" aria-label="Refazer">↷</button>
+      <button class="btn sec" id="mem-dxf" type="button" hidden title="A memória de cálculo em DXF, em milímetros, para colocar na prancha">⇩ Memória em DXF</button>
       <button class="btn" id="imprimir" type="button">Imprimir memória</button>
     </div>
   </div>
@@ -3645,6 +3646,7 @@ function relGas(){
 function trocarModulo(m){
   if(m==="cgl" && gasTipo(S)!=="GLP") m = "gas";      // 14/12: casa de gás só em obra GLP
   S.modulo = m;
+  { const b = $("mem-dxf"); if(b) b.hidden = !(m==="esgoto" || m==="est"); }   // 16/12: memória em DXF (por enquanto só tratamento e tubulação de esgoto)
   if(typeof marcarNav==="function") marcarNav();
   $("mod-hx").hidden = !HX_MOD[m]; $("mod-leq").hidden = m!=="leq";
   $("mod-esgoto").hidden = m!=="esgoto"; $("mod-gas").hidden = m!=="gas"; $("mod-plu").hidden = m!=="plu"; $("mod-hid").hidden = m!=="hid"; $("mod-est").hidden = m!=="est"; $("mod-ele").hidden = m!=="ele"; $("mod-pis").hidden = !PIS_PARTES[m]; $("mod-res").hidden = m!=="res"; $("mod-cmx").hidden = m!=="cmx"; $("mod-dem").hidden = m!=="dem"; $("mod-ali").hidden = m!=="ali"; $("mod-rsk").hidden = m!=="rsk"; $("mod-icc").hidden = m!=="icc"; $("mod-elv").hidden = m!=="elv"; $("mod-cgl").hidden = m!=="cgl";
@@ -4040,6 +4042,18 @@ function ligar(){
     $("memoria").innerHTML = relDe(S.modulo);
     atualizarTitulo();
     setTimeout(()=>window.print(), 60);                     // dá tempo do navegador assumir o novo título (nome do arquivo)
+  });
+  // 16/12 (Júlio): "consegue gerar os memoriais em formato de cad? para eu poder colocar na prancha?"
+  $("mem-dxf").addEventListener("click", async ()=>{
+    const m = S.modulo; if(!MEM_DXF[m]) return;
+    if(S.naoAplica?.[m]){ aviso("Este dimensionamento está marcado como não se aplica nesta obra.", true); return; }
+    if(revAtivo(m)){ await revGarantir([revAssunto(m)]);
+      if(revE(m)?.erro){ aviso("Não deu para ler o controle de revisões. Confira a conexão e tente de novo.", true); return; } }
+    let r = null; try{ r = await memoriaDxf(m); }catch(e){ console.error(e); }
+    if(!r){ aviso("Não deu para gerar a memória em DXF.", true); return; }
+    const url = URL.createObjectURL(new Blob([r.texto], {type:"application/dxf"}));
+    const a = document.createElement("a"); a.href = url; a.download = r.nome; document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(url), 1500);
+    aviso(`${r.nome} baixado: ${r.cols} coluna${r.cols>1?"s":""} com a largura e a altura de uma folha A4, em milímetros. Na prancha, insira em escala 1:1 (no Revit: Inserir → Importar CAD, unidades: milímetro).`);
   });
   // nome do PDF = cliente + planilha (o navegador usa o título da página como nome do arquivo)
   addEventListener("beforeprint", atualizarTitulo);
@@ -8182,6 +8196,99 @@ function alDiagramaDxf(){
   if(!texto) return null;
   return {nome: `${((S.obra.cliente||"").trim() || "Sem cliente")} - diagrama dos alimentadores para o Revit.dxf`.replace(/[\\/:*?"<>|]+/g, "-"), texto};
 }
+// 16/12: o escritor de DXF e a conversão do SVG saíram de dentro do svgParaDxf para servir também à memória de cálculo em DXF
+// (memoriaDxf); o diagrama dos alimentadores sai idêntico ao de antes.
+const dxfNf = v => { const r = Math.round(v*1000)/1000; return Object.is(r, -0) ? "0" : String(r); };
+const dxfAsc = s => Array.from(String(s)).map(ch=>{ const c = ch.codePointAt(0); return c < 32 ? " " : c < 127 ? ch : c > 0xFFFF ? "?" : "\\U+" + c.toString(16).toUpperCase().padStart(4, "0"); }).join("");
+const dxfRgb = v => { const m = String(v||"").match(/rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:[,\s/]+([\d.]+%?))?/); return m && (m[4]==null || parseFloat(m[4]) > 0) ? [+m[1], +m[2], +m[3]] : null; };
+const dxfClaro = c => !!c && Math.min(...c) > 225;
+const dxfAci = c => { if(!c) return 7; const [r,g,b] = c, mx = Math.max(r,g,b), mn = Math.min(r,g,b);   // cor do AutoCAD
+    if(mx - mn < 24) return mx < 70 || mn > 225 ? 7 : mx < 170 ? 8 : 9;   // preto (o branco também: no papel fica preto) · cinza escuro · cinza claro
+    if(r >= g && r >= b) return g > 120 ? 40 : 1;                         // laranja · vermelho
+    return b >= g ? 5 : 3; };                                             // azul · verde
+function dxfEscritor(){
+  const nf = dxfNf, asc = dxfAsc;
+  const ent = []; let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  const lim = (x, y) => { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); };
+  const add = (...pares) => { for(let i = 0; i < pares.length; i += 2) ent.push(pares[i], pares[i+1]); };
+  const lin = (ax, ay, bx, by, cor, cam) => { if(Math.hypot(bx-ax, by-ay) < 1e-6) return; lim(ax, ay); lim(bx, by);
+    add(0,"LINE", 8,cam, 62,cor, 10,nf(ax), 20,nf(ay), 30,0, 11,nf(bx), 21,nf(by), 31,0); };
+  const txt = (x, y, h, s, estilo, alin, cor, cam, larg) => { larg = larg || DXF_LARG; s = asc(s).trim(); if(!s) return;    // x, y em mm; alin 0 esquerda · 1 centro · 2 direita
+    const w = s.replace(/\\U\+[0-9A-F]{4}/g, "x").length * h * 0.75 * larg, xa = alin===1 ? x - w/2 : alin===2 ? x - w : x; lim(xa, y); lim(xa + w, y + h);
+    add(0,"TEXT", 8,cam, 62,cor, 7,estilo, 10,nf(x), 20,nf(y), 30,0, 40,nf(h), 1,s, 41,nf(larg));
+    if(alin) add(72,alin, 11,nf(x), 21,nf(y), 31,0); };
+  const fim = camadas => { if(!ent.length) return null;
+  const L = [], par = (c, v) => L.push(String(c).padStart(3, " "), String(v));
+  const pares = a => { for(let i = 0; i < a.length; i += 2) par(a[i], a[i+1]); };
+  pares([0,"SECTION", 2,"HEADER", 9,"$ACADVER", 1,"AC1009", 9,"$INSBASE", 10,0, 20,0, 30,0, 9,"$EXTMIN", 10,nf(x0), 20,nf(y0), 30,0, 9,"$EXTMAX", 10,nf(x1), 20,nf(y1), 30,0,
+    9,"$LUNITS", 70,2, 9,"$INSUNITS", 70,4, 9,"$MEASUREMENT", 70,1, 9,"$TEXTSTYLE", 7,"EQ_NORMAL", 0,"ENDSEC"]);
+  pares([0,"SECTION", 2,"TABLES", 0,"TABLE", 2,"LTYPE", 70,1, 0,"LTYPE", 2,"CONTINUOUS", 70,0, 3,"Solid line", 72,65, 73,0, 40,"0.0", 0,"ENDTAB"]);
+  pares([0,"TABLE", 2,"LAYER", 70,camadas.length]); camadas.forEach(([n,c])=>pares([0,"LAYER", 2,n, 70,0, 62,c, 6,"CONTINUOUS"])); pares([0,"ENDTAB"]);
+  const estilos = [["STANDARD","arial.ttf"], ["EQ_NORMAL","arial.ttf"], ["EQ_NEGRITO","arialbd.ttf"], ["EQ_ITALICO","ariali.ttf"]];
+  pares([0,"TABLE", 2,"STYLE", 70,estilos.length]); estilos.forEach(([n,f])=>pares([0,"STYLE", 2,n, 70,0, 40,"0.0", 41,DXF_LARG, 50,"0.0", 71,0, 42,"2.5", 3,f, 4,""])); pares([0,"ENDTAB", 0,"ENDSEC"]);
+  pares([0,"SECTION", 2,"BLOCKS", 0,"ENDSEC", 0,"SECTION", 2,"ENTITIES"]); pares(ent); pares([0,"ENDSEC", 0,"EOF"]);
+    return L.join("\r\n") + "\r\n"; };
+  return {nf, ent, lim, add, lin, txt, fim};
+}
+// SVG → linhas e textos no escritor w. X(x), Y(y): coordenada do SVG → mm do DXF; k: mm por unidade do SVG; CAM: camadas
+function svgEmDxf(w, svg, X, Y, k, CAM){
+  const {nf, lim, add, lin, txt} = w, rgb = dxfRgb, claro = dxfClaro, aci = dxfAci;
+  const seg = (ax, ay, bx, by, cor, cam, tr) => {          // em px do SVG; tr = [traço, vão] para linha tracejada
+    ax = X(ax); ay = Y(ay); bx = X(bx); by = Y(by);
+    if(!tr){ lin(ax, ay, bx, by, cor, cam); return; }
+    const L = Math.hypot(bx-ax, by-ay); if(!L) return; const ux = (bx-ax)/L, uy = (by-ay)/L, t = tr[0]*k, v = tr[1]*k;
+    for(let s = 0; s < L; s += t + v){ const e = Math.min(L, s + t); lin(ax+ux*s, ay+uy*s, ax+ux*e, ay+uy*e, cor, cam); } };
+  const desloc = el => { let dx = 0, dy = 0;                 // translate() dos grupos (o resto das transformações não é usado no diagrama)
+    for(let p = el.parentNode; p && p !== svg; p = p.parentNode){ const m = String(p.getAttribute && p.getAttribute("transform") || "").match(/translate\(\s*(-?[\d.]+(?:e-?\d+)?)(?:[\s,]+(-?[\d.]+(?:e-?\d+)?))?/); if(m){ dx += +m[1]; dy += +(m[2]||0); } }
+    return [dx, dy]; };
+  const tracos = cs => { const v = String(cs.strokeDasharray||"none"); if(v==="none") return null; const n = (v.match(/[\d.]+/g)||[]).map(Number).filter(x=>x > 0); return n.length ? [n[0], n[1] ?? n[0]] : null; };
+  const pts = (el, cs, d, fechar) => { const cor = aci(rgb(cs.stroke)), tr = tracos(cs), cam = /\bpiso\b/.test(el.getAttribute("class")||"") ? CAM.ps : CAM.lg;
+    for(let i = 1; i < d.length; i++) seg(d[i-1][0], d[i-1][1], d[i][0], d[i][1], cor, cam, tr);
+    if(fechar && d.length > 2) seg(d[d.length-1][0], d[d.length-1][1], d[0][0], d[0][1], cor, cam, tr); };
+  const caminho = (dTxt, dx, dy) => {                     // M L H V Z (curvas viram reta até o ponto final)
+    const tk = String(dTxt||"").match(/[a-zA-Z]|-?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?/g) || [], NARG = {M:2,L:2,H:1,V:1,C:6,S:4,Q:4,T:2,A:7,Z:0};
+    const partes = []; let atual = null, x = 0, y = 0, sx = 0, sy = 0, cmd = "", i = 0;
+    while(i < tk.length){
+      if(/[a-zA-Z]/.test(tk[i])){ cmd = tk[i++]; if(/z/i.test(cmd)){ if(atual){ atual.push([sx+dx, sy+dy]); } x = sx; y = sy; continue; } }
+      const C = cmd.toUpperCase(), rel = cmd !== C, n = NARG[C]; if(!n){ i++; continue; }
+      const a = tk.slice(i, i + n).map(Number); i += n; if(a.length < n || a.some(v=>!isFinite(v))) break;
+      if(C==="H"){ x = (rel ? x : 0) + a[0]; } else if(C==="V"){ y = (rel ? y : 0) + a[0]; } else { x = (rel ? x : 0) + a[n-2]; y = (rel ? y : 0) + a[n-1]; }
+      if(C==="M"){ atual = [[x+dx, y+dy]]; partes.push(atual); sx = x; sy = y; cmd = rel ? "l" : "L"; }
+      else { if(!atual){ atual = [[x+dx, y+dy]]; partes.push(atual); } else atual.push([x+dx, y+dy]); }
+    }
+    return partes; };
+  const A = (el, nome) => parseFloat(el.getAttribute(nome)) || 0;
+  svg.querySelectorAll("rect,path,line,polyline,polygon,circle,text").forEach(el=>{
+    if(el.closest("defs,clipPath,mask,pattern,marker,symbol")) return;
+    const cs = getComputedStyle(el); if(cs.display==="none") return;
+    const [dx, dy] = desloc(el), tag = el.tagName.toLowerCase();
+    if(tag==="text"){
+      const s = (el.textContent||"").replace(/\s+/g, " ").trim(); if(!s) return;
+      const px = parseFloat(cs.fontSize) || 12, peso = parseInt(cs.fontWeight) || (cs.fontWeight==="bold" ? 700 : 400);
+      const est = peso >= 600 ? "EQ_NEGRITO" : cs.fontStyle==="italic" ? "EQ_ITALICO" : "EQ_NORMAL";
+      const al = cs.textAnchor==="middle" ? 1 : cs.textAnchor==="end" ? 2 : 0, cor = rgb(cs.fill);
+      txt(X(A(el,"x") + dx), Y(A(el,"y") + dy), px * 0.7 * k, cs.textTransform==="uppercase" ? s.toUpperCase() : s, est, al, claro(cor) ? 7 : aci(cor), CAM.tx);
+    } else if(tag==="rect"){
+      const x = A(el,"x") + dx, y = A(el,"y") + dy, w = A(el,"width"), h = A(el,"height"); if(!(w > 0 && h > 0)) return;
+      const st = rgb(cs.stroke), fi = rgb(cs.fill), tr = tracos(cs);
+      const caixa = cor => { seg(x, y, x+w, y, cor, CAM.cx, tr); seg(x+w, y, x+w, y+h, cor, CAM.cx, tr); seg(x+w, y+h, x, y+h, cor, CAM.cx, tr); seg(x, y+h, x, y, cor, CAM.cx, tr); };
+      if(st && parseFloat(cs.strokeWidth) !== 0) caixa(aci(st));
+      else if(fi && !claro(fi)){
+        if(Math.min(w, h) <= 8){ const c = aci(fi); lim(X(x), Y(y)); lim(X(x+w), Y(y+h));   // faixa fina (marca de alerta): preenchida
+          add(0,"SOLID", 8,CAM.pr, 62,c, 10,nf(X(x)), 20,nf(Y(y)), 30,0, 11,nf(X(x+w)), 21,nf(Y(y)), 31,0, 12,nf(X(x)), 22,nf(Y(y+h)), 32,0, 13,nf(X(x+w)), 23,nf(Y(y+h)), 33,0); }
+        else caixa(aci(fi));                                // caixa cheia (entrada, ×N): no CAD só o contorno, com o texto por dentro
+      }
+    } else if(tag==="circle"){
+      const r = A(el,"r"), st = rgb(cs.stroke) || rgb(cs.fill); if(!(r > 0) || !st) return; const c = [X(A(el,"cx") + dx), Y(A(el,"cy") + dy)];
+      lim(c[0]-r*k, c[1]-r*k); lim(c[0]+r*k, c[1]+r*k); add(0,"CIRCLE", 8,CAM.cx, 62,aci(st), 10,nf(c[0]), 20,nf(c[1]), 30,0, 40,nf(r*k));
+    } else {
+      if(!rgb(cs.stroke) || parseFloat(cs.strokeWidth) === 0) return;
+      if(tag==="line") pts(el, cs, [[A(el,"x1")+dx, A(el,"y1")+dy], [A(el,"x2")+dx, A(el,"y2")+dy]], false);
+      else if(tag==="path") caminho(el.getAttribute("d"), dx, dy).forEach(p=>pts(el, cs, p, false));
+      else { const n = (el.getAttribute("points")||"").trim().split(/[\s,]+/).map(Number), p = []; for(let i = 0; i + 1 < n.length; i += 2) p.push([n[i]+dx, n[i+1]+dy]); pts(el, cs, p, tag==="polygon"); }
+    }
+  });
+}
 function svgParaDxf(svgTxt, titulo, sub){
   const cx = document.createElement("div");
   cx.style.cssText = "position:fixed;left:-100000px;top:0;visibility:hidden;pointer-events:none";
@@ -8191,94 +8298,148 @@ function svgParaDxf(svgTxt, titulo, sub){
     const vb = String(svg.getAttribute("viewBox")||"").trim().split(/[\s,]+/).map(Number);
     if(vb.length < 4 || vb.some(v=>!isFinite(v))) return null;
     const k = DXF_MM, X = x => (x - vb[0]) * k, Y = y => (vb[1] + vb[3] - y) * k;   // SVG (y para baixo, px) → DXF (y para cima, mm)
-    const nf = v => { const r = Math.round(v*1000)/1000; return Object.is(r, -0) ? "0" : String(r); };
-    const asc = s => Array.from(String(s)).map(ch=>{ const c = ch.codePointAt(0); return c < 32 ? " " : c < 127 ? ch : c > 0xFFFF ? "?" : "\\U+" + c.toString(16).toUpperCase().padStart(4, "0"); }).join("");
-    const rgb = v => { const m = String(v||"").match(/rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:[,\s/]+([\d.]+%?))?/); return m && (m[4]==null || parseFloat(m[4]) > 0) ? [+m[1], +m[2], +m[3]] : null; };
-    const claro = c => !!c && Math.min(...c) > 225;
-    const aci = c => { if(!c) return 7; const [r,g,b] = c, mx = Math.max(r,g,b), mn = Math.min(r,g,b);   // cor do AutoCAD
-      if(mx - mn < 24) return mx < 70 || mn > 225 ? 7 : mx < 170 ? 8 : 9;   // preto (o branco também: no papel fica preto) · cinza escuro · cinza claro
-      if(r >= g && r >= b) return g > 120 ? 40 : 1;                         // laranja · vermelho
-      return b >= g ? 5 : 3; };                                             // azul · verde
     const CAM = {cx:"DIAGRAMA-CAIXAS", lg:"DIAGRAMA-LIGACOES", tx:"DIAGRAMA-TEXTOS", ps:"DIAGRAMA-PISOS", pr:"DIAGRAMA-PREENCHIMENTO"};
-    const ent = []; let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-    const lim = (x, y) => { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); };
-    const add = (...pares) => { for(let i = 0; i < pares.length; i += 2) ent.push(pares[i], pares[i+1]); };
-    const lin = (ax, ay, bx, by, cor, cam) => { if(Math.hypot(bx-ax, by-ay) < 1e-6) return; lim(ax, ay); lim(bx, by);
-      add(0,"LINE", 8,cam, 62,cor, 10,nf(ax), 20,nf(ay), 30,0, 11,nf(bx), 21,nf(by), 31,0); };
-    const seg = (ax, ay, bx, by, cor, cam, tr) => {          // em px do SVG; tr = [traço, vão] para linha tracejada
-      ax = X(ax); ay = Y(ay); bx = X(bx); by = Y(by);
-      if(!tr){ lin(ax, ay, bx, by, cor, cam); return; }
-      const L = Math.hypot(bx-ax, by-ay); if(!L) return; const ux = (bx-ax)/L, uy = (by-ay)/L, t = tr[0]*k, v = tr[1]*k;
-      for(let s = 0; s < L; s += t + v){ const e = Math.min(L, s + t); lin(ax+ux*s, ay+uy*s, ax+ux*e, ay+uy*e, cor, cam); } };
-    const txt = (x, y, h, s, estilo, alin, cor, cam) => { s = asc(s).trim(); if(!s) return;    // x, y em mm; alin 0 esquerda · 1 centro · 2 direita
-      const w = s.replace(/\\U\+[0-9A-F]{4}/g, "x").length * h * 0.75 * DXF_LARG, xa = alin===1 ? x - w/2 : alin===2 ? x - w : x; lim(xa, y); lim(xa + w, y + h);
-      add(0,"TEXT", 8,cam, 62,cor, 7,estilo, 10,nf(x), 20,nf(y), 30,0, 40,nf(h), 1,s, 41,DXF_LARG);
-      if(alin) add(72,alin, 11,nf(x), 21,nf(y), 31,0); };
-    const desloc = el => { let dx = 0, dy = 0;                 // translate() dos grupos (o resto das transformações não é usado no diagrama)
-      for(let p = el.parentNode; p && p !== svg; p = p.parentNode){ const m = String(p.getAttribute && p.getAttribute("transform") || "").match(/translate\(\s*(-?[\d.]+(?:e-?\d+)?)(?:[\s,]+(-?[\d.]+(?:e-?\d+)?))?/); if(m){ dx += +m[1]; dy += +(m[2]||0); } }
-      return [dx, dy]; };
-    const tracos = cs => { const v = String(cs.strokeDasharray||"none"); if(v==="none") return null; const n = (v.match(/[\d.]+/g)||[]).map(Number).filter(x=>x > 0); return n.length ? [n[0], n[1] ?? n[0]] : null; };
-    const pts = (el, cs, d, fechar) => { const cor = aci(rgb(cs.stroke)), tr = tracos(cs), cam = /\bpiso\b/.test(el.getAttribute("class")||"") ? CAM.ps : CAM.lg;
-      for(let i = 1; i < d.length; i++) seg(d[i-1][0], d[i-1][1], d[i][0], d[i][1], cor, cam, tr);
-      if(fechar && d.length > 2) seg(d[d.length-1][0], d[d.length-1][1], d[0][0], d[0][1], cor, cam, tr); };
-    const caminho = (dTxt, dx, dy) => {                     // M L H V Z (curvas viram reta até o ponto final)
-      const tk = String(dTxt||"").match(/[a-zA-Z]|-?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?/g) || [], NARG = {M:2,L:2,H:1,V:1,C:6,S:4,Q:4,T:2,A:7,Z:0};
-      const partes = []; let atual = null, x = 0, y = 0, sx = 0, sy = 0, cmd = "", i = 0;
-      while(i < tk.length){
-        if(/[a-zA-Z]/.test(tk[i])){ cmd = tk[i++]; if(/z/i.test(cmd)){ if(atual){ atual.push([sx+dx, sy+dy]); } x = sx; y = sy; continue; } }
-        const C = cmd.toUpperCase(), rel = cmd !== C, n = NARG[C]; if(!n){ i++; continue; }
-        const a = tk.slice(i, i + n).map(Number); i += n; if(a.length < n || a.some(v=>!isFinite(v))) break;
-        if(C==="H"){ x = (rel ? x : 0) + a[0]; } else if(C==="V"){ y = (rel ? y : 0) + a[0]; } else { x = (rel ? x : 0) + a[n-2]; y = (rel ? y : 0) + a[n-1]; }
-        if(C==="M"){ atual = [[x+dx, y+dy]]; partes.push(atual); sx = x; sy = y; cmd = rel ? "l" : "L"; }
-        else { if(!atual){ atual = [[x+dx, y+dy]]; partes.push(atual); } else atual.push([x+dx, y+dy]); }
-      }
-      return partes; };
-    const A = (el, nome) => parseFloat(el.getAttribute(nome)) || 0;
-    svg.querySelectorAll("rect,path,line,polyline,polygon,circle,text").forEach(el=>{
-      if(el.closest("defs,clipPath,mask,pattern,marker,symbol")) return;
-      const cs = getComputedStyle(el); if(cs.display==="none") return;
-      const [dx, dy] = desloc(el), tag = el.tagName.toLowerCase();
-      if(tag==="text"){
-        const s = (el.textContent||"").replace(/\s+/g, " ").trim(); if(!s) return;
-        const px = parseFloat(cs.fontSize) || 12, peso = parseInt(cs.fontWeight) || (cs.fontWeight==="bold" ? 700 : 400);
-        const est = peso >= 600 ? "EQ_NEGRITO" : cs.fontStyle==="italic" ? "EQ_ITALICO" : "EQ_NORMAL";
-        const al = cs.textAnchor==="middle" ? 1 : cs.textAnchor==="end" ? 2 : 0, cor = rgb(cs.fill);
-        txt(X(A(el,"x") + dx), Y(A(el,"y") + dy), px * 0.7 * k, cs.textTransform==="uppercase" ? s.toUpperCase() : s, est, al, claro(cor) ? 7 : aci(cor), CAM.tx);
-      } else if(tag==="rect"){
-        const x = A(el,"x") + dx, y = A(el,"y") + dy, w = A(el,"width"), h = A(el,"height"); if(!(w > 0 && h > 0)) return;
-        const st = rgb(cs.stroke), fi = rgb(cs.fill), tr = tracos(cs);
-        const caixa = cor => { seg(x, y, x+w, y, cor, CAM.cx, tr); seg(x+w, y, x+w, y+h, cor, CAM.cx, tr); seg(x+w, y+h, x, y+h, cor, CAM.cx, tr); seg(x, y+h, x, y, cor, CAM.cx, tr); };
-        if(st && parseFloat(cs.strokeWidth) !== 0) caixa(aci(st));
-        else if(fi && !claro(fi)){
-          if(Math.min(w, h) <= 8){ const c = aci(fi); lim(X(x), Y(y)); lim(X(x+w), Y(y+h));   // faixa fina (marca de alerta): preenchida
-            add(0,"SOLID", 8,CAM.pr, 62,c, 10,nf(X(x)), 20,nf(Y(y)), 30,0, 11,nf(X(x+w)), 21,nf(Y(y)), 31,0, 12,nf(X(x)), 22,nf(Y(y+h)), 32,0, 13,nf(X(x+w)), 23,nf(Y(y+h)), 33,0); }
-          else caixa(aci(fi));                                // caixa cheia (entrada, ×N): no CAD só o contorno, com o texto por dentro
-        }
-      } else if(tag==="circle"){
-        const r = A(el,"r"), st = rgb(cs.stroke) || rgb(cs.fill); if(!(r > 0) || !st) return; const c = [X(A(el,"cx") + dx), Y(A(el,"cy") + dy)];
-        lim(c[0]-r*k, c[1]-r*k); lim(c[0]+r*k, c[1]+r*k); add(0,"CIRCLE", 8,CAM.cx, 62,aci(st), 10,nf(c[0]), 20,nf(c[1]), 30,0, 40,nf(r*k));
-      } else {
-        if(!rgb(cs.stroke) || parseFloat(cs.strokeWidth) === 0) return;
-        if(tag==="line") pts(el, cs, [[A(el,"x1")+dx, A(el,"y1")+dy], [A(el,"x2")+dx, A(el,"y2")+dy]], false);
-        else if(tag==="path") caminho(el.getAttribute("d"), dx, dy).forEach(p=>pts(el, cs, p, false));
-        else { const n = (el.getAttribute("points")||"").trim().split(/[\s,]+/).map(Number), p = []; for(let i = 0; i + 1 < n.length; i += 2) p.push([n[i]+dx, n[i+1]+dy]); pts(el, cs, p, tag==="polygon"); }
-      }
-    });
-    if(!ent.length) return null;
+    const w = dxfEscritor(); svgEmDxf(w, svg, X, Y, k, CAM);
+    if(!w.ent.length) return null;
     const topo = vb[3] * k;                                   // título acima do desenho, à esquerda
-    if(sub) txt(0, topo + 3, 2, sub, "EQ_NORMAL", 0, 8, CAM.tx);
-    if(titulo) txt(0, topo + (sub ? 7.5 : 3), 3.5, titulo, "EQ_NEGRITO", 0, 7, CAM.tx);
-    const L = [], par = (c, v) => L.push(String(c).padStart(3, " "), String(v));
-    const pares = a => { for(let i = 0; i < a.length; i += 2) par(a[i], a[i+1]); };
-    pares([0,"SECTION", 2,"HEADER", 9,"$ACADVER", 1,"AC1009", 9,"$INSBASE", 10,0, 20,0, 30,0, 9,"$EXTMIN", 10,nf(x0), 20,nf(y0), 30,0, 9,"$EXTMAX", 10,nf(x1), 20,nf(y1), 30,0,
-      9,"$LUNITS", 70,2, 9,"$INSUNITS", 70,4, 9,"$MEASUREMENT", 70,1, 9,"$TEXTSTYLE", 7,"EQ_NORMAL", 0,"ENDSEC"]);
-    pares([0,"SECTION", 2,"TABLES", 0,"TABLE", 2,"LTYPE", 70,1, 0,"LTYPE", 2,"CONTINUOUS", 70,0, 3,"Solid line", 72,65, 73,0, 40,"0.0", 0,"ENDTAB"]);
-    const camadas = [["0",7], [CAM.cx,7], [CAM.lg,7], [CAM.tx,7], [CAM.ps,8], [CAM.pr,1]];
-    pares([0,"TABLE", 2,"LAYER", 70,camadas.length]); camadas.forEach(([n,c])=>pares([0,"LAYER", 2,n, 70,0, 62,c, 6,"CONTINUOUS"])); pares([0,"ENDTAB"]);
-    const estilos = [["STANDARD","arial.ttf"], ["EQ_NORMAL","arial.ttf"], ["EQ_NEGRITO","arialbd.ttf"], ["EQ_ITALICO","ariali.ttf"]];
-    pares([0,"TABLE", 2,"STYLE", 70,estilos.length]); estilos.forEach(([n,f])=>pares([0,"STYLE", 2,n, 70,0, 40,"0.0", 41,DXF_LARG, 50,"0.0", 71,0, 42,"2.5", 3,f, 4,""])); pares([0,"ENDTAB", 0,"ENDSEC"]);
-    pares([0,"SECTION", 2,"BLOCKS", 0,"ENDSEC", 0,"SECTION", 2,"ENTITIES"]); pares(ent); pares([0,"ENDSEC", 0,"EOF"]);
-    return L.join("\r\n") + "\r\n";
+    if(sub) w.txt(0, topo + 3, 2, sub, "EQ_NORMAL", 0, 8, CAM.tx);
+    if(titulo) w.txt(0, topo + (sub ? 7.5 : 3), 3.5, titulo, "EQ_NEGRITO", 0, 7, CAM.tx);
+    return w.fim([["0",7], [CAM.cx,7], [CAM.lg,7], [CAM.tx,7], [CAM.ps,8], [CAM.pr,1]]);
+  } finally { cx.remove(); }
+}
+/* ---------- Memória de cálculo em DXF, para pôr na prancha (16/12) ---------- */
+// A mesma memória da impressão, montada fora da tela na largura útil da folha A4 (184 mm) e passada para o CAD em tamanho real
+// (1 px = 25,4/96 mm): cada linha de texto vira um TEXT na posição e na largura em que aparece no PDF (Arial esticada ou
+// apertada para ocupar o mesmo espaço), as bordas das tabelas viram linhas e os desenhos (SVG) passam pelo svgEmDxf.
+// O carimbo e a assinatura ficam de fora (a prancha tem os dela). Colunas de até 260 mm de altura, lado a lado, quebrando
+// só entre blocos (linha de tabela, parágrafo, item, desenho), nunca logo depois de um título.
+const MEM_DXF = {esgoto:"memória do tratamento de esgoto", est:"memória da tubulação de esgoto"};
+const MEM_PX = 25.4 / 96, MEM_COL_H = 260, MEM_COL_VAO = 15;
+async function memoriaDxf(m){
+  const html = relDe(m); if(!html) return null;
+  const cx = document.createElement("div");
+  cx.style.cssText = "position:fixed;left:-100000px;top:0;width:184mm;visibility:hidden;pointer-events:none;background:#fff;color:#000;font-size:9.5pt;line-height:1.35";
+  cx.innerHTML = html; document.body.appendChild(cx);
+  try{
+    try{ await document.fonts?.ready; }catch(e){}
+    const meta = [...cx.querySelectorAll(".r-carimbo .r-meta > div")].map(d=>[(d.querySelector("span")?.textContent||"").trim(), (d.querySelector("b")?.textContent||"").trim()]);
+    const sub = (cx.querySelector(".r-carimbo .r-tit p")?.textContent || "").trim();
+    cx.querySelectorAll(".r-carimbo,.r-faixa,.r-ass").forEach(x=>x.remove());
+    const base = cx.getBoundingClientRect(), T0 = base.top, L0 = base.left, K = MEM_PX;
+    const Hmax = MEM_COL_H / K, Wmm = base.width * K;
+    // ---- blocos que não se dividem e pontos onde a coluna pode quebrar ----
+    const FOLHA = /^(H[1-6]|P|LI|TR|SVG|IMG|FIGURE|PRE|CAPTION)$/, folhas = [], inteiros = [];
+    const anda = el => { for(const c of el.children){
+      const cs = getComputedStyle(c); if(cs.display==="none") continue;
+      const r = c.getBoundingClientRect(); if(!(r.height > 0)) continue;
+      const b = {t:r.top - T0, b:r.bottom - T0, tag:c.tagName.toUpperCase()};
+      if(/avoid/.test(cs.breakInside)) inteiros.push(b);
+      const temBloco = [...c.children].some(x=>{ const d = getComputedStyle(x).display; return d!=="none" && !d.startsWith("inline"); });
+      if(FOLHA.test(b.tag) || !temBloco){ folhas.push(b); inteiros.push(b); } else anda(c); } };
+    anda(cx);
+    folhas.sort((a,b)=>a.t-b.t);
+    const semQuebra = new Set();                               // título fica junto do que vem logo abaixo
+    folhas.forEach((f,i)=>{ if(/^H[1-6]$/.test(f.tag) && folhas[i+1]) semQuebra.add(Math.round(folhas[i+1].t)); });
+    const cands = [...new Set(folhas.map(f=>Math.round(f.t)))].sort((a,b)=>a-b);
+    const livre = y => !semQuebra.has(y) && !inteiros.some(a => a.b - a.t <= Hmax && a.t < y - 1 && a.b > y + 1);
+    const H = Math.max(base.height, ...folhas.map(f=>f.b)), cols = [0];
+    for(let s = 0; H - s > Hmax; ){
+      const ate = cands.filter(y => y > s + 20 && y <= s + Hmax);
+      let c = ate.filter(livre).pop(); if(c == null) c = ate.pop(); if(c == null) c = s + Hmax;
+      cols.push(c); s = c;
+    }
+    const colDe = y => { let i = 0; while(i + 1 < cols.length && cols[i+1] <= y) i++; return i; };
+    const Xm = (x, i) => (x - L0) * K + i * (Wmm + MEM_COL_VAO), Ym = (y, i) => -(y - T0 - cols[i]) * K;
+    const w = dxfEscritor(), CT = "MEMORIA-TEXTOS", CL = "MEMORIA-LINHAS", CP = "MEMORIA-PREENCHIMENTO";
+    const CD = {cx:"MEMORIA-DESENHOS", lg:"MEMORIA-DESENHOS", tx:"MEMORIA-DESENHOS-TEXTOS", ps:"MEMORIA-DESENHOS", pr:"MEMORIA-DESENHOS"};
+    const cor = v => { const c = dxfRgb(v); return dxfClaro(c) ? 7 : dxfAci(c); };
+    // ---- textos: palavra por palavra, juntadas por linha ----
+    const ctx = document.createElement("canvas").getContext("2d"), metr = {};
+    const baseDe = (cs, r) => { const f = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+      if(!(f in metr)){ ctx.font = f; const mt = ctx.measureText("Hg"); const a = mt.fontBoundingBoxAscent, d = mt.fontBoundingBoxDescent; metr[f] = a > 0 && d >= 0 ? a / (a + d) : 0.8; }
+      return r.top + r.height * metr[f]; };
+    const larguraArial = (s, cs, negr) => { ctx.font = `${cs.fontStyle==="italic" ? "italic " : ""}${negr ? "bold" : "normal"} ${cs.fontSize} Arial`; return ctx.measureText(s).width; };
+    const primeiraLinha = new Map(), rg = document.createRange();
+    const tw = document.createTreeWalker(cx, NodeFilter.SHOW_TEXT);
+    for(let nd = tw.nextNode(); nd; nd = tw.nextNode()){
+      const el = nd.parentElement; if(!el || el.closest("svg")) continue;
+      const cs = getComputedStyle(el); if(cs.display==="none") continue;
+      const fs = parseFloat(cs.fontSize) || 12, peso = parseInt(cs.fontWeight) || (cs.fontWeight==="bold" ? 700 : 400), negr = peso >= 600;
+      const est = negr ? "EQ_NEGRITO" : cs.fontStyle==="italic" ? "EQ_ITALICO" : "EQ_NORMAL", c = cor(cs.color), maiusc = cs.textTransform==="uppercase";
+      const linhas = []; let at = null;
+      for(const mm of nd.data.matchAll(/\S+/g)){
+        rg.setStart(nd, mm.index); rg.setEnd(nd, mm.index + mm[0].length);
+        const r = rg.getClientRects()[0]; if(!r || !(r.width > 0)) continue;
+        if(!at || Math.abs(r.top - at.r.top) > fs * 0.5 || r.left < at.dir - 1){ at = {r, dir:r.right, p:[mm[0]]}; linhas.push(at); }
+        else { at.dir = r.right; at.p.push(mm[0]); }
+      }
+      for(const l of linhas){
+        const s0 = l.p.join(" "), s = maiusc ? s0.toUpperCase() : s0, i = colDe(l.r.top - T0 + 1), yb = baseDe(cs, l.r);
+        const la = larguraArial(s, cs, negr), larg = la > 0 ? Math.min(1.5, Math.max(0.5, (l.dir - l.r.left) / la)) : DXF_LARG;
+        w.txt(Xm(l.r.left, i), Ym(yb, i), fs * 0.7 * K, s, est, 0, c, CT, Math.round(larg * 1000) / 1000);
+        const li = el.closest("li"); if(li && !primeiraLinha.has(li)) primeiraLinha.set(li, {x:l.r.left, yb, i, cs});
+      }
+    }
+    // números e marcadores das listas (o navegador desenha fora do texto)
+    cx.querySelectorAll("li").forEach(li=>{
+      const cs = getComputedStyle(li), pl = primeiraLinha.get(li); if(!pl || cs.display!=="list-item" || cs.listStyleType==="none") return;
+      const lista = li.parentElement, irmaos = [...lista.children].filter(x=>x.tagName==="LI");
+      const n = (parseInt(lista.getAttribute("start")) || 1) + irmaos.indexOf(li);
+      const s = lista.tagName==="OL" ? (cs.listStyleType==="lower-alpha" ? String.fromCharCode(96 + n) + "." : `${n}.`) : "\u2022";
+      const fs = parseFloat(cs.fontSize) || 12, x = li.getBoundingClientRect().left - fs * 0.3;
+      w.txt(Xm(x, pl.i), Ym(pl.yb, pl.i), fs * 0.7 * K, s, "EQ_NORMAL", 2, cor(cs.color), CT);
+    });
+    // ---- bordas (tabelas, títulos, caixas); bordas grossas viram faixa preenchida ----
+    const feitas = new Set();
+    const linhaPag = (ax, ay, bx, by, c, tr, lado) => {          // px da página; lado: "t" topo, "b" base (decide a coluna da linha horizontal)
+      const um = (ya, yb, i) => { const k = [ax, ya, bx, yb].map(v=>Math.round(v*4)).join(",") + "|" + i; if(feitas.has(k)) return; feitas.add(k);
+        const p = [Xm(ax, i), Ym(ya, i), Xm(bx, i), Ym(yb, i)];
+        if(!tr){ w.lin(...p, c, CL); return; }
+        const L = Math.hypot(p[2]-p[0], p[3]-p[1]); if(!L) return; const ux = (p[2]-p[0])/L, uy = (p[3]-p[1])/L;
+        for(let s = 0; s < L; s += tr[0] + tr[1]){ const e = Math.min(L, s + tr[0]); w.lin(p[0]+ux*s, p[1]+uy*s, p[0]+ux*e, p[1]+uy*e, c, CL); } };
+      if(Math.abs(ay - by) < 0.01){ um(ay, by, colDe(ay - T0 + (lado==="b" ? -0.5 : 0.5))); return; }
+      const ya = Math.min(ay, by), yb = Math.max(ay, by);
+      for(let i = colDe(ya - T0 + 0.5); i < cols.length; i++){
+        const c0 = T0 + cols[i], c1 = i + 1 < cols.length ? T0 + cols[i+1] : Infinity;
+        if(c0 >= yb) break; const a = Math.max(ya, c0), b = Math.min(yb, c1); if(b - a > 0.5) um(a, b, i);
+      } };
+    const faixa = (x0, y0, x1, y1, c) => { const i = colDe((y0 + y1) / 2 - T0);
+      const P = [[x0,y0],[x1,y0],[x0,y1],[x1,y1]].map(([x,y])=>[Xm(x,i), Ym(y,i)]); P.forEach(([x,y])=>w.lim(x,y));
+      w.add(0,"SOLID", 8,CP, 62,c, ...P.flatMap(([x,y],j)=>[10+j, w.nf(x), 20+j, w.nf(y), 30+j, 0])); };
+    cx.querySelectorAll("*").forEach(el=>{
+      if(el.closest("svg")) return;
+      const cs = getComputedStyle(el); if(cs.display==="none") return;
+      const r = el.getBoundingClientRect(); if(!(r.width > 0 && r.height > 0)) return;
+      [["Top", r.left, r.top, r.right, r.top, "t"], ["Bottom", r.left, r.bottom, r.right, r.bottom, "b"], ["Left", r.left, r.top, r.left, r.bottom], ["Right", r.right, r.top, r.right, r.bottom]].forEach(([ld, ax, ay, bx, by, lado])=>{
+        const bw = parseFloat(cs["border" + ld + "Width"]) || 0, bs = cs["border" + ld + "Style"], bc = dxfRgb(cs["border" + ld + "Color"]);
+        if(!(bw > 0) || bs==="none" || bs==="hidden" || !bc) return;
+        const c = cor(cs["border" + ld + "Color"]);
+        if(bw * K > 0.6){                                          // borda grossa (ex.: a faixa preta das contas): preenchida
+          if(ld==="Left") faixa(r.left, r.top, r.left + bw, r.bottom, c); else if(ld==="Right") faixa(r.right - bw, r.top, r.right, r.bottom, c);
+          else if(ld==="Top") faixa(r.left, r.top, r.right, r.top + bw, c); else faixa(r.left, r.bottom - bw, r.right, r.bottom, c);
+          return; }
+        const tr = bs==="dotted" ? [0.4, 0.8] : bs==="dashed" ? [2, 1.2] : null;
+        linhaPag(ax, ay, bx, by, c, tr, lado);
+      });
+    });
+    // ---- desenhos ----
+    cx.querySelectorAll("svg").forEach(svg=>{
+      if(svg.parentElement?.closest("svg")) return;
+      const r = svg.getBoundingClientRect(), vb = svg.viewBox?.baseVal;
+      const v = vb && vb.width > 0 && vb.height > 0 ? [vb.x, vb.y, vb.width, vb.height] : [0, 0, r.width, r.height];
+      if(!(r.width > 0 && r.height > 0)) return;
+      const s = Math.min(r.width / v[2], r.height / v[3]), ox = r.left + (r.width - v[2] * s) / 2, oy = r.top + (r.height - v[3] * s) / 2, i = colDe(r.top - T0 + 1);
+      svgEmDxf(w, svg, x => Xm(ox + (x - v[0]) * s, i), y => Ym(oy + (y - v[1]) * s, i), s * K, CD);
+    });
+    if(!w.ent.length) return null;
+    // ---- título acima da primeira coluna ----
+    const rev = meta.find(x=>/Revisão/.test(x[0]))?.[1], doc = meta.find(x=>/Documento/.test(x[0]))?.[1], data = meta.find(x=>/Data/.test(x[0]))?.[1];
+    const linha2 = [doc && doc!=="—" ? `Documento nº ${doc}` : "", rev ? `Revisão ${rev}` : "", data ? `Emissão ${data}` : ""].filter(Boolean).join("  ·  ");
+    if(linha2) w.txt(0, 3, 2.2, linha2, "EQ_NORMAL", 0, 8, CT);
+    w.txt(0, linha2 ? 7.5 : 3, 3.5, `MEMÓRIA DE CÁLCULO · ${sub}`.toUpperCase(), "EQ_NEGRITO", 0, 7, CT);
+    const texto = w.fim([["0",7], [CT,7], [CL,8], [CP,7], [CD.cx,7], [CD.tx,7]]);
+    if(!texto) return null;
+    return {texto, cols: cols.length, nome: `${nomePDF()}.dxf`};
   } finally { cx.remove(); }
 }
 // ---- origem: JSON aberto a partir de uma tarefa do quadro (painel) → o resultado volta como anexo novo na mesma tarefa ----
