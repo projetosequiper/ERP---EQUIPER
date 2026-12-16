@@ -7719,7 +7719,8 @@ async function formProduto(id){
         <label class="campo">Largura (mm)<input id="prLarg" inputmode="decimal" value="${P.largura_mm != null ? String(P.largura_mm).replace('.', ',') : ''}"></label>
         <label class="campo">Profundidade (mm)<input id="prProf" inputmode="decimal" value="${P.profundidade_mm != null ? String(P.profundidade_mm).replace('.', ',') : ''}"></label>
         <label class="campo">Peso em operação (kg)<input id="prPesoOp" inputmode="decimal" value="${P.peso_operacao != null ? String(P.peso_operacao).replace('.', ',') : ''}" title="Ex.: filtro com a carga de areia e água, boiler cheio"></label>
-      </div><p class="muted" style="font-size:12px;margin:2px 0 0">O peso vazio é o campo "Peso (kg)" acima. Peso em operação: filtro com areia e água, boiler cheio etc.</p></div>
+        <label class="campo largo">Fonte da ficha (catálogo, manual, observações)<input id="prFonte" value="${esc(P.ficha_fonte)}" placeholder="endereço do catálogo do fabricante e observações"></label>
+      </div><p class="muted" style="font-size:12px;margin:2px 0 0">O peso vazio é o campo "Peso (kg)" acima. Peso em operação: filtro com areia e água, boiler cheio etc.${P.ficha_fonte && /https?:\/\//.test(P.ficha_fonte) ? ` · <a href="${esc((P.ficha_fonte.match(/https?:\/\/\S+/) || [''])[0])}" target="_blank" rel="noopener">abrir a fonte</a>` : ''}</p></div>
     <div class="secao-sens" id="prKitW"><h3>Itens do kit</h3><p class="muted" style="font-size:12px;margin-top:-4px">"× kit" = a quantidade acompanha a do kit (ex.: área em m²). Sem marcar, entra a quantidade fixa.</p>
       <div id="prComp"></div><div style="position:relative;margin-top:8px"><input id="prCompBusca" placeholder="🔎 adicionar item ao kit (código ou descrição)…" autocomplete="off"><div id="prCompSug" class="sugestoes"></div></div></div>
     <div class="grade" style="margin-top:8px"><label class="campo largo">Conta gerencial (área — centro de custo)<select id="prGer"><option value="">—</option></select></label></div>
@@ -7748,7 +7749,7 @@ async function formProduto(id){
       referencia: $('#prRef').value.trim() || null, ncm: $('#prNcm').value.replace(/\D/g,'') || null, unidade: $('#prUn').value.trim().toUpperCase() || 'UN', preco: num($('#prPreco').value),
       disciplina: $('#prDisc').value || null, escopo: $('#prEsc').value.trim() || null, estrutura: $('#prKit').checked, ativo: $('#prAtivo').checked, ipi: $('#prIpi').value.trim() ? num($('#prIpi').value) : null, peso: $('#prPeso').value.trim() ? num($('#prPeso').value) : null,
       ...(() => { const n = k => $(k).value.trim() ? num($(k).value) : null; return 'potencia_w' in P || !id ? { tensao: $('#prTensao').value.trim() || null, fases: $('#prFases').value || null, potencia_w: n('#prPot'), ruido_db: n('#prRuido'),
-        altura_mm: n('#prAlt'), largura_mm: n('#prLarg'), profundidade_mm: n('#prProf'), peso_operacao: n('#prPesoOp') } : {}; })(),   // 'potencia_w' in P: o banco já tem a ficha (script 149)
+        altura_mm: n('#prAlt'), largura_mm: n('#prLarg'), profundidade_mm: n('#prProf'), peso_operacao: n('#prPesoOp'), ...('ficha_fonte' in P || !id ? { ficha_fonte: $('#prFonte').value.trim() || null } : {}) } : {}; })(),   // 'potencia_w' in P: o banco já tem a ficha (script 149)
       origem: $('#prOrigem').value || null, controla_serie: $('#prSerie').checked, fornecedor_cigam: $('#prFornC').value.trim() || null, atualizado_em: new Date().toISOString() };
     if($('#prGer') && $('#prGer').dataset.ok) d.conta_gerencial = $('#prGer').value || null;
     if(!d.codigo || !d.descricao) return aviso('Faltam dados', 'Preencha código e descrição.');
@@ -11659,8 +11660,23 @@ async function expDimOferecer(X){
 /* ficha técnica dos produtos para a Lista geral de equipamentos do Dimensionamento (window.top.__erpFichas, 15/12 · script 149) */
 window.__erpFichas = async codigos => {
   const L = [...new Set((codigos || []).map(c => String(c || '').trim()).filter(Boolean))]; if(!L.length) return {};
-  const r = await sb.from('produtos').select('codigo,tensao,fases,potencia_w,altura_mm,largura_mm,profundidade_mm,peso,peso_operacao,ruido_db').in('codigo', L);
+  const r = await sb.from('produtos').select('codigo,descricao,tensao,fases,potencia_w,altura_mm,largura_mm,profundidade_mm,peso,peso_operacao,ruido_db,ficha_fonte').in('codigo', L);
   if(r.error) return {}; const out = {}; (r.data || []).forEach(p => { out[p.codigo] = p; }); return out;
+};
+
+/* o código do produto pelo nome do modelo que o Dimensionamento usa na piscina ("FTI-185", "Cantabric D600", "Fluvia 1 cv", "THC60 PRO"):
+   1º o nome igual no catálogo do Express (Configuração → sistemas); 2º um único produto cuja descrição tenha todas as palavras do modelo */
+const exdNorm = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/cantabric/g, 'fluidra').replace(/\bpro\b/g, '').replace(/[^a-z0-9]/g, '');
+const exdTok = t => (String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\bpro\b/g, '').match(/[a-z]+|\d+(?:[.,]\d+)?/g) || []).map(x => x.replace(',', '.'));
+window.__erpCodModelo = async modelos => {
+  const L = [...new Set((modelos || []).map(m => String(m || '').trim()).filter(Boolean))]; if(!L.length) return {};
+  try{ await expCarrega(); }catch(e){}
+  const cat = []; (EXP.sis || []).forEach(s => ((s.config || {}).grupos || []).forEach(g => (g.equipamentos || []).forEach(e => { if(e.codigo && e.nome) cat.push({ n: exdNorm(e.nome), cod: expCod(e.codigo) }); })));
+  const prods = Object.values(EXP.prod || {}).filter(p => p.ativo !== false && p.descricao), out = {};
+  L.forEach(m => { const n = exdNorm(m); let cod = (cat.find(x => x.n === n) || {}).cod;
+    if(!cod){ const tk = exdTok(m); if(tk.length >= 2){ const ach = prods.filter(p => { const pt = exdTok(p.descricao); return tk.every(t => pt.includes(t)); }); if(ach.length === 1) cod = ach[0].codigo; } }
+    if(cod) out[m] = cod; });
+  return out;
 };
 
 /* =================== Pedidos do CIGAM (histórico) ===================
