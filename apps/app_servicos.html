@@ -19854,8 +19854,12 @@ async function cleanupExpiredExternalMedia(){
   try{
     if(!rtdb) throw new Error('Firebase indisponível');
     const arquivos = []; // Fase 5: o que está no Storage nesses campos sai junto
-    if(fbStorage){ for(const p of paths){ try{ const sn = await rtdb.ref(p).get(); const v = sn.exists() ? sn.val() : null; const arr = Array.isArray(v) ? v : (v && typeof v === 'object' ? Object.values(v) : []); arr.forEach(x => { if(ehMidiaStorage(x)) arquivos.push(x); }); }catch(e){} } }
-    await rtdb.ref().update(updates);
+    // ERP 16/12 (Júlio: Serviços demorava muito para abrir): as leituras iam uma depois da outra (~600 em fila na 1ª abertura de
+    // cada aparelho). Agora vão todas juntas (a ponte junta em poucas consultas) e só grava null no que ainda tem conteúdo.
+    const vazios = [];
+    await Promise.all(paths.map(async p => { try{ const sn = await rtdb.ref(p).get(); const v = sn.exists() ? sn.val() : null; const arr = Array.isArray(v) ? v : (v && typeof v === 'object' ? Object.values(v) : []); if(!arr.length && (v === null || v === undefined)) vazios.push(p); if(fbStorage) arr.forEach(x => { if(ehMidiaStorage(x)) arquivos.push(x); }); }catch(e){} }));
+    vazios.forEach(p => { delete updates[p]; });
+    if(Object.keys(updates).length) await rtdb.ref().update(updates);
     apagarMidiasRemovidas(arquivos);
     paths.forEach(p => {
       const [, id, field] = p.split('/');
@@ -21816,7 +21820,7 @@ async function ensureServicesLoaded(){
   if(sessaoMudou(g, 'services')) return;
   await importPreAgendados(); // depende de services já carregado (evita duplicar o pré-agendado)
   selectedDate = todayStr();
-  await runMediaCleanupOnce(); // limpeza de mídias expiradas — depende de services já carregado
+  setTimeout(() => { runMediaCleanupOnce().catch(() => {}); }, 5000); // limpeza de mídias expiradas — depende de services já carregado; ERP 16/12: roda por trás, sem segurar a abertura
   if(sessaoMudou(g, 'services')) return;
   attachRealtimeServicesListener();
   perfMark('node_loaded', { node: 'services', approxKB: perfApproxKB(services) });
