@@ -3826,7 +3826,7 @@ window.__ponteCfg={sobDemanda:true,guardaNoAparelho:true,tabela:'app_servicos_no
     <div class="portal-tabs">
       <button type="button" class="portal-tab active" id="techTabAgenda" data-techportaltab="agenda">Agenda</button>
       <button type="button" class="portal-tab" id="galeriaOpenBtnTech" data-techportaltab="galeria">Galeria</button>
-      <button type="button" class="portal-tab" id="estoqueOpenBtnTech" data-techportaltab="estoque">Estoque</button>
+      <button type="button" class="portal-tab" id="estoqueOpenBtnTech" data-techportaltab="estoque">Estoque Básico</button>
     </div>
   </div>
   <div id="techEmbedPane" style="display:none;"></div>
@@ -3930,7 +3930,7 @@ window.__ponteCfg={sobDemanda:true,guardaNoAparelho:true,tabela:'app_servicos_no
     <div class="portal-tabs">
       <button type="button" class="portal-tab active" id="oficinaTabEquip" data-oficinaportaltab="equipamentos">Equipamentos</button>
       <button type="button" class="portal-tab" id="quadrosOpenBtnOficina" data-oficinaportaltab="quadros">Quadros</button>
-      <button type="button" class="portal-tab" id="estoqueOpenBtnOficina" data-oficinaportaltab="estoque">Estoque</button>
+      <button type="button" class="portal-tab" id="estoqueOpenBtnOficina" data-oficinaportaltab="estoque">Estoque Básico</button>
       <button type="button" class="portal-tab" id="galeriaOpenBtnOficina" data-oficinaportaltab="galeria">Galeria</button>
     </div>
   </div>
@@ -4002,7 +4002,7 @@ window.__ponteCfg={sobDemanda:true,guardaNoAparelho:true,tabela:'app_servicos_no
 
 <div id="estoqueView" style="display:none;">
   <div class="header" id="estoqueOwnHeader">
-    <div class="brand"><div class="brand-text"><h1>Estoque</h1></div></div>
+    <div class="brand"><div class="brand-text"><h1>Estoque Básico</h1></div></div>
     <button class="btn-ghost" id="estoqueCloseBtn">Fechar</button>
   </div>
   <div class="tech-day-panel">
@@ -4010,7 +4010,7 @@ window.__ponteCfg={sobDemanda:true,guardaNoAparelho:true,tabela:'app_servicos_no
          embutido na aba do Gestor (o cabeçalho acima, com "Fechar", é só pra Técnico/Oficina em
          tela cheia; o Gestor já tem sidebar + "+ Agendar serviço" globais, não precisa de outro). -->
     <div id="estoqueGestorHeadBlock" style="display:none; padding:0 20px 16px;">
-      <div class="tech-day-title">Estoque</div>
+      <div class="tech-day-title">Estoque Básico</div>
       <div class="painel-block-desc">Gerencie seus materiais e movimentações</div>
     </div>
     <!-- Sub-navegação (cada perfil vê só as abas que pode usar) -->
@@ -4316,17 +4316,18 @@ window.__ponteCfg={sobDemanda:true,guardaNoAparelho:true,tabela:'app_servicos_no
       <button type="button" class="sidebar-nav-btn" id="sidebarBtnPGestor"><svg class="sidebar-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg><span>Painel Gestor</span></button>
       <button type="button" class="sidebar-nav-btn" id="sidebarBtnPAlex"><svg class="sidebar-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8 12 3 3 8l9 5 9-5z"/><path d="M3 8v8l9 5 9-5V8"/><path d="M12 13v8"/></svg><span>Painel Alex</span></button>
       <button type="button" class="sidebar-nav-btn active" id="sidebarBtnAgenda"><svg class="sidebar-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2v4M16 2v4M3 9h18M5 5h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z"/></svg><span>Agenda</span></button>
-      <button type="button" class="sidebar-nav-btn" id="sidebarBtnOrcamentos"><svg class="sidebar-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h9l5 5v13a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"/><path d="M14 3v6h6"/><path d="M9 13h6M9 17h6"/></svg><span>Orçamentos</span></button>
+      <button type="button" class="sidebar-nav-btn" id="sidebarBtnOrcamentos"><svg class="sidebar-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h9l5 5v13a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"/><path d="M14 3v6h6"/><path d="M9 13h6M9 17h6"/></svg><span>Orçamentos Solicitados</span></button>
       <button type="button" class="sidebar-nav-btn" id="sidebarBtnObras"><svg class="sidebar-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21h18"/><path d="M5 21V8l7-4 7 4v13"/><path d="M9 21v-6h6v6"/><path d="M9 11h.01M15 11h.01"/></svg><span>Obras e Pedidos</span></button>
       <button type="button" class="sidebar-nav-btn" id="sidebarBtnManutencoes"><svg class="sidebar-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.3-.7-.7-2.3 2.5-2.5z"/></svg><span>Manutenções</span></button>
       <button type="button" class="sidebar-nav-btn" id="sidebarBtnOficinaGestor"><svg class="sidebar-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.3-.7-.7-2.3 2.5-2.5z"/></svg><span>Oficina</span></button>
       <button type="button" class="sidebar-nav-btn" id="sidebarBtnTecnicos"><svg class="sidebar-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4 20-7z"/></svg><span>Enviar agenda</span></button>
       <button type="button" class="sidebar-nav-btn" id="sidebarBtnOS"><svg class="sidebar-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 2h6a1 1 0 0 1 1 1v1h1a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h1V3a1 1 0 0 1 1-1z"/><path d="M9 11h6M9 15h6M9 7h6"/></svg><span>Cadastros e OS</span><span class="os-badge" id="osBadgeSidebar" style="display:none;"></span></button>
-      <button type="button" class="sidebar-nav-btn" id="sidebarBtnOrdens"><svg class="sidebar-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M8 13h8M8 17h5"/><circle cx="17.5" cy="17.5" r="0"/></svg><span>Ordens de serviço</span></button>   <!-- Fase 74 -->
+      <button type="button" class="sidebar-nav-btn" id="sidebarBtnOSGeral" style="display:none;"><svg class="sidebar-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6h13M8 12h13M8 18h13"/><path d="M3 6h.01M3 12h.01M3 18h.01"/></svg><span>Ordens de serviço</span></button>   <!-- 16/12: listagem geral de OS (tela do ERP, a mesma do Administrativo) -->
+      <button type="button" class="sidebar-nav-btn" id="sidebarBtnOrdens"><svg class="sidebar-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M8 13h8M8 17h5"/><circle cx="17.5" cy="17.5" r="0"/></svg><span>Relatórios de ordens de serviço</span></button>   <!-- Fase 74 -->
       <button type="button" class="sidebar-nav-btn" id="sidebarBtnClientes"><svg class="sidebar-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v2"/><circle cx="10" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg><span>Clientes</span></button>
       <button type="button" class="sidebar-nav-btn" id="sidebarBtnPainel"><svg class="sidebar-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="M7 15l4-5 3 3 5-7"/></svg><span>Estatísticas</span></button>
       <button type="button" class="sidebar-nav-btn" id="sidebarBtnGaleria"><svg class="sidebar-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg><span>Galeria</span></button>
-      <button type="button" class="sidebar-nav-btn" id="sidebarBtnEstoque"><svg class="sidebar-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7l9-4 9 4-9 4-9-4z"/><path d="M3 7v10l9 4 9-4V7"/><path d="M12 11v10"/></svg><span>Estoque</span></button>
+      <button type="button" class="sidebar-nav-btn" id="sidebarBtnEstoque"><svg class="sidebar-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7l9-4 9 4-9 4-9-4z"/><path d="M3 7v10l9 4 9-4V7"/><path d="M12 11v10"/></svg><span>Estoque Básico</span></button>
     </nav>
     <div class="sidebar-footer">
       <div class="sidebar-user-row"><div class="sidebar-user" id="sidebarUserLabel">Gestor</div><button type="button" class="sidebar-gear" id="sidebarOrdemBtn" title="Ajustar a ordem do menu" aria-label="Ajustar a ordem do menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3h0a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8v0a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button></div>
@@ -4371,7 +4372,7 @@ window.__ponteCfg={sobDemanda:true,guardaNoAparelho:true,tabela:'app_servicos_no
       <svg class="bottom-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.3-.7-.7-2.3 2.5-2.5z"/></svg>
       <span>Manutenções</span>
     </button>
-    <button type="button" class="bottom-nav-btn" id="bottomNavBtnOrcamentos"><svg class="bottom-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h9l5 5v13a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"/><path d="M14 3v6h6"/><path d="M9 13h6M9 17h6"/></svg><span>Orçamentos</span></button>
+    <button type="button" class="bottom-nav-btn" id="bottomNavBtnOrcamentos"><svg class="bottom-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h9l5 5v13a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"/><path d="M14 3v6h6"/><path d="M9 13h6M9 17h6"/></svg><span>Orçamentos Solicitados</span></button>
     <button type="button" class="bottom-nav-btn" id="bottomNavBtnMais">
       <svg class="bottom-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg>
       <span>Mais</span>
@@ -4395,9 +4396,10 @@ window.__ponteCfg={sobDemanda:true,guardaNoAparelho:true,tabela:'app_servicos_no
       <span>Cadastros</span>
       <span class="os-badge bottom-nav-badge" id="osBadgeBottomNav" style="display:none;"></span>
     </button>
+    <button type="button" class="bottom-nav-sheet-item" id="bottomNavBtnOSGeral" style="display:none;"><svg class="bottom-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6h13M8 12h13M8 18h13"/><path d="M3 6h.01M3 12h.01M3 18h.01"/></svg><span>Ordens de serviço</span></button>
     <button type="button" class="bottom-nav-sheet-item" id="bottomNavBtnOrdens">   <!-- Fase 74 -->
       <svg class="bottom-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M8 13h8M8 17h5"/><circle cx="17.5" cy="17.5" r="0"/></svg>
-      <span>Ordens de serviço</span>
+      <span>Relatórios de OS</span>
     </button>
     <button type="button" class="bottom-nav-sheet-item" id="bottomNavBtnClientes">
       <svg class="bottom-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v2"/><circle cx="10" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
@@ -4413,7 +4415,7 @@ window.__ponteCfg={sobDemanda:true,guardaNoAparelho:true,tabela:'app_servicos_no
     </button>
     <button type="button" class="bottom-nav-sheet-item" id="bottomNavBtnEstoque">
       <svg class="bottom-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7l9-4 9 4-9 4-9-4z"/><path d="M3 7v10l9 4 9-4V7"/><path d="M12 11v10"/></svg>
-      <span>Estoque</span>
+      <span>Estoque Básico</span>
     </button>
   </div>
 
@@ -15967,7 +15969,7 @@ function ord74ItemHtml(l, aberto){
   return h + '</div>';
 }
 function ord74Montar(box){
-  box.innerHTML = `<div class="tecnicos-head"><div><div class="tecnicos-title">Ordens de serviço</div><div class="tecnicos-date mono" style="text-transform:none;">Registro das atividades, dos equipamentos finalizados na Oficina e dos quadros montados · só visualização</div></div><div class="ord76-export"><button type="button" class="btn-ghost" id="ord76Pdf" title="Relatório em PDF das atividades do filtro">📄 Relatório (PDF)</button><button type="button" class="btn-ghost" id="ord76Xlsx" title="Planilha das atividades do filtro">📊 Planilha (Excel)</button></div></div>
+  box.innerHTML = `<div class="tecnicos-head"><div><div class="tecnicos-title">Relatórios de ordens de serviço</div><div class="tecnicos-date mono" style="text-transform:none;">Registro das atividades, dos equipamentos finalizados na Oficina e dos quadros montados · só visualização</div></div><div class="ord76-export"><button type="button" class="btn-ghost" id="ord76Pdf" title="Relatório em PDF das atividades do filtro">📄 Relatório (PDF)</button><button type="button" class="btn-ghost" id="ord76Xlsx" title="Planilha das atividades do filtro">📊 Planilha (Excel)</button></div></div>
     <div class="ord74-filtros">
       <div class="field"><label for="ord74Tec">Técnico</label><select id="ord74Tec"><option value="">Todos os técnicos</option></select></div>
       <div class="field"><label for="ord74De">De</label><input type="date" id="ord74De"></div>
@@ -16163,7 +16165,7 @@ function ord76PdfDados(D){
   if(!D.f.tec && r.tecs.length) secoes.push({ titulo: 'Por técnico', tabela: { cab: ['Técnico', 'Atividades', 'Concluídas', 'Equip. Oficina', 'Quadros', 'Tempo em campo'], num: [1, 2, 3, 4], linhas: r.tecs.map(p => [p.nome, String(p.total), String(p.concluido), String(p.equip || 0), String(p.quadros || 0), ord74Tempo(p.min)]) } });
   secoes.push({ titulo: r.equip || r.quadros ? 'Registros — ' + D.lista.length + ' (' + ord77DiaTxt(D.lista) + ')' : 'Atividades — ' + r.total, tabela: { cab: ['Cliente / serviço', 'Data', 'Técnico(s)', 'Horário', 'Situação'],
     linhas: D.linhas.map(x => [x.cliente + (x.servico ? '\n' + x.servico : '') + (x.os ? '\nOS nº ' + x.os : '') + (x.marcas ? '\n' + x.marcas : ''), x.data + '\n' + x.dia, x.tecnicos, (x.horario || '—') + (x.tempo ? '\n' + x.tempo : ''), x.situacao]) } });
-  return { titulo: 'Ordens de serviço', cabecalho: 'Ordens de serviço' + (D.f.tec ? ' · ' + D.f.tec : ''), periodo: D.periodo + (D.f.tec ? ' · ' + D.f.tec : ''), geradoEm: new Date().toLocaleString('pt-BR'), secoes };
+  return { titulo: 'Relatórios de ordens de serviço', cabecalho: 'Relatórios de ordens de serviço' + (D.f.tec ? ' · ' + D.f.tec : ''), periodo: D.periodo + (D.f.tec ? ' · ' + D.f.tec : ''), geradoEm: new Date().toLocaleString('pt-BR'), secoes };
 }
 function ord76Planilha(D){
   const at = [['Data', 'Dia', 'Cliente', 'Endereço', 'O que fazer', 'Técnico(s)', 'Início', 'Fim', 'Tempo', 'Minutos', 'Situação', 'Nº da OS', 'Marcas', 'Observação']]
@@ -20204,11 +20206,11 @@ function erpVe(t, padrao){ var n = erpNivelApp(t); return n == null ? padrao : n
 const ERP_SV_PERFIL = { manager: 'app_sv_gerenciador', tech: 'app_sv_tecnico', financeiro: 'app_sv_financeiro', oficina: 'app_sv_oficina' };
 const ERP_SV_ABAS = { PGestor: 'app_sv_g_pgestor', PAlex: 'app_sv_g_palex', Agenda: 'app_sv_g_agenda', Orcamentos: 'app_sv_g_orcamentos', Obras: 'app_sv_g_obras',
   Manutencoes: 'app_sv_g_manutencoes', OficinaGestor: 'app_sv_g_oficina', Tecnicos: 'app_sv_g_enviar', OS: 'app_sv_g_os', Clientes: 'app_sv_g_clientes',
-  Painel: 'app_sv_g_estatisticas', Galeria: 'app_sv_g_galeria', Estoque: 'app_sv_g_estoque' };
+  Painel: 'app_sv_g_estatisticas', Galeria: 'app_sv_g_galeria', Estoque: 'app_sv_g_estoque', Ordens: 'app_sv_g_ordens' };   /* 16/12: Ordens = Relatórios de ordens de serviço (script 151) */
 const ERP_SV_FIN = { OS: 'app_sv_f_os', Obras: 'app_sv_f_obras', Manut: 'app_sv_f_manut' };
 /* botão do menu → id da aba no app (ABAS_GESTOR) */
 const ERP_SV_ABA_ID = { PGestor: 'pgestor', PAlex: 'palex', Agenda: 'agenda', Orcamentos: 'orcamentos', Obras: 'obras', Manutencoes: 'manutencoes', OficinaGestor: 'oficinagestor',
-  Tecnicos: 'tecnicos', OS: 'os', Clientes: 'clientes', Painel: 'painel', Galeria: 'galeria', Estoque: 'estoque' };
+  Tecnicos: 'tecnicos', OS: 'os', Clientes: 'clientes', Painel: 'painel', Galeria: 'galeria', Estoque: 'estoque', Ordens: 'ordens' };
 /* ERP: esconde as abas que a pessoa não tem (menu lateral e barra do celular) e sai de aba escondida */
 function erpAplicarAbas(){
   if(!(window.__erpSSO && window.__erpSSO())) return;
@@ -20218,12 +20220,15 @@ function erpAplicarAbas(){
      que o app tinha escondido, e o clique não fazia nada. */
   const gestor = typeof currentRole !== 'undefined' && currentRole === 'manager';
   for(const [k, t] of Object.entries(ERP_SV_ABAS)){ const ok = erpVe(t, true) && (!gestor || gestorPodeAbrirAba(ERP_SV_ABA_ID[k])); mostra('sidebarBtn' + k, ok); mostra('bottomNavBtn' + k, ok); }
+  /* 16/12 (Júlio): a listagem geral de ordens de serviço (tela do ERP, a mesma do Administrativo) também abre por aqui */
+  { let n = 0; try{ n = window.top !== window && window.top.__erpNivelTela ? window.top.__erpNivelTela('os_cigam') : 0; }catch(e){} mostra('sidebarBtnOSGeral', gestor && n >= 1); mostra('bottomNavBtnOSGeral', gestor && n >= 1); }
   const ag = erpVe('app_sv_g_agenda', true); mostra('openLembreteBtn', ag); mostra('openAddBtn', ag);   /* agendar e lembrete são da Agenda do gerenciador */
   for(const [k, t] of Object.entries(ERP_SV_FIN)){ const ok = erpVe(t, true); mostra('finNav' + k, ok); mostra('finBn' + k, ok); }
   ['appSidebar', 'finSidebar'].forEach(id => { const a = document.getElementById(id), v = a && a.closest('#managerView,#financeiroView'); if(!a || !v || getComputedStyle(v).display === 'none') return;   /* no celular o menu lateral fica escondido: vale a tela (gerenciador/financeiro) aberta */
-    const at = a.querySelector('.sidebar-nav-btn.active'); if(at && at.style.display === 'none'){ const p = [...a.querySelectorAll('.sidebar-nav-btn')].find(b => b.style.display !== 'none'); if(p) p.click(); } });
+    const at = a.querySelector('.sidebar-nav-btn.active'); if(at && at.style.display === 'none'){ const p = [...a.querySelectorAll('.sidebar-nav-btn')].find(b => b.style.display !== 'none' && b.id !== 'sidebarBtnOSGeral'); if(p) p.click(); } });
 }
 setInterval(erpAplicarAbas, 1000);
+['sidebarBtnOSGeral', 'bottomNavBtnOSGeral'].forEach(id => { const b = document.getElementById(id); if(b) b.addEventListener('click', () => { try{ if(id.startsWith('bottom') && typeof toggleBottomNavSheet === 'function') toggleBottomNavSheet(false); window.top.__erpAbrirTela('os_cigam'); }catch(e){ console.error(e); } }); });
 /* ERP: o setor escolhido no ERP (Técnico, Oficina…) não está liberado para a pessoa aqui no app → aviso, sem abrir outro perfil */
 function erpSemPerfilSetor(lista){
   const nomes = { manager: 'Gerenciador', tech: 'Técnico', financeiro: 'Financeiro', oficina: 'Oficina' };
@@ -22428,14 +22433,14 @@ const ABAS_GESTOR = [
   { id: 'tecnicos',      label: 'Enviar agenda',      botoes: ['tabBtnTecnicos', 'sidebarBtnTecnicos', 'bottomNavBtnTecnicos'] },
   { id: 'manutencoes',   label: 'Manutenções',        botoes: ['tabBtnManutencoes', 'sidebarBtnManutencoes', 'bottomNavBtnManutencoes'] },
   { id: 'os',            label: 'Cadastros e OS',     botoes: ['tabBtnOS', 'sidebarBtnOS', 'bottomNavBtnOS'] },
-  { id: 'ordens',        label: 'Ordens de serviço',  botoes: ['sidebarBtnOrdens', 'bottomNavBtnOrdens'] },   // Fase 74
+  { id: 'ordens',        label: 'Relatórios de ordens de serviço',  botoes: ['sidebarBtnOrdens', 'bottomNavBtnOrdens'] },   // Fase 74
   { id: 'clientes',      label: 'Clientes',           botoes: ['tabBtnClientes', 'sidebarBtnClientes', 'bottomNavBtnClientes'] },
   { id: 'oficinagestor', label: 'Oficina',            botoes: ['sidebarBtnOficinaGestor', 'bottomNavBtnOficinaGestor'] },
   { id: 'obras',         label: 'Obras e Pedidos',    botoes: ['sidebarBtnObras', 'bottomNavBtnObras'] },
-  { id: 'orcamentos',    label: 'Orçamentos',         botoes: ['sidebarBtnOrcamentos', 'bottomNavBtnOrcamentos'] },
+  { id: 'orcamentos',    label: 'Orçamentos Solicitados',         botoes: ['sidebarBtnOrcamentos', 'bottomNavBtnOrcamentos'] },
   { id: 'painel',        label: 'Estatísticas', botoes: ['tabBtnPainel', 'sidebarBtnPainel', 'bottomNavBtnPainel'] },
   { id: 'galeria',       label: 'Galeria',            botoes: ['sidebarBtnGaleria', 'bottomNavBtnGaleria'] },
-  { id: 'estoque',       label: 'Estoque',            botoes: ['sidebarBtnEstoque', 'bottomNavBtnEstoque'] }
+  { id: 'estoque',       label: 'Estoque Básico',            botoes: ['sidebarBtnEstoque', 'bottomNavBtnEstoque'] }
 ];
 const ABAS_GESTOR_IDS = ABAS_GESTOR.map(a => a.id);
 
@@ -31662,7 +31667,7 @@ function render(){
     .filter(o => !q || fold(o.cliente + ' ' + (o.endereco || '') + ' ' + (o.obs || '') + ' ' + (o.sistemas || []).map(rotSis).join(' ') + ' ' + (o.outros || '')).includes(q) || erpCliBate(o.cliente, q));
   const venc = ab.filter(o => { const d = diasAte(o.dataLimite); return d != null && d >= 0 && d <= 7; }), atras = ab.filter(o => { const d = diasAte(o.dataLimite); return d != null && d < 0; }), feitos = ab.filter(o => o.feitoEm);
   const nFin = todos().filter(finalizado).length;
-  box.innerHTML = `<div class="tech-day-panel"><div class="tech-day-head"><div class="tech-day-title">Orçamentos</div><div class="tech-day-date mono">${ab.length} em aberto</div></div>
+  box.innerHTML = `<div class="tech-day-panel"><div class="tech-day-head"><div class="tech-day-title">Orçamentos Solicitados</div><div class="tech-day-date mono">${ab.length} em aberto</div></div>
     <div class="prv-kpi-grid" style="margin:0 20px 12px;">${PREV_API.kpiCards([
       { tom: 'neutro', icone: 'total', texto: String(ab.length), zero: !ab.length, rotulo: 'A fazer', sub: feitos.length ? feitos.length + ' já feitos, falta enviar' : 'em aberto' },
       { tom: 'amarelo', icone: 'relogio', texto: String(venc.length), zero: !venc.length, rotulo: 'Vencem em 7 dias', sub: venc.length ? venc.slice(0, 2).map(o => o.cliente).join(', ') : 'nada próximo' },
