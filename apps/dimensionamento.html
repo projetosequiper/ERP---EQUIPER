@@ -1011,7 +1011,7 @@ table.r-t{width:100%;border-collapse:collapse;font-size:8.8pt;break-inside:auto}
       <article class="etapa">
         <div class="num">1</div>
         <div>
-          <div class="etapa-cab"><h3>Desenho da rede</h3><span class="nbr">atalhos: V selecionar · C caixa · L ligar · S saída · A apagar</span></div>
+          <div class="etapa-cab"><h3>Desenho da rede</h3><span class="nbr">atalhos: V selecionar · C caixa · L ligar · S saída · A apagar · Ctrl + arrastar copia a caixa</span></div>
           <div class="pl-ferr es-ferr" data-zoomde="es" role="toolbar" aria-label="Ferramentas do desenho">
             <button type="button" data-modo="sel">↖ Selecionar</button>
             <button type="button" data-modo="caixa">▣ Caixa</button>
@@ -6025,8 +6025,8 @@ function calcEst(){
 let ES = {modo:"sel", sel:null, origem:null, mouse:null, arrasto:null, pop:null, k:null};
 const ES_SNAP = 20, ES_CX = 22;
 const MODOS_ES = {
-  sel:"Clique numa caixa para lançar os aparelhos; arraste para mover. Delete apaga o selecionado.",
-  caixa:"Clique no desenho para colocar uma caixa; a janela de aparelhos abre em seguida.",
+  sel:"Clique numa caixa para lançar os aparelhos; arraste para mover; Ctrl + arrastar cria uma cópia com os mesmos aparelhos. Delete apaga o selecionado.",
+  caixa:"Clique no desenho para colocar uma caixa; a janela de aparelhos abre em seguida. Ctrl + arrastar uma caixa cria uma cópia com os mesmos aparelhos.",
   ligar:"Clique na caixa de origem e depois na que recebe o esgoto. Clicando no vazio, uma caixa nova é criada na ponta da seta.",
   saida:"Clique no desenho para colocar a saída final (rede pública, fossa…).",
   apagar:"Clique numa caixa, saída ou tubulação para apagar."
@@ -6201,6 +6201,16 @@ function ligarEst(){
   const novaCaixa = pt => { const c = {id:uid(), nome:esProxNome(), x:pt.sx, y:pt.sy, itens:[]}; E().caixas.push(c); return c; };
   svg.addEventListener("pointerdown", e=>{
     const alvo = e.target.closest("[data-tipo]"), tipo = alvo?.dataset.tipo, id = alvo?.dataset.id, pt = esPonto(e);
+    // 16/12 (Júlio): "clicar na caixa + Ctrl e arrastar para copiar a caixa com os mesmos dados" → a cópia (aparelhos e campos iguais,
+    // nome novo, sem ligação) sai presa no mouse; Ctrl + clique sem arrastar não deixa cópia (ver soltar)
+    if((e.ctrlKey || e.metaKey) && tipo==="caixa" && ES.modo!=="ligar" && ES.modo!=="apagar"){
+      const orig = E().caixas.find(c=>c.id===id); if(!orig) return;
+      e.preventDefault(); esFecharPop(); ES.origem = null;
+      const c = {...JSON.parse(JSON.stringify(orig)), id:uid(), nome:esProxNome()};
+      E().caixas.push(c); ES.sel = {tipo:"caixa", id:c.id};
+      ES.arrasto = {obj:c, tipo:"caixa", dx:c.x-pt.x, dy:c.y-pt.y, moveu:false, copiaDe:orig};
+      svg.setPointerCapture(e.pointerId); renderEst(); return;
+    }
     if(ES.modo==="caixa"){
       if(tipo==="caixa"){ esAbrirPop("caixa", id, true); return; }
       if(tipo==="saida"){ esAbrirPop("saida", id, true); return; }
@@ -6235,7 +6245,10 @@ function ligarEst(){
     if(ES.arrasto){ const a = ES.arrasto, nx = Math.max(ES_SNAP*2, Math.round((pt.x+a.dx)/ES_SNAP)*ES_SNAP), ny = Math.max(ES_SNAP*2, Math.round((pt.y+a.dy)/ES_SNAP)*ES_SNAP);
       if(nx!==a.obj.x || ny!==a.obj.y){ a.obj.x = nx; a.obj.y = ny; a.moveu = true; renderEsCanvas(calcEst()); } }
   });
-  const soltar = ()=>{ if(ES.arrasto){ const a = ES.arrasto; ES.arrasto = null; if(a.moveu){ salvar(); esPosPop(); } else esAbrirPop(a.tipo, a.obj.id, a.tipo==="caixa"); } };
+  const soltar = ()=>{ if(ES.arrasto){ const a = ES.arrasto; ES.arrasto = null;
+    if(a.copiaDe){ if(!a.moveu){ E().caixas = E().caixas.filter(c=>c!==a.obj); ES.sel = {tipo:"caixa", id:a.copiaDe.id}; renderEst(); return; }   // só Ctrl + clique: nada fica em cima da original
+      esAlterou(); aviso(`${a.obj.nome}: cópia de ${a.copiaDe.nome}, com os mesmos aparelhos. Falta ligar a saída dela.`); return; }
+    if(a.moveu){ salvar(); esPosPop(); } else esAbrirPop(a.tipo, a.obj.id, a.tipo==="caixa"); } };
   svg.addEventListener("pointerup", soltar); svg.addEventListener("pointercancel", soltar);
   svg.addEventListener("dblclick", e=>{ const g = e.target.closest('[data-tipo="caixa"]'); if(g){ ES.origem = null; esAbrirPop("caixa", g.dataset.id, true); } });
   const pop = $("es-pop");
