@@ -1752,7 +1752,7 @@ table.r-t{width:100%;border-collapse:collapse;font-size:8.8pt;break-inside:auto}
         <label class="campo c2">Ensaio de percolação (se houver)<span class="unid"><input id="perc" inputmode="decimal" type="number" min="0" step="10" placeholder="sem ensaio"><b>min/m</b></span></label>
         <label class="campo c2">Consumo médio de água medido (se houver)<span class="unid"><input id="agua" inputmode="decimal" type="number" min="0" step="10" placeholder="usar a tabela 1"><b>L/dia</b></span></label>
         <label class="campo c1">Parcela que vira esgoto<span class="unid"><input id="agua-pct" inputmode="decimal" type="number" min="1" max="100" step="1"><b>%</b></span></label>
-        <label class="chave inteiro" id="rot-confensaio"><input type="checkbox" id="confensaio"> Sem ensaio de percolação: escrever no memorial que a taxa de infiltração deve ser confirmada por ensaio no local</label>
+        <label class="chave inteiro" id="rot-confensaio"><input type="checkbox" id="confensaio"> Escrever no memorial "sem ensaio, a confirmar por ensaio no local" (desmarcado, sai só "Taxa de infiltração adotada")</label>
       </div>
       <div id="esg-mistas"></div>
     </section>
@@ -2527,6 +2527,10 @@ function painelTanque(r){
 }
 // 15/12 (Marcelo): unidades em descanso no uso alternado (K.3.1.8 e L.3.5: 2 com 100 % cada, ou 3 com 50 % cada); com mais unidades, pelo menos 1/3 em descanso.
 // 2 → 1; 3 → 1; 4 → 2; 5 → 3 (só 2 em operação); 6 ou mais → 1/3, arredondado para cima (6 → 2, 8 → 3, 9 → 3). Com 1 unidade fica como antes (nenhuma em operação: falta a segunda).
+/* 16/12 (Júlio): com mais de 3 sumidouros, a caixa de distribuição alimenta grupos de até 3, uma saída separada para cada grupo;
+   nunca fica um sumidouro sozinho (4 → 2+2 · 7 → 3+2+2 · 8 → 3+3+2). */
+function suGrupos(n){ if(!(n > 3)) return [Math.max(1, n|0)]; const r = n % 3, q = Math.floor(n/3);
+  return r === 0 ? Array(q).fill(3) : r === 2 ? [...Array(q).fill(3), 2] : [...Array(q - 1).fill(3), 2, 2]; }
 function suDescanso(n){ return n <= 3 ? 1 : n === 5 ? 3 : Math.ceil(n/3); }
 function painelSumidouro(su){
   if(su.tipo===4) return `<p class="vazio">O efluente do filtro será lançado na rede de águas pluviais. Não há área de infiltração a dimensionar.</p><p class="dica">⚠ O lançamento em galeria de água pluvial depende de autorização e dos requisitos ambientais locais (NBR 17076, 5.2.3.1).</p><div class="status">Sem dimensionamento</div>`;
@@ -2688,12 +2692,15 @@ function desenhoSumidouro(su, rel){
       + Ln(4, cy, cx - cdW/2, cy) + T(4, cy + 13, "do filtro");
     if(tp===1 || tp===2){
       const largX = d, prof = tp===1 ? d : l, run = n*largX + (n - 1)*sp;
-      const k = Math.max(10, Math.min(110, 520/(run + .3), 200/(prof + 1.3))), X = x => x*k + mL + 8, Y = y => y*k + 40 + .9*k;
+      const grp = suGrupos(n), dyG = grp.length > 1 ? 26 : 0;   // em grupos: os ramais descem 26 px para caber uma saída da CD por grupo
+      const k = Math.max(10, Math.min(110, 520/(run + .3), 200/(prof + 1.3))), X = x => x*k + mL + 8, Y = y => y*k + 40 + .9*k + dyG;
       const xi = i => i*(largX + sp);
       if(n > 1){                                   // caixa de distribuição no ponto que divide entre as unidades (meio da fileira); o tubo do filtro chega por cima
-        const cy = Y(-.7), cx = X(run/2);
-        ps += Ln(X(largX/2), cy, X(xi(n - 1) + largX/2), cy);
-        for(let i = 0; i < n; i++) ps += Ln(X(xi(i) + largX/2), cy, X(xi(i) + largX/2), Y(0));
+        const cyR = Y(-.7), cy = cyR - dyG, cx = X(run/2);     // cyR = altura dos ramais; cy = altura da CD
+        if(grp.length > 1){ let i0 = 0; grp.forEach(g => { const xa = X(xi(i0) + largX/2), xb = X(xi(i0 + g - 1) + largX/2);
+          ps += Ln(xa, cyR, xb, cyR) + Ln(cx, cy, (xa + xb)/2, cyR); i0 += g; }); }   // um ramal por grupo, cada um com a sua saída na CD
+        else ps += Ln(X(largX/2), cyR, X(xi(n - 1) + largX/2), cyR);
+        for(let i = 0; i < n; i++) ps += Ln(X(xi(i) + largX/2), cyR, X(xi(i) + largX/2), Y(0));
         ps += Ln(cx, 20, cx, cy - cdW/2) + T(cx + 5, 30, "do filtro");
         ps += `<rect x="${r1(cx - cdW/2)}" y="${r1(cy - cdW/2)}" width="${cdW}" height="${cdW}" fill="#e6e6e6" stroke="#111" stroke-width="1"/>` + T(cx - cdW/2 - 4, cy - 5, "CD", {a: "end", c: "un"});
       } else ps += Ln(4, Y(prof/2), X(0), Y(prof/2)) + T(4, Y(prof/2) - 5, "do filtro");
@@ -2711,6 +2718,7 @@ function desenhoSumidouro(su, rel){
       if(tp===2) ps += cotaV(Y(0), Y(l), X(run) + 16, "L = " + m2(l), X(run));
       pw = X(run) + (tp===2 ? 26 : 8); ph = yc + 14;
       if(su.alt && n > 1){ ph += 16; ps += T(4, ph - 4, `Uso alternado: ${(nd => n === 2 && nd === 1 ? "um sumidouro em uso e o outro em descanso" : `${Math.max(0, n - nd)} em uso e ${nd} em descanso`)(su.descanso ?? suDescanso(n))}, trocando em até 6 meses`); }
+      if(grp.length > 1){ ph += 14; ps += T(4, ph - 4, `Distribuição: uma saída da CD para cada grupo (${grp.join(" + ")})`); }
     } else {
       const eixo = sp, alt0 = (n - 1)*eixo;
       const k = Math.max(8, Math.min(90, 500/(l + .4), 230/(alt0 + d + 1.2))), X = x => x*k + mL + 20, Y = y => y*k + 44 + d/2*k;
@@ -3482,7 +3490,8 @@ function relEsgoto(){
     const d=m2(su.d), h=m2(su.h), l=m2(su.l), un = tp===3 ? "vala" : "sumidouro";
     const fA = tp===1 ? `A<sub>un</sub> = π × D² / 4 + π × D × h = π × ${d}² / 4 + π × ${d} × ${h}` : tp===2 ? `A<sub>un</sub> = B × L + 2 × h × (B + L) = ${d} × ${l} + 2 × ${h} × (${d} + ${l})` : su.hv > 0 ? `A<sub>un</sub> = B × L + 2 × h × (B + L) = ${d} × ${l} + 2 × ${m2(su.hv)} × (${d} + ${l}) (fundo e laterais abaixo do tubo de distribuição, L.2-c)` : `A<sub>un</sub> = B × L = ${d} × ${l}`;
     suHtml = `<div class="r-calc"><div><em>Área de infiltração necessária:</em> <b>A = Q<sub>projeto</sub> / T<sub>x.inf</sub></b> (${tp===3?"L.2 e ":"K.3 e "}Anexo N)</div>
-      <div>Taxa de infiltração: ${R.kPerc ? `ensaio de percolação K = ${fmt(R.kPerc)} min/m → ${R.txN1 ? `${v(R.txN1)} m³/m²·dia (tabela N.1)` : "fora da tabela N.1"}` : `sem ensaio; estimativa pelo tipo de solo (${esc(R.so.n)}) = ${v(R.Ci/1000)} m³/m²·dia${E.confEnsaio !== false ? ", a confirmar por ensaio" : ""}`}</div>
+      <div>Taxa de infiltração${!R.kPerc && E.confEnsaio === false ? " adotada" : ""}: ${R.kPerc ? `ensaio de percolação K = ${fmt(R.kPerc)} min/m → ${R.txN1 ? `${v(R.txN1)} m³/m²·dia (tabela N.1)` : "fora da tabela N.1"}` : E.confEnsaio !== false ? `sem ensaio; estimativa pelo tipo de solo (${esc(R.so.n)}) = ${v(R.Ci/1000)} m³/m²·dia, a confirmar por ensaio`
+        : `${v(R.Ci/1000)} m³/m²·dia (solo ${esc(String(R.so.n).toLowerCase())})`}</div>
       <div>A = ${v(R.L/1000)} m³/dia / ${R.Ci ? v(R.Ci/1000) : "—"} = <b>${isFinite(su.Anec) ? fmt(su.Anec,2) : "—"} m²</b></div>
       <div><em>Área útil por unidade</em> (lateral abaixo do tubo de entrada mais o fundo): ${fA} = <b>${fmt(su.Aun,2)} m²</b></div>
       <div>${su.alt ? `Uso alternado (${tp===3?"L.3.5":"K.3.1.8"}): ${su.n} unidade(s), ${su.descanso} em descanso → área em uso = ${su.emUso} × ${fmt(su.Aun,2)}` : `Sem alternância: área em uso = ${su.n} × ${fmt(su.Aun,2)}`} = <b>${fmt(su.Aop,2)} m²</b> ${su.okArea?"≥":"<"} ${isFinite(su.Anec) ? fmt(su.Anec,2) : "—"} m²</div>
@@ -3502,7 +3511,7 @@ function relEsgoto(){
   const obs = ["Os volumes adotados correspondem aos volumes nominais dos equipamentos pré-fabricados indicados; as dimensões seguem o catálogo do fabricante.",
     R.kPerc ? "A taxa de infiltração vem do ensaio de percolação informado (NBR 17076, Anexo N, tabela N.1). Entre duas linhas da tabela foi usada a taxa da linha mais lenta, a favor da segurança; a linha de 120 min/m da norma traz 1,12 por erro de impressão e foi lida como 0,12 m³/m²·dia."
       : E.confEnsaio !== false ? "Não foi informado ensaio de percolação: a taxa de infiltração é uma estimativa pelo tipo de solo e deve ser confirmada por ensaio no local da obra, como pede a NBR 17076 (Anexos K, L e N)."
-      : "Não foi informado ensaio de percolação: a taxa de infiltração é uma estimativa pelo tipo de solo.",
+      : "A taxa de infiltração adotada corresponde ao tipo de solo informado.",
     ...(tp<4 ? [tp===3 ? "Valas de infiltração: comprimento máximo de 30 m cada, no mínimo 2 m entre os eixos das valas paralelas, fundo a pelo menos 1,50 m acima do nível máximo do aquífero e uso alternado, com cada vala em operação por no máximo seis meses (NBR 17076, L.2, L.3.2 e L.3.5)."
       : "Sumidouros: profundidade útil máxima de 3,5 m, diâmetro interno mínimo de 1,00 m, fundo a pelo menos 1,50 m acima do nível máximo do aquífero, 3,00 m entre as paredes dos poços e do sistema de tratamento, e uso alternado em prazo máximo de seis meses (NBR 17076, K.3)."] : []),
     ...R.avisos.filter(t=>/campo de aplicação|fora da tabela/.test(t)),
@@ -3520,8 +3529,8 @@ function relEsgoto(){
     "Filtro anaeróbio: Vu = Iv × N × q × T, com Iv = 1,6 na falta do índice de vazios do material do meio suporte; T, da tabela D.1, pela faixa de vazão e pela temperatura média do mês mais frio; volume útil mínimo de 1.000 L (D.2).",
     ...(R.fa.qtd > 1 ? [`Filtros anaeróbios em paralelo (${R.fa.qtd}): a vazão é dividida igualmente entre eles (D.4) e cada filtro é dimensionado com a sua parte.`] : []),
     ...(R.cg.on ? [`Caixa de gordura: ${R.cg.formula}${R.cg.nbr ? " (NBR 8160:1999, 5.1.5.1)" : " (critério Equiper)"}.`] : []),
-    ...(tp < 3 ? [`Sumidouro: área de infiltração necessária A = Q / Tx.inf (K.3), com a taxa de infiltração ${R.kPerc ? "do ensaio de percolação (Anexo N, tabela N.1)" : (E.confEnsaio !== false ? "estimada pelo tipo de solo, a confirmar por ensaio de percolação no local (Anexo N)" : "estimada pelo tipo de solo")}; a área útil de cada sumidouro é a parede abaixo do tubo de entrada mais o fundo (K.3.1.1).`]
-      : tp === 3 ? [`Vala de infiltração: área de infiltração necessária pela vazão e pela taxa de aplicação (L.2-a e L.2-b), ${R.kPerc ? "do ensaio de percolação (tabela N.1)" : (E.confEnsaio !== false ? "estimada pelo tipo de solo, a confirmar por ensaio de percolação no local (Anexo N)" : "estimada pelo tipo de solo")}; a área útil de cada vala é o fundo mais as laterais abaixo do tubo de distribuição (L.2-c).`] : []),
+    ...(tp < 3 ? [`Sumidouro: área de infiltração necessária A = Q / Tx.inf (K.3), com a taxa de infiltração ${R.kPerc ? "do ensaio de percolação (Anexo N, tabela N.1)" : (E.confEnsaio !== false ? "estimada pelo tipo de solo, a confirmar por ensaio de percolação no local (Anexo N)" : "adotada pelo tipo de solo")}; a área útil de cada sumidouro é a parede abaixo do tubo de entrada mais o fundo (K.3.1.1).`]
+      : tp === 3 ? [`Vala de infiltração: área de infiltração necessária pela vazão e pela taxa de aplicação (L.2-a e L.2-b), ${R.kPerc ? "do ensaio de percolação (tabela N.1)" : (E.confEnsaio !== false ? "estimada pelo tipo de solo, a confirmar por ensaio de percolação no local (Anexo N)" : "adotada pelo tipo de solo")}; a área útil de cada vala é o fundo mais as laterais abaixo do tubo de distribuição (L.2-c).`] : []),
     ...(tp < 4 && su.alt && su.n >= 2 ? [(prop => tp === 3 ? `Uso alternado das valas (L.3.5): no mínimo 2 valas com 100 % da capacidade necessária cada, ou 3 com 50 % cada; ${prop("valas")}. As valas em operação atendem sozinhas a toda a área de infiltração necessária.`
       : `Uso alternado dos sumidouros (K.3.1.8): no mínimo 2 sumidouros com 100 % da capacidade necessária cada, ou 3 com 50 % cada; ${prop("unidades")}. Os sumidouros em operação atendem sozinhos a toda a área de infiltração necessária.`)(q => su.descMan && su.descMan !== su.descRegra ? `neste projeto, ${su.descanso} das ${su.n} ${q} ficam em descanso` : `com mais ${q}, mantém-se a proporção, com pelo menos um terço delas em descanso`)] : []),
     "O volume útil nominal de cada equipamento pré-fabricado adotado deve ser maior ou igual ao volume calculado; a verificação de cada unidade está no dimensionamento e no quadro-resumo."];
@@ -3543,7 +3552,7 @@ function relEsgoto(){
       areaTxt]
     : [funcTrat,
       vala ? `O efluente tratado segue por gravidade para uma caixa de distribuição (figura L.3), que ${su.alt && nOp === 1 ? "encaminha toda a vazão para a vala em operação" : "divide a vazão em partes iguais entre as valas em operação"}. Dentro de cada vala, o tubo de distribuição perfurado espalha o efluente ao longo de todo o comprimento (L.2-e).`
-           : `O efluente tratado segue por gravidade para uma caixa distribuidora de vazão (NBR 17076, K.3.1.7), que ${su.alt && nOp === 1 ? "encaminha toda a vazão para o sumidouro em operação" : "divide a vazão em partes iguais entre os sumidouros em operação"}.`,
+           : `O efluente tratado segue por gravidade para uma caixa distribuidora de vazão (NBR 17076, K.3.1.7), que ${su.alt && nOp === 1 ? "encaminha toda a vazão para o sumidouro em operação" : "divide a vazão em partes iguais entre os sumidouros em operação"}.${su.n > 3 ? ` Como são mais de 3 sumidouros, a caixa tem uma saída independente para cada grupo de até 3 (${suGrupos(su.n).join(" + ")}), sem deixar sumidouro isolado.` : ""}`,
       !su.alt ? `São ${su.n} ${plural}, todos em operação ao mesmo tempo, recebendo partes iguais do efluente. ${areaTxt}`
         : nOp === 1 && nDesc > 1 ? `São ${su.n} ${plural}, cada ${vala ? "uma" : "um"} com 100 % da capacidade necessária: ${vala ? "uma" : "um"} em operação e ${nDesc} em descanso, com as saídas fechadas na ${cx}. ${areaTxt}`
         : su.n === 2 ? `São 2 ${plural}, cada ${vala ? "uma" : "um"} com 100 % da capacidade necessária: ${vala ? "uma em operação e a outra" : "um em operação e o outro"} em descanso, com a saída fechada na ${cx}. ${areaTxt}`
@@ -3578,7 +3587,7 @@ function relEsgoto(){
       <tr><td>Período de detenção no tanque séptico</td><td class="c">T</td><td class="n">${fmt(R.T,2)}</td><td>dia</td><td>NBR 17076, Tabela A.1 (${fxL(R.L)})</td></tr>
       <tr><td>Tempo de detenção no filtro anaeróbio</td><td class="c">T</td><td class="n">${fmt(R.TF,2)}</td><td>dia</td><td>NBR 17076, Tabela D.1 (${fxL(R.L)}, ${colT})</td></tr>
       <tr><td>Taxa de acumulação total de lodo</td><td class="c">K</td><td class="n">${fmt(R.K)}</td><td>dias</td><td>NBR 17076, Tabela A.2 (limpeza a cada ${E.limpeza} ano${E.limpeza>1?"s":""}, ${tK})</td></tr>
-      <tr><td>Taxa de infiltração</td><td class="c">T<sub>x.inf</sub></td><td class="n">${R.Ci ? fmt(R.Ci) : "—"}</td><td>L/m²·dia</td><td>${R.kPerc ? "NBR 17076, Tabela N.1 (ensaio)" : "Estimativa pelo tipo de solo"}</td></tr></tbody></table>`)}
+      <tr><td>Taxa de infiltração</td><td class="c">T<sub>x.inf</sub></td><td class="n">${R.Ci ? fmt(R.Ci) : "—"}</td><td>L/m²·dia</td><td>${R.kPerc ? "NBR 17076, Tabela N.1 (ensaio)" : E.confEnsaio !== false ? "Estimativa pelo tipo de solo" : "Adotada pelo tipo de solo"}</td></tr></tbody></table>`)}
     ${sec("Dimensionamento", itens.map((x,i)=>`<div class="r-sub"><h3>${S2.atual()}.${i+1} ${x.t}${x.nbr?`<span>${x.nbr}</span>`:""}</h3>${x.html}</div>`).join(""))}
     ${sec("Funcionamento e destinação final do efluente", funcHtml)}
     ${sec("Quadro-resumo", `<div class="r-resumo"><table class="r-t"><thead><tr><th>Unidade</th><th class="n">Necessário</th><th>Adotado</th><th class="n">Capacidade</th><th class="c">Situação</th></tr></thead><tbody>
