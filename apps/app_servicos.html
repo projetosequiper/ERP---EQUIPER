@@ -1141,6 +1141,9 @@ window.__ponteCfg={sobDemanda:true,guardaNoAparelho:true,tabela:'app_servicos_no
   :root[data-theme="dark"] .selo-manut.selo-cort81{ background:rgba(45,212,191,0.14); color:#5EEAD4; border-color:rgba(45,212,191,0.45); }
   :root[data-theme="dark"] .selo-manut.selo-cort81-fim{ background:rgba(148,163,184,0.14); color:#CBD5E1; border-color:rgba(148,163,184,0.40); }
   :root[data-theme="dark"] .selo-manut-valor{ color:#C4B5FD; }
+/* 16/12 (Júlio: "balão fora da caixa"): em cartão estreito a etiqueta quebra a linha em vez de sair do cartão */
+.selo-manut-linha{ max-width:100%; }
+.selo-manut, .selo-obra{ max-width:100%; white-space:normal; line-height:1.3; box-sizing:border-box; }
   .service-desc{ font-size: 13px; color: var(--text-dim); margin-top:4px; line-height:1.5; }
   .service-addr{ font-size: 12px; color: var(--text-dim); margin-top:6px; font-family: var(--mono); }
 
@@ -20203,11 +20206,18 @@ const ERP_SV_ABAS = { PGestor: 'app_sv_g_pgestor', PAlex: 'app_sv_g_palex', Agen
   Manutencoes: 'app_sv_g_manutencoes', OficinaGestor: 'app_sv_g_oficina', Tecnicos: 'app_sv_g_enviar', OS: 'app_sv_g_os', Clientes: 'app_sv_g_clientes',
   Painel: 'app_sv_g_estatisticas', Galeria: 'app_sv_g_galeria', Estoque: 'app_sv_g_estoque' };
 const ERP_SV_FIN = { OS: 'app_sv_f_os', Obras: 'app_sv_f_obras', Manut: 'app_sv_f_manut' };
+/* botão do menu → id da aba no app (ABAS_GESTOR) */
+const ERP_SV_ABA_ID = { PGestor: 'pgestor', PAlex: 'palex', Agenda: 'agenda', Orcamentos: 'orcamentos', Obras: 'obras', Manutencoes: 'manutencoes', OficinaGestor: 'oficinagestor',
+  Tecnicos: 'tecnicos', OS: 'os', Clientes: 'clientes', Painel: 'painel', Galeria: 'galeria', Estoque: 'estoque' };
 /* ERP: esconde as abas que a pessoa não tem (menu lateral e barra do celular) e sai de aba escondida */
 function erpAplicarAbas(){
   if(!(window.__erpSSO && window.__erpSSO())) return;
   const mostra = (id, ok) => { const b = document.getElementById(id); if(b) b.style.display = ok ? '' : 'none'; };
-  for(const [k, t] of Object.entries(ERP_SV_ABAS)){ const ok = erpVe(t, true); mostra('sidebarBtn' + k, ok); mostra('bottomNavBtn' + k, ok); }
+  /* 16/12 (Júlio: "aba desligada fica aparecendo — Painel Alex"): a aba só aparece se o ERP libera E as permissões de abas do próprio app
+     (users/<id>/tabPermissions, vindas do app antigo) também liberam. Antes este laço, que roda a cada segundo, mostrava de novo o botão
+     que o app tinha escondido, e o clique não fazia nada. */
+  const gestor = typeof currentRole !== 'undefined' && currentRole === 'manager';
+  for(const [k, t] of Object.entries(ERP_SV_ABAS)){ const ok = erpVe(t, true) && (!gestor || gestorPodeAbrirAba(ERP_SV_ABA_ID[k])); mostra('sidebarBtn' + k, ok); mostra('bottomNavBtn' + k, ok); }
   const ag = erpVe('app_sv_g_agenda', true); mostra('openLembreteBtn', ag); mostra('openAddBtn', ag);   /* agendar e lembrete são da Agenda do gerenciador */
   for(const [k, t] of Object.entries(ERP_SV_FIN)){ const ok = erpVe(t, true); mostra('finNav' + k, ok); mostra('finBn' + k, ok); }
   ['appSidebar', 'finSidebar'].forEach(id => { const a = document.getElementById(id), v = a && a.closest('#managerView,#financeiroView'); if(!a || !v || getComputedStyle(v).display === 'none') return;   /* no celular o menu lateral fica escondido: vale a tela (gerenciador/financeiro) aberta */
