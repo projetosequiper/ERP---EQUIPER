@@ -1743,7 +1743,7 @@ window.__ponteCfg={tabela:'app_projetos_nos',prefixo:'ERPTESTE::',nome:'app de P
   </section>
 
   <section id="secConsideracoesIniciais" style="display:none;" data-topico="relatorios" data-sub="consideracoes">
-    <h2><span id="lblConsideracoesIniciais" style="cursor:pointer; user-select:none;">▾ Considerações de projeto</span> <button class="btn small" id="btnNovaConsideracaoInicial">+ Novo documento</button></h2>
+    <h2><span id="lblConsideracoesIniciais" style="cursor:pointer; user-select:none;">▾ Considerações de projeto</span> <button class="btn small" id="btnNovaConsideracaoInicial">+ Novo documento</button> <button class="btn small secondary" id="btnImportarConsideracaoInicial" title="Preenche o documento a partir do Word (.docx) ou PDF das Considerações Iniciais; você confere antes de salvar">⇪ Importar considerações iniciais</button><input type="file" id="ciImportarArquivoInput" accept=".docx,.pdf,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" style="display:none"></h2>
     <div id="consideracoesIniciaisConteudo" style="margin-top:10px;">
       <input type="text" id="consideracoesIniciaisBusca" placeholder="Buscar por cliente" style="font-size:13px; padding:7px 9px; border:1px solid var(--border); border-radius:var(--r-sm); background:var(--sheet); margin-bottom:10px; width:100%; max-width:320px;" />
       <div id="consideracoesIniciaisLista"></div>
@@ -2889,9 +2889,11 @@ function semAcento(t){ return String(t==null?'':t).normalize('NFD').replace(/[\u
   async function saveRegistrosArt(){ if(!dadosOk.art){ avisarSalvamentoBloqueado(); return; } try{ await window.storage.set('clm-registros-art', JSON.stringify(state.registrosArt), true); }catch(e){ mostrarErroSalvamento('ART', saveRegistrosArt); } }
   async function saveDimensionamentos(){ if(!dadosOk.dim){ avisarSalvamentoBloqueado(); return false; } try{ await window.storage.set('clm-dimensionamentos', JSON.stringify(state.dimensionamentos), true); return true; }catch(e){ mostrarErroSalvamento('dimensionamento', saveDimensionamentos); return false; } }
 
+  // 16/12 (Júlio): fossa e filtro não existia no Tipo de Tratamento; o nome entre parênteses é o da NBR 17076
+  var CI_FOSSA_FILTRO = 'fossa e filtro (sistema de tratamento de esgoto de menor porte: até 12.000 L/dia e 3,80 kg DBO/dia)';
   var CONSIDERACAO_ESQUEMA = [
     { chave:'esgoto', titulo:'Esgoto Sanitário', campos:[
-      {chave:'tipoTratamento', label:'Tipo de Tratamento', tipo:'select', opcoes:['estação de tratamento compacta','biodigestor','sem tratamento','prédio existente']},
+      {chave:'tipoTratamento', label:'Tipo de Tratamento', tipo:'select', opcoes:[CI_FOSSA_FILTRO,'estação de tratamento compacta','biodigestor','sem tratamento','prédio existente']},
       {chave:'lancamentoEfluente', label:'Lançamento Efluente', tipo:'select', opcoes:['sumidouro','vala de infiltração','rede pública','outros...']},
       {chave:'tipoVaso', label:'Tipo de vaso sanitário', tipo:'select', opcoes:['convencional','suspenso','saída horizontal','misto (detalhar ao lado)','outros...'], obs:'Quais? ex.: suspenso só na suíte master; demais convencionais'},
       {chave:'tipoRalo', label:'Tipo de ralo de banho', tipo:'select', opcoes:['sifonado 15','grelha larga','grelha fina (oculto)','grelha fina','outros...']},
@@ -6624,36 +6626,416 @@ function semAcento(t){ return String(t==null?'':t).normalize('NFD').replace(/[\u
   }
 
   // modo: 'novo' (Versão Inicial) · 'continuar' (mesma versão, mesmo dia) · 'revisao' (nova reunião) · 'corrigir' (gerente, sem revisão)
-  function abrirFormConsideracaoInicial(existenteId, modo){
+  // ================= Importar Considerações Iniciais (Word .docx ou PDF do modelo "Considerações Iniciais Equiper V3.0") =================
+  // 16/12 (Júlio): clientes antigos têm as considerações só no Word/PDF. O arquivo é lido AQUI no navegador, vira o formulário de
+  // "Novo documento" já preenchido, e a pessoa confere antes de salvar (nada é gravado sozinho). O que não couber num campo vai para
+  // a Obs. da disciplina, para não se perder. As fotos vêm do Word (reduzidas); do PDF vêm só o texto e as marcações.
+  var CI_IMP_ON = '\u2612', CI_IMP_OFF = '\u2610';
+  function ciImpNorm(s){ return normalizarTexto(String(s || '').replace(/[\u2610\u2611\u2612]/g, ' ')).replace(/[^a-z0-9]+/g, ' ').trim(); }
+  function ciImpTok(s){ return ciImpNorm(s).split(' ').filter(function(x){ return x.length >= 2; }); }
+  function ciImpIgual(a, b){   // palavras iguais, aceitando 1 letra de diferença nas palavras maiores ("ouver" = "houver")
+    if(a === b) return true;
+    if(a.length < 5 || b.length < 5 || Math.abs(a.length - b.length) > 1) return false;
+    var i = 0, j = 0, dif = 0;
+    while(i < a.length && j < b.length){
+      if(a[i] === b[j]){ i++; j++; continue; }
+      if(++dif > 1) return false;
+      if(a.length > b.length) i++; else if(b.length > a.length) j++; else { i++; j++; }
+    }
+    return dif + (a.length - i) + (b.length - j) <= 1;
+  }
+  // a linha começa com este rótulo? (as palavras do rótulo aparecem, na ordem, no começo da linha)
+  function ciImpComeca(linha, rotulo){
+    var L = ciImpTok(rotulo), T = ciImpTok(linha); if(!L.length || !T.length) return false;
+    if(!ciImpIgual(T[0], L[0])) return false;
+    var achou = 0, p = 0, lim = L.length + 2;
+    L.forEach(function(w){ for(var k = p; k < T.length && k < lim; k++){ if(ciImpIgual(T[k], w)){ achou++; p = k + 1; break; } } });
+    return achou / L.length >= 0.8;
+  }
+  // o que vem depois do rótulo na linha
+  function ciImpValor(linha, rotulo){
+    var txt = String(linha || '').replace(/[\u2610\u2611\u2612]/g, ' ').replace(/\s+/g, ' ').trim();
+    var dp = txt.indexOf(':');
+    if(dp !== -1){ var antes = txt.slice(0, dp); if(ciImpComeca(antes, rotulo) && ciImpTok(antes).length <= ciImpTok(rotulo).length + 2) return txt.slice(dp + 1).trim(); }
+    var n = String(rotulo).trim().split(/\s+/).length;
+    return txt.split(' ').slice(n).join(' ').replace(/^[:\-–\s]+/, '').trim();
+  }
+  function ciImpVazio(v){ return !v || /^escolher um item\.?$/i.test(String(v).trim()); }
+
+  // ---------- leitura do arquivo ----------
+  async function ciImpInflar(bytes){
+    var s = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+    return new Uint8Array(await new Response(s).arrayBuffer());
+  }
+  // .docx é um zip: devolve { nome: função que entrega os bytes }
+  function ciImpZip(buf){
+    var v = new DataView(buf), u8 = new Uint8Array(buf), fim = -1;
+    for(var i = u8.length - 22; i >= 0 && i >= u8.length - 70000; i--){ if(v.getUint32(i, true) === 0x06054b50){ fim = i; break; } }
+    if(fim < 0) throw new Error('arquivo inválido');
+    var n = v.getUint16(fim + 10, true), p = v.getUint32(fim + 16, true), arqs = {}, dec = new TextDecoder();
+    for(var k = 0; k < n; k++){
+      if(v.getUint32(p, true) !== 0x02014b50) break;
+      var metodo = v.getUint16(p + 10, true), tamC = v.getUint32(p + 20, true), nl = v.getUint16(p + 28, true), el = v.getUint16(p + 30, true), cl = v.getUint16(p + 32, true), off = v.getUint32(p + 42, true);
+      var nome = dec.decode(u8.subarray(p + 46, p + 46 + nl));
+      (function(metodo, tamC, off){
+        arqs[nome] = async function(){
+          var ini = off + 30 + v.getUint16(off + 26, true) + v.getUint16(off + 28, true), dados = u8.subarray(ini, ini + tamC);
+          return metodo === 0 ? dados : await ciImpInflar(dados);
+        };
+      })(metodo, tamC, off);
+      p += 46 + nl + el + cl;
+    }
+    return arqs;
+  }
+  async function ciImpLerDocx(buf){
+    var zip = ciImpZip(buf), dec = new TextDecoder();
+    if(!zip['word/document.xml']) throw new Error('não é um arquivo do Word (.docx)');
+    var xml = new DOMParser().parseFromString(dec.decode(await zip['word/document.xml']()), 'application/xml');
+    var rels = {};
+    if(zip['word/_rels/document.xml.rels']){
+      var rx = new DOMParser().parseFromString(dec.decode(await zip['word/_rels/document.xml.rels']()), 'application/xml');
+      Array.prototype.forEach.call(rx.getElementsByTagName('Relationship'), function(r){ rels[r.getAttribute('Id')] = r.getAttribute('Target'); });
+    }
+    function texto(no){
+      var out = '';
+      (function anda(x){
+        if(x.nodeType !== 1) return;
+        var nm = x.nodeName;
+        if(nm === 'w:t') out += x.textContent;
+        else if(nm === 'w:tab') out += '\t';
+        else if(nm === 'w:br' || nm === 'w:cr') out += '\n';
+        else if(nm === 'a:blip'){ var id = x.getAttribute('r:embed'); if(id) out += '\u0001' + id + '\u0001'; }
+        else if(nm === 'mc:Fallback') return;
+        else for(var c = x.firstChild; c; c = c.nextSibling) anda(c);
+      })(no);
+      return out;
+    }
+    var linhas = [];
+    function poe(t){
+      String(t).split('\n').forEach(function(parte){
+        var imgs = []; parte = parte.replace(/\u0001([^\u0001]+)\u0001/g, function(_, id){ imgs.push(id); return ' '; });
+        if(parte.trim()) linhas.push({ t: parte.replace(/\s+/g, ' ').trim() });
+        imgs.forEach(function(id){ linhas.push({ t: '', img: id }); });
+      });
+    }
+    (function anda(no){
+      for(var c = no.firstChild; c; c = c.nextSibling){
+        if(c.nodeType !== 1) continue;
+        if(c.nodeName === 'w:p') poe(texto(c));
+        else if(c.nodeName === 'w:tbl'){
+          Array.prototype.forEach.call(c.getElementsByTagName('w:tr'), function(tr){
+            var cels = Array.prototype.map.call(tr.getElementsByTagName('w:tc'), function(tc){ return texto(tc).replace(/\u0001[^\u0001]+\u0001/g, ' ').replace(/\s+/g, ' ').trim(); });
+            linhas.push({ t: cels.join(' '), cels: cels });
+          });
+        } else if(c.nodeName === 'w:sdt' || c.nodeName === 'w:sdtContent') anda(c);
+      }
+    })(xml.getElementsByTagName('w:body')[0]);
+    var imagens = {};
+    linhas.forEach(function(l){ if(l.img && rels[l.img]){ var cam = 'word/' + rels[l.img].replace(/^\.?\//, ''); if(zip[cam]) imagens[l.img] = { ler: zip[cam], tipo: /\.png$/i.test(cam) ? 'image/png' : /\.gif$/i.test(cam) ? 'image/gif' : 'image/jpeg' }; } });
+    return { linhas: linhas, imagens: imagens, origem: 'docx' };
+  }
+  var CI_IMP_PDFJS = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/';
+  function ciImpPdfLib(){
+    if(window.pdfjsLib) return Promise.resolve(window.pdfjsLib);
+    return new Promise(function(ok, erro){
+      var s = document.createElement('script'); s.src = CI_IMP_PDFJS + 'pdf.min.js';
+      s.onload = function(){ try{ window.pdfjsLib.GlobalWorkerOptions.workerSrc = CI_IMP_PDFJS + 'pdf.worker.min.js'; ok(window.pdfjsLib); }catch(e){ erro(e); } };
+      s.onerror = function(){ erro(new Error('sem internet para carregar o leitor de PDF')); };
+      document.head.appendChild(s);
+    });
+  }
+  async function ciImpLerPdf(buf){
+    var lib = await ciImpPdfLib(), pdf = await lib.getDocument({ data: new Uint8Array(buf) }).promise, linhas = [];
+    for(var pg = 1; pg <= pdf.numPages; pg++){
+      var itens = (await (await pdf.getPage(pg)).getTextContent()).items.filter(function(it){ return it.str && it.str.trim(); });
+      var porLinha = [];
+      itens.forEach(function(it){
+        var y = it.transform[5], x = it.transform[4], l = null;
+        for(var k = 0; k < porLinha.length; k++){ if(Math.abs(porLinha[k].y - y) < 3){ l = porLinha[k]; break; } }
+        if(!l){ l = { y: y, p: [] }; porLinha.push(l); }
+        l.p.push({ x: x, s: it.str });
+      });
+      porLinha.sort(function(a, b){ return b.y - a.y; });
+      porLinha.forEach(function(l){
+        l.p.sort(function(a, b){ return a.x - b.x; });
+        var t = l.p.map(function(q){ return q.s; }).join(' ').replace(/\s+/g, ' ').trim();
+        if(!t || /^\d{1,3}$/.test(t)) return;   // número da página
+        linhas.push({ t: t });
+      });
+    }
+    if(!linhas.length) throw new Error('este PDF não tem texto (parece escaneado)');
+    return { linhas: linhas, imagens: {}, origem: 'pdf' };
+  }
+
+  // ---------- interpretação: linhas do arquivo → campos do formulário ----------
+  var CI_IMP_COLS6 = ['MLR','MSR','MG','MLL','Triturador','Ralos de piso'];
+  function ciImpMarcas(l){   // linha de tabela → { nome, marcas:[true/false…] } ou null
+    if(l.cels && l.cels.length >= 3){
+      var m = l.cels.slice(1); if(!m.every(function(c){ return c === CI_IMP_ON || c === CI_IMP_OFF || c === '\u2611' || c === ''; })) return null;
+      if(!m.some(function(c){ return c; })) return null;
+      return { nome: l.cels[0], marcas: m.map(function(c){ return c === CI_IMP_ON || c === '\u2611'; }) };
+    }
+    var r = /^([^\u2610\u2611\u2612]+?)((?:\s*[\u2610\u2611\u2612]){2,})\s*$/.exec(l.t || '');
+    if(!r) return null;
+    return { nome: r[1].trim(), marcas: r[2].replace(/\s+/g, '').split('').map(function(c){ return c !== CI_IMP_OFF; }) };
+  }
+  function ciImpInterpretar(lido){
+    var L = lido.linhas, pdf = lido.origem === 'pdf';
+    if(pdf){   // no PDF, um item marcado (☐/☒) com texto comprido quebra de linha: junta a continuação ao item
+      var rots = []; CONSIDERACAO_ESQUEMA.forEach(function(sec){ rots.push(sec.titulo); sec.campos.forEach(function(c){ if(c.label) rots.push(c.label); if(c.titulo) rots.push(c.titulo); }); });
+      var junta = [];
+      L.forEach(function(l){
+        var ant = junta[junta.length - 1], t = l.t || '';
+        if(ant && /^[\u2610\u2611\u2612]/.test(ant.t) && !/^\s*outros?\s*:?\s*$/i.test(ant.t.slice(1)) && t && !/[\u2610\u2611\u2612]/.test(t) && !/^obs\b/.test(ciImpNorm(t)) &&
+           !rots.some(function(r){ return ciImpComeca(t, r); })) ant.t += ' ' + t;
+        else junta.push({ t: t });
+      });
+      L = junta;
+    }
+    var res = { cliente: '', participantes: {}, data: '', revisao: '', dados: {}, avisos: [], fora: [], fotos: 0 };
+    var inicioSec = {}, ordem = [];
+    L.forEach(function(l, i){
+      var n = ciImpNorm(l.t);
+      CONSIDERACAO_ESQUEMA.forEach(function(sec){ if(inicioSec[sec.chave] === undefined && n === ciImpNorm(sec.titulo)){ inicioSec[sec.chave] = i; ordem.push({ k: sec.chave, i: i }); } });
+    });
+    ordem.sort(function(a, b){ return a.i - b.i; });
+    var fimCab = ordem.length ? ordem[0].i : L.length, emPart = false, extras = [];
+    for(var i = 0; i < fimCab; i++){
+      var t = L[i].t; if(!t) continue;
+      var n = ciImpNorm(t), r;
+      if(/^dados iniciais/.test(n)){ res.revisao = t.replace(/dados iniciais/i, '').trim(); continue; }
+      if(/^participantes/.test(n)){ emPart = true; continue; }
+      if((r = /^data\s+(?:de\s+)?preenchimento\s*:?\s*(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{2,4})/i.exec(t))){
+        var ano = r[3].length === 2 ? '20' + r[3] : r[3]; res.data = ano + '-' + ('0' + r[2]).slice(-2) + '-' + ('0' + r[1]).slice(-2); emPart = false; continue;
+      }
+      if((r = /^(cliente|arquitetura|construtora|gerenciadora|equiper)\s*:\s*(.*)$/i.exec(t))){
+        var g = normalizarTexto(r[1]), val = r[2].replace(/[\s\-–]+$/, '').trim();
+        if(g === 'cliente' && !emPart){ res.cliente = val; continue; }
+        if(val) res.participantes[g] = val;
+        continue;
+      }
+      extras.push(t);
+    }
+    if(!res.cliente && res.participantes.cliente) res.cliente = res.participantes.cliente;
+    res.extrasCab = extras;
+
+    ordem.forEach(function(o, oi){
+      var sec = CONSIDERACAO_ESQUEMA.filter(function(s){ return s.chave === o.k; })[0];
+      var ini = o.i + 1, fim = oi + 1 < ordem.length ? ordem[oi + 1].i : L.length;
+      var d = {}, usada = {}, notas = [], fotos = [], ultimo = ini - 1;
+      var tab = {}; for(var i = ini; i < fim; i++){ if(L[i].img){ fotos.push(L[i].img); usada[i] = 1; } else if(!L[i].t){ usada[i] = 1; } else { var m = ciImpMarcas(L[i]); if(m) tab[i] = m; } }
+      var glifo = function(i){ return /^[\u2610\u2611\u2612]/.test(L[i].t); };
+      var livre = function(i){ return !usada[i] && !tab[i]; };
+      var acha = function(rot, de, ate){ for(var i = de; i < ate; i++){ if(livre(i) && ciImpComeca(L[i].t, rot)) return i; } return -1; };
+      // onde começa cada subtítulo (limita a busca dos campos que vêm antes dele)
+      var posTit = {}, c0 = ini;
+      sec.campos.forEach(function(c, ci){ if(c.tipo !== 'titulo') return; var px = sec.campos[ci + 1]; if(px && px.label === c.label) return; var i = acha(c.label, c0, fim); if(i !== -1){ posTit[ci] = i; c0 = i + 1; } });
+      var limite = function(ci){ for(var k = ci + 1; k < sec.campos.length; k++){ if(posTit[k] !== undefined) return posTit[k]; } return fim; };
+      var pos = ini;
+      var continua = function(i, v){   // PDF: valor que quebrou de linha
+        if(!pdf || !v) return v;
+        for(var k = i + 1; k < fim && k <= i + 2; k++){
+          if(!livre(k) || glifo(k) || /^obs\b/i.test(L[k].t) || !/^[a-zà-ÿ(]/.test(L[k].t) || /[.!?]$/.test(v)) break;
+          v += ' ' + L[k].t; usada[k] = 1; ultimo = Math.max(ultimo, k);
+        }
+        return v;
+      };
+      sec.campos.forEach(function(c, ci){
+        var lim = limite(ci), i;
+        if(c.tipo === 'titulo'){
+          if(posTit[ci] === undefined) return;
+          i = posTit[ci]; usada[i] = 1; pos = i + 1; ultimo = Math.max(ultimo, i);
+          var resto = continua(i, ciImpValor(L[i].t, c.label)); if(!ciImpVazio(resto)) notas.push(c.label + ': ' + resto);
+          return;
+        }
+        if(c.tipo === 'texto' || c.tipo === 'select'){
+          i = acha(c.label, pos, lim); if(i === -1) return;
+          usada[i] = 1; pos = i + 1; ultimo = Math.max(ultimo, i);
+          var v = ciImpValor(L[i].t, c.label); if(ciImpVazio(v)) v = ''; else v = continua(i, v);
+          if(c.chave === 'tipoTratamento' && /fossa\W*(e\W*)?filtro/i.test(v)) v = CI_FOSSA_FILTRO;
+          if(c.tipo === 'select' && v && !c.multi){
+            var ig = c.opcoes.filter(function(op){ return ciImpNorm(op) === ciImpNorm(v); })[0];
+            if(ig) v = ig; else if(c.opcoes.indexOf(v) === -1) res.fora.push(sec.titulo + ' · ' + c.label + ': "' + v + '"');
+          }
+          if(v) d[c.chave] = v;
+          return;
+        }
+        if(c.tipo === 'check'){
+          var T = ciImpTok(c.label);
+          for(i = pos; i < lim; i++){
+            if(usada[i] || !/[\u2610\u2611\u2612]/.test(L[i].t)) continue;
+            var tk = ciImpTok(L[i].t), ok = T.filter(function(w){ return tk.some(function(x){ return ciImpIgual(x, w); }); }).length;
+            if(ok / T.length >= 0.8){ usada[i] = 1; delete tab[i]; d[c.chave] = L[i].t.indexOf(CI_IMP_ON) !== -1; ultimo = Math.max(ultimo, i); break; }
+          }
+          return;
+        }
+        if(c.tipo === 'grupoCheck'){
+          var vals = c.opcoes.map(function(){ return false; }), tomada = {}, bloco = [];
+          for(i = pos; i < lim; i++){ if(livre(i) && glifo(i) && !/^outros?\b/.test(ciImpNorm(L[i].t))) bloco.push(i); else if(bloco.length && livre(i) && !glifo(i)) break; }
+          bloco.forEach(function(i, ordemNoBloco){
+            var tk = ciImpTok(L[i].t), melhor = -1, nota = 0;
+            c.opcoes.forEach(function(op, oi2){
+              if(tomada[oi2]) return;
+              var T = ciImpTok(op), ok = T.filter(function(w){ return tk.some(function(x){ return ciImpIgual(x, w); }); }).length, s = T.length ? ok / T.length : 0;
+              if(s > nota || (s === nota && s > 0 && melhor !== -1 && T.length > ciImpTok(c.opcoes[melhor]).length)){ nota = s; melhor = oi2; }
+            });
+            if(nota < 0.5){ melhor = (bloco.length === c.opcoes.length && !tomada[ordemNoBloco]) ? ordemNoBloco : -1; }
+            usada[i] = 1; ultimo = Math.max(ultimo, i);
+            var marcado = L[i].t.indexOf(CI_IMP_OFF) !== 0, txt = L[i].t.replace(/^[\u2610\u2611\u2612]\s*/, '');
+            if(melhor === -1){ if(marcado) notas.push('☒ ' + txt); return; }
+            tomada[melhor] = 1;
+            var To = ciImpTok(c.opcoes[melhor]), sobra = ciImpTok(txt).filter(function(x){ return !To.some(function(w){ return ciImpIgual(x, w); }); });
+            if(marcado){
+              vals[melhor] = true;
+              if(c.comQuantidade && c.comQuantidade.indexOf(melhor) !== -1){ var q = /(?:^|\s)(\d{1,2})(?=\s|$)/.exec(txt); vals[melhor] = q ? Math.max(1, parseInt(q[1], 10)) : 1; }
+            }
+            if(sobra.length >= 2 && (marcado || nota < 1)) notas.push((marcado ? '☒ ' : '☐ ') + txt);
+          });
+          if(bloco.length){ d[c.chave] = vals; pos = bloco[bloco.length - 1] + 1; }
+          return;
+        }
+        if(c.tipo === 'tabelaCheck' || c.tipo === 'tabelaRadio'){
+          var cols = null, linhasTab = [];
+          for(i = pos; i < lim; i++){
+            if(usada[i]) continue;
+            if(tab[i]){ linhasTab.push(i); continue; }
+            if(L[i].cels && ciImpComeca(L[i].cels[0], c.titulo)){ cols = L[i].cels.slice(1); usada[i] = 1; continue; }
+            if(!linhasTab.length && (ciImpComeca(L[i].t, c.titulo) || /^existir/.test(ciImpNorm(L[i].t)) || c.colunas.filter(function(cc){ return (' ' + ciImpNorm(L[i].t) + ' ').indexOf(' ' + ciImpNorm(cc) + ' ') !== -1; }).length >= 2)){ usada[i] = 1; continue; }   // cabeçalho da tabela no PDF
+            if(linhasTab.length) break;
+          }
+          if(!linhasTab.length) return;
+          var nCols = tab[linhasTab[0]].marcas.length;
+          if(!cols) cols = nCols === c.colunas.length ? c.colunas.slice() : (c.tipo === 'tabelaCheck' && nCols === 6 ? CI_IMP_COLS6 : null);
+          var mapa = cols ? cols.map(function(nm){ var k = -1; c.colunas.forEach(function(cc, x){ if(ciImpNorm(cc) === ciImpNorm(nm)) k = x; }); return k; }) : null;
+          if(!mapa){ res.avisos.push(sec.titulo + ' · tabela "' + c.titulo + '": as colunas do arquivo não bateram com as do formulário; confira.'); mapa = tab[linhasTab[0]].marcas.map(function(_, x){ return x < c.colunas.length ? x : -1; }); }
+          var nomes = c.linhas.slice(), valores = {};
+          linhasTab.forEach(function(i){
+            var m = tab[i], li = -1; nomes.forEach(function(nm, x){ if(ciImpNorm(nm) === ciImpNorm(m.nome)) li = x; });
+            if(li === -1){ nomes.push(m.nome); li = nomes.length - 1; }
+            if(c.tipo === 'tabelaCheck'){ valores[li] = {}; c.colunas.forEach(function(_, x){ valores[li][x] = false; }); m.marcas.forEach(function(v, x){ if(v && mapa[x] >= 0) valores[li][mapa[x]] = true; }); }
+            else { valores[li] = null; m.marcas.forEach(function(v, x){ if(v && mapa[x] >= 0 && valores[li] === null) valores[li] = mapa[x]; }); }
+            usada[i] = 1; ultimo = Math.max(ultimo, i);
+          });
+          d[c.chave] = valores; if(nomes.length > c.linhas.length) d[c.chave + '_linhas'] = nomes;
+          pos = linhasTab[linhasTab.length - 1] + 1;
+        }
+      });
+      // Obs. da disciplina: o que vem depois de "Obs.:"; o resto que sobrou (anotações soltas) entra junto, para não se perder
+      var modelo = {}; sec.campos.forEach(function(c){ ciImpTok((c.label || '') + ' ' + (c.titulo || '') + ' ' + (c.opcoes || []).join(' ') + ' ' + (c.linhas || []).join(' ') + ' ' + (c.colunas || []).join(' ')).forEach(function(w){ modelo[w] = 1; }); });
+      'outros outro obs informar existirao que de piso ouver houver ponto af aq nao tera'.split(' ').forEach(function(w){ modelo[w] = 1; });
+      var rotulos = []; sec.campos.forEach(function(c){ [c.label, c.titulo].concat(c.opcoes || []).forEach(function(x){ if(x) rotulos.push(ciImpNorm(x)); }); });
+      // sobra que é só texto do próprio modelo (no PDF, pedaço de rótulo que quebrou de linha) não vira anotação
+      var soModelo = function(t){ var n = ciImpNorm(t); if(!n) return true; if(!pdf) return false;
+        return rotulos.some(function(r){ return r.indexOf(n) !== -1; }) || ciImpTok(t).every(function(w){ return modelo[w]; }) && ciImpTok(t).length <= 4; };
+      var iObs = -1; for(var i = ini; i < fim; i++){ if(!usada[i] && !tab[i] && /^obs\b/.test(ciImpNorm(L[i].t)) && i > ultimo){ iObs = i; break; } }
+      if(iObs === -1){ for(var i = ini; i < fim; i++){ if(!usada[i] && !tab[i] && /^obs\b/.test(ciImpNorm(L[i].t))){ iObs = i; break; } } }
+      var obs = [], soltas = [];
+      for(var i = ini; i < fim; i++){
+        if(usada[i]) continue;
+        var t = L[i].t;
+        if(iObs !== -1 && i === iObs){ var v = t.replace(/^obs\.?\s*:?\s*/i, '').trim(); if(v) obs.push(v); continue; }
+        if(/^[\u2610\u2611\u2612]?\s*outros?\s*:?\s*$/i.test(t)) continue;
+        if(soModelo(t)) continue;
+        if(tab[i]){ soltas.push(t); continue; }
+        if(/^[\u2610]/.test(t)) continue;
+        if(iObs !== -1 && i > iObs) obs.push(t); else soltas.push(t);
+      }
+      var blocos = []; if(obs.length) blocos.push(obs.join('\n'));
+      var outras = notas.concat(soltas); if(outras.length) blocos.push('Outras anotações do arquivo:\n' + outras.map(function(x){ return '• ' + x; }).join('\n'));
+      if(blocos.length) d.obs = blocos.join('\n\n');
+      if(fotos.length) d._imgs = fotos;
+      res.dados[sec.chave] = d;
+    });
+    res.achadas = Object.keys(res.dados).length;
+    // disciplina que não está no arquivo (o modelo costuma ter a parte apagada quando não faz parte do projeto): entra como "Não terá"
+    CONSIDERACAO_ESQUEMA.forEach(function(sec){ if(!res.dados[sec.chave]){ res.dados[sec.chave] = { naoTera: true }; res.avisos.push('A disciplina "' + sec.titulo + '" não está no arquivo: ficou marcada como "Não terá esta disciplina" (desmarque se tiver).'); } });
+    return res;
+  }
+  // foto do Word → JPEG reduzido (o registro das considerações fica guardado junto com as fotos)
+  function ciImpReduzir(blob){
+    return new Promise(function(ok){
+      var url = URL.createObjectURL(blob), img = new Image();
+      img.onload = function(){
+        var w = img.width, h = img.height, max = 1000; if(w > max || h > max){ if(w > h){ h = Math.round(h * max / w); w = max; } else { w = Math.round(w * max / h); h = max; } }
+        var c = document.createElement('canvas'); c.width = w; c.height = h; var x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, w, h); x.drawImage(img, 0, 0, w, h);
+        URL.revokeObjectURL(url); ok(c.toDataURL('image/jpeg', 0.6));
+      };
+      img.onerror = function(){ URL.revokeObjectURL(url); ok(null); };
+      img.src = url;
+    });
+  }
+  async function ciImpArquivo(file){
+    var buf = await file.arrayBuffer(), u8 = new Uint8Array(buf.slice(0, 4));
+    var ehPdf = u8[0] === 0x25 && u8[1] === 0x50 && u8[2] === 0x44 && u8[3] === 0x46, ehZip = u8[0] === 0x50 && u8[1] === 0x4b;
+    if(!ehPdf && !ehZip) throw new Error(/\.doc$/i.test(file.name) ? 'o Word antigo (.doc) não pode ser lido aqui: salve como .docx ou PDF' : 'o arquivo precisa ser Word (.docx) ou PDF');
+    var lido = ehPdf ? await ciImpLerPdf(buf) : await ciImpLerDocx(buf);
+    var r = ciImpInterpretar(lido);
+    if(!r.achadas) throw new Error('não encontrei as disciplinas do modelo de Considerações Iniciais neste arquivo');
+    for(var k in r.dados){
+      var ids = r.dados[k]._imgs || []; delete r.dados[k]._imgs;
+      var fotos = [];
+      for(var i = 0; i < ids.length; i++){
+        var im = lido.imagens[ids[i]]; if(!im) continue;
+        try{ var url = await ciImpReduzir(new Blob([await im.ler()], { type: im.tipo })); if(url){ fotos.push({ url: url, legenda: '' }); r.fotos++; } }catch(e){}
+      }
+      if(fotos.length) r.dados[k].fotos = fotos;
+    }
+    r.arquivo = file.name; r.origem = lido.origem;
+    return r;
+  }
+  function ciImpProjetoDe(nome){   // cliente do arquivo → cliente cadastrado (pelo nome)
+    var n = ciImpNorm(nome); if(!n) return null;
+    var exato = state.projetos.filter(function(p){ return ciImpNorm(p.nome) === n || ciImpNorm(p.apelido) === n; });
+    if(exato.length === 1) return exato[0];
+    var parc = state.projetos.filter(function(p){ var a = ciImpNorm(p.nome); return a && (a.indexOf(n) !== -1 || n.indexOf(a) !== -1); });
+    return parc.length === 1 ? parc[0] : null;
+  }
+  async function ciImportarArquivo(file){
+    if(!file) return;
+    if(!podeEditarConsideracoes()){ avisar('Você pode ler as Considerações de Projeto, mas não tem permissão para alterar.'); return; }
+    var r;
+    try{ r = await ciImpArquivo(file); }
+    catch(e){ avisar('Não foi possível importar "' + file.name + '": ' + ((e && e.message) || e) + '.'); return; }
+    var proj = ciImpProjetoDe(r.cliente);
+    if(proj){
+      var ja = ciAtivas().filter(function(x){ return x.projetoId === proj.id; })[0];
+      if(ja){ avisar('O cliente ' + nomeComApelido(proj) + ' já tem Considerações de Projeto no ERP. Abra o documento dele e use "Nova reunião" para atualizar; a importação serve para quem ainda não tem.'); return; }
+    }
+    r.projetoId = proj ? proj.id : '';
+    abrirFormConsideracaoInicial(null, null, r);
+  }
+
+  function abrirFormConsideracaoInicial(existenteId, modo, imp){   // imp = o que veio de um arquivo importado (só em documento novo)
     if(!podeEditarConsideracoes()){ avisar('Você pode ler as Considerações de Projeto, mas não tem permissão para alterar.'); return; }
     var existente = existenteId ? ciAchar(existenteId) : null;
     if(existente && existente.excluido){ avisar('Este documento está em "Excluídos". Restaure antes de alterar.'); return; }
     modo = existente ? (modo || 'revisao') : 'novo';
+    if(existente) imp = null;
     if(modo === 'corrigir' && modoDesenhista){ avisar('A correção sem revisão é feita só pelo gerente.'); return; }
     if(modo === 'continuar' && !ciPodeContinuar(existente)) modo = 'revisao';
     var revAtual = existente ? (existente.rev || 0) : 0;
-    var chaveRascunho = 'ci-' + (existente ? existente.id + (modo === 'continuar' ? '' : '-' + modo) : 'novo');
+    var chaveRascunho = 'ci-' + (existente ? existente.id + (modo === 'continuar' ? '' : '-' + modo) : imp ? 'importado' : 'novo');
     var overlay = document.getElementById('diaModalOverlay');
     var box = document.getElementById('diaModalBox');
-    var opcoesClientes = state.projetos.map(function(p){ return '<option value="'+p.id+'"'+((existente&&existente.projetoId===p.id)?' selected':'')+'>'+escapeHtml(nomeComApelido(p))+'</option>'; }).join('');
+    var opcoesClientes = state.projetos.map(function(p){ return '<option value="'+p.id+'"'+(((existente&&existente.projetoId===p.id) || (imp && imp.projetoId === p.id))?' selected':'')+'>'+escapeHtml(nomeComApelido(p))+'</option>'; }).join('');
     var verifBase = (existente && existente.verif) || {};
     var mesmaReuniao = (modo === 'continuar' || modo === 'corrigir');
-    var partBase = (existente && existente.participantes) || {};
+    var partBase = (existente && existente.participantes) || (imp && imp.participantes) || {};
     var localBase = mesmaReuniao ? (existente.local || {}) : {};
-    var dataBase = mesmaReuniao ? (existente.dataPreenchimento || todayISO()) : todayISO();
-    var notaBase = mesmaReuniao ? (existente.nota || '') : '';
-    var subtitulo = { novo:'Novo documento — será a Versão Inicial', continuar:(revAtual ? 'Continuando o preenchimento da ' + ciRotVersao(revAtual) : 'Editando a Versão Inicial — continua sendo a Versão Inicial'),
+    var dataBase = mesmaReuniao ? (existente.dataPreenchimento || todayISO()) : (imp && imp.data) || todayISO();
+    var notaBase = mesmaReuniao ? (existente.nota || '') : imp ? ('Importado do arquivo ' + imp.arquivo + (imp.revisao ? ' (' + imp.revisao + ')' : '') + ((imp.extrasCab || []).length ? ' · ' + imp.extrasCab.join(' · ') : '')) : '';
+    var subtitulo = { novo:(imp ? 'Importado de arquivo — confira e salve; será a Versão Inicial' : 'Novo documento — será a Versão Inicial'), continuar:(revAtual ? 'Continuando o preenchimento da ' + ciRotVersao(revAtual) : 'Editando a Versão Inicial — continua sendo a Versão Inicial'),
       revisao:'Nova reunião — se algum item mudar, o documento vira a ' + ciRotVersao(revAtual + 1), corrigir:'Correção sem revisão da ' + ciRotVersao(revAtual) + ' — fica registrada com seu nome e a data' }[modo];
     var rotSalvar = { novo:'Salvar Versão Inicial', continuar:'Salvar', revisao:'Salvar reunião', corrigir:'Salvar correção' }[modo];
 
     var fotosPorSecao = {};
     CONSIDERACAO_ESQUEMA.forEach(function(sec){
-      var fotosExistentes = (existente && existente.dados[sec.chave] && existente.dados[sec.chave].fotos) ? existente.dados[sec.chave].fotos.slice() : [];
+      var fotosExistentes = (existente && existente.dados[sec.chave] && existente.dados[sec.chave].fotos) ? existente.dados[sec.chave].fotos.slice() : (imp && imp.dados[sec.chave] && imp.dados[sec.chave].fotos) ? imp.dados[sec.chave].fotos.slice() : [];
       fotosPorSecao[sec.chave] = fotosExistentes.map(function(f){ return (typeof f === 'string') ? { url: f, legenda: '' } : { url: f.url, legenda: f.legenda || '' }; });
     });
 
     var htmlSecoes = CONSIDERACAO_ESQUEMA.map(function(sec){
-      var dadosSec = (existente && existente.dados[sec.chave]) || {};
+      var dadosSec = (existente && existente.dados[sec.chave]) || (imp && imp.dados[sec.chave]) || {};
       var grupo = '';
       var camposHtml = sec.campos.map(function(campo){ if(campo.tipo === 'titulo') grupo = campo.label; return renderCampoConsideracao(sec.chave, campo, dadosSec, verifBase, grupo); }).join('');
       var naoTera = !!dadosSec.naoTera;
@@ -6709,6 +7091,12 @@ function semAcento(t){ return String(t==null?'':t).normalize('NFD').replace(/[\u
         '<input type="search" id="ciBuscaItem" placeholder="Buscar item…" autocomplete="off">'+
         '<button type="button" class="btn small" id="btnSalvarCITopo">'+escapeHtml(rotSalvar)+'</button>'+
       '</div>'+
+      (imp ? '<div id="ciImpAviso" style="margin:0 0 12px; padding:10px 12px; border:1px solid #E0B400; background:#FFF8DC; border-radius:6px; font-size:12.5px; line-height:1.45;">'+
+        '<b>Importado de '+escapeHtml(imp.arquivo)+'</b> ('+(imp.origem === 'pdf' ? 'PDF: vieram o texto e as marcações; as fotos só vêm do Word' : 'Word'+(imp.fotos ? ', com '+imp.fotos+' foto'+(imp.fotos > 1 ? 's' : '')+' reduzida'+(imp.fotos > 1 ? 's' : '') : ''))+'). <b>Nada foi gravado ainda:</b> confira cada disciplina e clique em Salvar.'+
+        (imp.projetoId ? '' : '<br>⚠ Não achei o cliente <b>'+escapeHtml(imp.cliente || '(sem nome no arquivo)')+'</b> entre os cadastrados: escolha o cliente acima.')+
+        ((imp.avisos || []).length ? '<br>⚠ '+imp.avisos.map(escapeHtml).join('<br>⚠ ') : '')+
+        ((imp.fora || []).length ? '<br>Respostas escritas à mão no arquivo (entraram como "Outro"): '+imp.fora.map(escapeHtml).join(' · ') : '')+
+        '<br>O que não coube num campo está na Obs. de cada disciplina, em "Outras anotações do arquivo".</div>' : '')+
       '<div class="hint" style="margin:0 0 10px;">Toque no <b>?</b> ao lado de um item para marcar <b>⚠ verificar com o cliente</b>. Ele fica na lista de pendências do documento até alguém marcar como verificado.</div>'+
       htmlSecoes+
       '<div class="form-actions" style="margin-top:16px; align-items:center; flex-wrap:wrap;"><button class="btn" id="btnSalvarCI">'+escapeHtml(rotSalvar)+'</button><span class="hint" id="ciRascunhoInfo" style="font-size:11px;">💾 Backup automático neste aparelho ativado.</span></div>';
@@ -7025,7 +7413,7 @@ function semAcento(t){ return String(t==null?'':t).normalize('NFD').replace(/[\u
         infoRascunhoCI(ok ? '💾 Rascunho salvo neste aparelho às ' + pad2(h.getHours()) + ':' + pad2(h.getMinutes()) : '⚠️ Não foi possível salvar o backup neste aparelho.');
       });
     }, 3000);
-    rascunhoLer(chaveRascunho).then(async function(d){
+    (imp ? rascunhoApagar(chaveRascunho) : Promise.resolve()).then(function(){ return rascunhoLer(chaveRascunho); }).then(async function(d){   // importação: começa sempre do arquivo, sem rascunho de outra importação
       var restaurou = false;
       if(d && rascunhoCITemConteudo(d) && document.getElementById('btnSalvarCI')){
         var q = new Date(d.atualizadoEm || Date.now());
@@ -7450,6 +7838,7 @@ function semAcento(t){ return String(t==null?'':t).normalize('NFD').replace(/[\u
     if(!lista) return;
     var podeEd = podeEditarConsideracoes();
     var btnNova = document.getElementById('btnNovaConsideracaoInicial'); if(btnNova) btnNova.style.display = podeEd ? '' : 'none';
+    var btnImp = document.getElementById('btnImportarConsideracaoInicial'); if(btnImp) btnImp.style.display = podeEd ? '' : 'none';
     var buscaEl = document.getElementById('consideracoesIniciaisBusca');
     var busca = semAcento((buscaEl ? buscaEl.value : ''));
     var itens = ciAtivas().filter(function(r){ return !busca || semAcento((r.clienteNome||'')+' '+apelidoDoProjeto(r.projetoId)+' '+ciPartTxt(r.participantes)).indexOf(busca) !== -1; })
@@ -13081,6 +13470,12 @@ var caixaPerguntar = (msg, o) => caixaDialogo(Object.assign({titulo: "Informe", 
     if(!visible) renderConsideracoesIniciaisLista();
   };
   document.getElementById('btnNovaConsideracaoInicial').onclick = function(){ abrirFormConsideracaoInicial(); };
+  (function(){   // 16/12: importar as considerações iniciais de um arquivo Word/PDF
+    var bt = document.getElementById('btnImportarConsideracaoInicial'), inp = document.getElementById('ciImportarArquivoInput'); if(!bt || !inp) return;
+    bt.onclick = function(){ inp.value = ''; inp.click(); };
+    inp.onchange = async function(){ var f = inp.files && inp.files[0]; if(!f) return; var rot = bt.textContent; bt.disabled = true; bt.textContent = 'Lendo o arquivo…';
+      try{ await ciImportarArquivo(f); } finally { bt.disabled = false; bt.textContent = rot; inp.value = ''; } };
+  })();
   document.getElementById('consideracoesIniciaisBusca').addEventListener('input', function(){ renderConsideracoesIniciaisLista(); });
   document.getElementById('lblRelatoriosVisita').onclick = function(){
     var content = document.getElementById('relatoriosVisitaConteudo');
