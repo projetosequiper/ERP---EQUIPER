@@ -3490,8 +3490,8 @@ function relEsgoto(){
     const d=m2(su.d), h=m2(su.h), l=m2(su.l), un = tp===3 ? "vala" : "sumidouro";
     const fA = tp===1 ? `A<sub>un</sub> = π × D² / 4 + π × D × h = π × ${d}² / 4 + π × ${d} × ${h}` : tp===2 ? `A<sub>un</sub> = B × L + 2 × h × (B + L) = ${d} × ${l} + 2 × ${h} × (${d} + ${l})` : su.hv > 0 ? `A<sub>un</sub> = B × L + 2 × h × (B + L) = ${d} × ${l} + 2 × ${m2(su.hv)} × (${d} + ${l}) (fundo e laterais abaixo do tubo de distribuição, L.2-c)` : `A<sub>un</sub> = B × L = ${d} × ${l}`;
     suHtml = `<div class="r-calc"><div><em>Área de infiltração necessária:</em> <b>A = Q<sub>projeto</sub> / T<sub>x.inf</sub></b> (${tp===3?"L.2 e ":"K.3 e "}Anexo N)</div>
-      <div>Taxa de infiltração${!R.kPerc && E.confEnsaio === false ? " adotada" : ""}: ${R.kPerc ? `ensaio de percolação K = ${fmt(R.kPerc)} min/m → ${R.txN1 ? `${v(R.txN1)} m³/m²·dia (tabela N.1)` : "fora da tabela N.1"}` : E.confEnsaio !== false ? `sem ensaio; estimativa pelo tipo de solo (${esc(R.so.n)}) = ${v(R.Ci/1000)} m³/m²·dia, a confirmar por ensaio`
-        : `${v(R.Ci/1000)} m³/m²·dia (solo ${esc(String(R.so.n).toLowerCase())})`}</div>
+      <div>Taxa de infiltração${!R.kPerc && E.confEnsaio === false ? " adotada para o solo " : ": "}${R.kPerc ? `ensaio de percolação K = ${fmt(R.kPerc)} min/m → ${R.txN1 ? `${v(R.txN1)} m³/m²·dia (tabela N.1)` : "fora da tabela N.1"}` : E.confEnsaio !== false ? `sem ensaio; estimativa pelo tipo de solo (${esc(R.so.n)}) = ${v(R.Ci/1000)} m³/m²·dia, a confirmar por ensaio`
+        : `${esc(R.so.n)} = ${v(R.Ci/1000)} m³/m²·dia`}</div>
       <div>A = ${v(R.L/1000)} m³/dia / ${R.Ci ? v(R.Ci/1000) : "—"} = <b>${isFinite(su.Anec) ? fmt(su.Anec,2) : "—"} m²</b></div>
       <div><em>Área útil por unidade</em> (lateral abaixo do tubo de entrada mais o fundo): ${fA} = <b>${fmt(su.Aun,2)} m²</b></div>
       <div>${su.alt ? `Uso alternado (${tp===3?"L.3.5":"K.3.1.8"}): ${su.n} unidade(s), ${su.descanso} em descanso → área em uso = ${su.emUso} × ${fmt(su.Aun,2)}` : `Sem alternância: área em uso = ${su.n} × ${fmt(su.Aun,2)}`} = <b>${fmt(su.Aop,2)} m²</b> ${su.okArea?"≥":"<"} ${isFinite(su.Anec) ? fmt(su.Anec,2) : "—"} m²</div>
