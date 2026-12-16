@@ -2360,7 +2360,11 @@ function carregar(){
   try{ const r = localStorage.getItem(CHAVE_V1); if(r) return migrar(JSON.parse(r)); }catch(e){}
   return estadoNovo();
 }
-let S = carregar();
+/* 16/12 (Júlio, Linox): dentro do ERP / app de Projetos quem manda os dados da obra é o hospedeiro ("carregar-dimensionamento").
+   A tela nascia com a ÚLTIMA obra gravada neste aparelho (a chave local é uma só, para todas as obras) e mostrava os dados de
+   outra obra até a certa chegar. Embutido, agora nasce em branco; só a planilha em que a pessoa estava é lembrada. */
+const EMB_INICIO = (()=>{ try{ return !!(window.parent && window.parent !== window && window.parent.EQUIPER_PAINEL_HOST); }catch(e){ return false; } })();
+let S = EMB_INICIO ? (()=>{ const n = estadoNovo(); try{ n.modulo = carregar().modulo; }catch(e){} return n; })() : carregar();
 let LIVRE = false;                                   // dimensionamento livre: sem cliente e sem salvar
 function gravarS(){ if(LIVRE) return; try{ localStorage.setItem(CHAVE, JSON.stringify(S)); }catch(e){} }
 // o título da página fica sempre "Cliente_Planilha": é o nome que o navegador sugere ao salvar o PDF
@@ -2789,6 +2793,7 @@ function renderEsgoto(){
 }
 function preencherEsgoto(){
   const E = S.esg;
+  { const em = $("esg-mistas"); if(em) em.dataset.n = ""; }   // 16/12: dados novos na tela → as linhas de "Outra ocupação" são sempre refeitas
   $("predio").value = E.predio; $("solo").value = E.solo; $("n").value = E.n; $("limpeza").value = E.limpeza; $("temp").value = E.temp; $("perc").value = E.perc ?? ""; $("confensaio").checked = E.confEnsaio !== false; $("rot-confensaio").style.display = num(E.perc) > 0 ? "none" : ""; $("agua").value = E.agua ?? ""; $("agua-pct").value = E.aguaPct ?? 80; $("su-hv").value = E.su.hv ?? ""; $("su-dist").value = E.su.dist ?? ""; $("su-man").value = E.su.man ?? "";
   $("cg-on").checked = E.cg.on; $("cg-qtd").value = E.cg.qtd; $("fs-qtd").value = E.fs.qtd; $("fa-qtd").value = E.fa.qtd;
   $("su-tipo").value = E.su.tipo; $("su-h").value = E.su.h; $("su-d").value = E.su.d; $("su-l").value = E.su.l; $("su-n").value = E.su.n;
@@ -3650,6 +3655,7 @@ function trocarModulo(m){
   if(m==="ele") atualizarEle();
   if(m==="plu") renderPluvial();
   if(m==="hid") renderHid();
+  if(m==="esgoto") renderEsgoto();   // 16/12: era a única planilha que não se redesenhava aqui (ficava com as ocupações e o sumidouro de outra obra na tela)
   aplicarNA(); renderInst();
   if(typeof revAoTrocar==="function") revAoTrocar();       // 10/12: a trava passa a ser a do dimensionamento aberto
   try{ if(location.hash !== "#"+m) history.replaceState(null,"","#"+m); }catch(e){}
@@ -6386,11 +6392,16 @@ function elvCorte(r){                                       // corte esquemátic
 const elvTw = (t, f) => { const c = elvTw.c || (elvTw.c = document.createElement("canvas").getContext("2d")); c.font = f; return c.measureText(t).width; };
 function elvGrafico(r){
   if(!r.curva) return `<p class="vazio">Escolha a bomba para ver a curva dela e o ponto de operação.</p>`;
-  const W = 560, H = 300, m = {l:46, r:16, t:14, b:38}, qMax = r.curva[r.curva.length-1][0]*1.05, hMax = Math.max(...r.curva.map(x=>x[1]), r.Hs ? r.Hs(qMax) : 0)*1.08 || 1;
+  /* 16/12: o eixo H vai no máximo a 3× a maior altura da curva da bomba e a grade tem um número limitado de linhas.
+     Com o diâmetro do recalque no meio da digitação ("4" de "40", "2" de "27") a curva do sistema passava de centenas de milhares
+     de metros e o gráfico desenhava uma linha de grade a cada 5 m: a página travava por segundos (com 2 mm, de vez). */
+  const W = 560, H = 300, m = {l:46, r:16, t:14, b:38}, qMax = r.curva[r.curva.length-1][0]*1.05 || 1, hBomba = Math.max(...r.curva.map(x=>x[1]));
+  const hMax = Math.max(hBomba, Math.min(r.Hs ? r.Hs(qMax) : 0, 3*hBomba))*1.08 || 1;
   const X = q => m.l + q/qMax*(W-m.l-m.r), Y = h => H - m.b - Math.min(h, hMax)/hMax*(H-m.t-m.b);
   const pb = r.curva.map((p,i)=>`${i?"L":"M"}${X(p[0]).toFixed(1)} ${Y(p[1]).toFixed(1)}`).join(" ");
-  const ps = r.Hs ? Array.from({length:41}, (_,i)=>{ const q = qMax*i/40; return `${i?"L":"M"}${X(q).toFixed(1)} ${Y(r.Hs(q)).toFixed(1)}`; }).join(" ") : "";
-  const passo = v => v > 20 ? 5 : v > 8 ? 2 : v > 4 ? 1 : 0.5, gq = passo(qMax), gh = passo(hMax);
+  const ps = r.Hs ? (()=>{ const pts = []; for(let i = 0; i <= 40; i++){ const q = qMax*i/40, h = r.Hs(q); pts.push(`${i?"L":"M"}${X(q).toFixed(1)} ${Y(h).toFixed(1)}`); if(!(h <= hMax)) break; } return pts.join(" "); })() : "";   // passou do topo do gráfico: a curva sai por cima
+  const passo = v => { if(!(v > 200)) return v > 20 ? 5 : v > 8 ? 2 : v > 4 ? 1 : 0.5; const e = 10**Math.floor(Math.log10(v/10)), f = v/10/e; return (f > 5 ? 10 : f > 2 ? 5 : f > 1 ? 2 : 1)*e; };   // acima de 200, passo "redondo" com umas 10 linhas
+  const gq = passo(qMax), gh = passo(hMax);
   const gx = Array.from({length:Math.floor(qMax/gq)+1}, (_,i)=>i*gq).map(q=>`<path d="M${X(q)} ${m.t} V${H-m.b}" class="gg"/><text x="${X(q)}" y="${H-m.b+14}" class="gt" text-anchor="middle">${fmt(q,gq<1?1:0)}</text>`).join("");
   const gy = Array.from({length:Math.floor(hMax/gh)+1}, (_,i)=>i*gh).map(h=>`<path d="M${m.l} ${Y(h)} H${W-m.r}" class="gg"/><text x="${m.l-6}" y="${Y(h)+4}" class="gt" text-anchor="end">${fmt(h,gh<1?1:0)}</text>`).join("");
   // ---- posição dos textos: automática (lugar com menos curva por baixo) ou a que o usuário arrastou ----
@@ -13967,8 +13978,10 @@ if(EMBUTIDO){
     S = migrar(msg.dados || estadoNovo()); S.obra.cliente = msg.clienteNome||""; S.obra.clienteIdExterno = msg.clienteId||"";
     REV_CHAVE = ("revChave" in msg) ? (msg.revChave || null) : (msg.clienteId || null); for(var _k in REV) delete REV[_k];   // 09/12: controle de revisões
     if(modNaTela) S.modulo = modNaTela;
+    if(msg.confirma) _ponteAckVisto = true;   // 16/12: o ERP avisa que confirma cada salvamento → a barra espera a confirmação já no primeiro (não supõe "✓ Salvo" depois de 0,9 s)
     if(!S.obra.endereco && msg.enderecoCliente){ S.obra.endereco = msg.enderecoCliente; }
-    preencherTudo(); try{ trocarModulo(S.modulo); resumo(); }catch(er){} renderLateralObra(); _pontePronta = true; mMostrarDisciplinas(); try{ tarefaOrigemBarra(); }catch(er){} });
+    preencherTudo(); try{ renderEsgoto(); }catch(er){}   // 16/12: o tratamento de esgoto não era redesenhado ao abrir a obra (ocupações mistas e sumidouro de outra obra na tela)
+    try{ trocarModulo(S.modulo); resumo(); }catch(er){} renderLateralObra(); _pontePronta = true; mMostrarDisciplinas(); try{ tarefaOrigemBarra(); }catch(er){} });
   function nomePDFPainel(){
     var plan = (NOME_MOD[S.modulo] || "Dimensionamento").replace(/\s*·\s*/g, " - ");
     var cli = (S.obra.cliente || "").trim();
@@ -14010,7 +14023,7 @@ if(EMBUTIDO){
   function estado(txt, erro){ estadoEl.textContent = txt; estadoEl.classList.toggle("erro", !!erro); }
   const ativo = ()=> !LIVRE && $("tela-clientes") && $("tela-clientes").hidden && (!EMBUTIDO || (typeof _pontePronta !== "undefined" && _pontePronta));
   // mostra "salvo" (e, dentro do painel, espera a confirmação do painel de que gravou no banco)
-  var aguardando = null, ultimoAck = null;
+  var aguardando = null, ultimoAck = null, ultimoAlvo = 0;
   function finalizar(manualmente, ok, hora){
     aguardando = null; clearTimeout(ackT);
     if(ok){ estado("✓ Salvo "+hora); if(manualmente || telaEstreita()) toast(manualmente ? "✓ Salvo no painel às "+hora : "✓ Salvo automaticamente no painel às "+hora); }
@@ -14020,6 +14033,7 @@ if(EMBUTIDO){
     const agora = hh();
     if(!EMBUTIDO){ estado("✓ Salvo "+agora); if(manualmente || telaEstreita()) toast(manualmente ? "✓ Salvo neste aparelho" : "✓ Salvo automaticamente neste aparelho"); return; }
     const alvo = (typeof _ponteTimer !== "undefined" && _ponteTimer) ? _ponteSeq + 1 : _ponteSeq;   // número do envio que precisa ser confirmado
+    ultimoAlvo = alvo;
     if(ultimoAck && ultimoAck.seq >= alvo){ finalizar(manualmente, ultimoAck.ok, agora); return; }  // a confirmação já chegou
     aguardando = {seq: alvo, manual: manualmente, hora: agora};
     estado("Salvando…"); if(manualmente || telaEstreita()) toast(manualmente ? "Salvando…" : "✓ Salvo automaticamente…");
@@ -14034,6 +14048,10 @@ if(EMBUTIDO){
   window.salvoAck = function(m){
     ultimoAck = {seq: m.seq||0, ok: !!m.ok};
     if(aguardando && (m.seq||0) >= aguardando.seq) finalizar(aguardando.manual, !!m.ok, aguardando.hora);
+    /* 16/12: a confirmação chegou atrasada (internet lenta ou travada), quando a barra já tinha parado de esperar. Vale o resultado
+       verdadeiro do último envio: "Não salvou" se falhou (antes a barra podia ficar em "✓ Salvo" sem ter salvado); "Salvo" no lugar do
+       aviso se deu certo. Com outra alteração a caminho ("Salvando…") não mexe: o resultado dela já vem em seguida. */
+    else if(!aguardando && ultimoAlvo && (m.seq||0) >= ultimoAlvo && estadoEl.textContent !== "Salvando…" && (!m.ok || estadoEl.classList.contains("erro"))) finalizar(false, !!m.ok, hh());
   };
   function agendar(){ if(!ativo()) return; clearTimeout(msgT); estado("Salvando…"); msgT = setTimeout(()=>concluir(false), 1500); }
   // todo salvamento automático passa por salvar(): agenda o aviso (um só, depois que a pessoa para de mexer)

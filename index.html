@@ -4475,19 +4475,50 @@ async function abrirDimensionamento(obraId, dimId){
   const o = obra(obraId); if(!o){ ST.dimObra = null; return telaDimensionamento(); }
   const html = await window.__erpArquivo('dimensionamento');
   if(!html) return aviso('Dimensionamento', 'Não foi possível carregar o motor de cálculo (confira a internet).');
-  $('#conteudo').innerHTML = `<div class="card" style="padding:10px"><div class="barra" style="align-items:center;margin:0"><button class="btn peq" id="dVolta">← Obras</button><b>🧮 ${esc(o.nome)}</b><span class="muted" id="dEstado" style="font-size:12px;margin-left:auto"></span></div></div>
-    <iframe id="dimFrame" title="Dimensionamento" style="width:100%;height:calc(100vh - 170px);border:1px solid var(--borda);border-radius:var(--r);background:#fff;margin-top:10px"></iframe>`;
+  /* 16/12 (Júlio): a obra só abre depois que o ERP conseguiu LER o cálculo salvo. Antes, se essa leitura falhasse (internet caiu na hora
+     de abrir), a obra abria como "cálculo novo" e o primeiro salvamento gravava o cálculo vazio por cima do que estava no banco.
+     Agora o cálculo fica coberto ("Abrindo…") até os dados chegarem; se a leitura falhar, demorar demais ou o registro não existir,
+     aparece no lugar dele o motivo e o botão "Tentar de novo", e nada é gravado. */
+  $('#conteudo').innerHTML = `<div class="card" style="padding:10px"><div class="barra" style="align-items:center;margin:0"><button class="btn peq" id="dVolta">← Obras</button><b>🧮 ${esc(o.nome)}</b><span class="muted" id="dEstado" style="font-size:12px;margin-left:auto">abrindo…</span></div></div>
+    <div id="dimArea" style="position:relative;margin-top:10px"><iframe id="dimFrame" title="Dimensionamento" style="display:block;width:100%;height:calc(100vh - 170px);border:1px solid var(--borda);border-radius:var(--r);background:#fff;visibility:hidden"></iframe>
+      <div id="dimEspera" class="card" style="position:absolute;left:0;right:0;top:0;margin:0"><div class="vazio">Abrindo o cálculo desta obra…</div></div></div>`;
   $('#dVolta').onclick = () => { ST.dimObra = null; telaDimensionamento(); };
   const fr = $('#dimFrame');
+  let dimCarregou = false;                                   // o ERP só aceita salvamento depois de ter entregue os dados ao cálculo
+  const semRede = x => /fetch|network|load failed|abort/i.test((x && x.message) || '');
+  const espera = (p, ms, falha) => Promise.race([p, new Promise(ok => setTimeout(() => ok(falha), ms))]);
+  // limit(1): cada abertura faz um pedido novo ao banco (sem reaproveitar um pedido igual que tenha travado); mais de 15 s sem resposta = não abriu
+  const dimLer = () => espera(Promise.resolve(sb.from('dimensionamentos').select('dados,origem_app_id').eq('id', dimId).limit(1).maybeSingle()).catch(x => ({ data: null, error: { message: String(x && x.message || x) } })),
+    15000, { data: null, error: { message: 'sem resposta' }, demorou: true });
+  // um pedido de gravação, com prazo de 45 s: uma conexão travada (que não responde nem dá erro) deixava todos os salvamentos seguintes,
+  // e até o botão Salvar, presos atrás dela. Passado o prazo o pedido é cancelado, o cálculo é avisado ("não salvou") e a fila anda.
+  const dimGravar = dados => new Promise(fim => { const ac = new AbortController(), falhou = x => ({ data: null, error: { message: String(x && x.message || x) } });
+    const t = setTimeout(() => { fim({ ...falhou('sem resposta'), demorou: true }); ac.abort(); }, 45000), pronto = r => { clearTimeout(t); fim(r); };
+    try{ Promise.resolve(dimId ? sb.from('dimensionamentos').update({ dados, atualizado_em: new Date().toISOString() }).eq('id', dimId).abortSignal(ac.signal)
+        : sb.from('dimensionamentos').insert({ obra_id: obraId, dados }).select('id').abortSignal(ac.signal).single()).then(pronto, x => pronto(falhou(x))); }
+    catch(x){ pronto(falhou(x)); } });
+  const dimNaoAbriu = txt => {                               // fecha o cálculo e mostra o motivo no lugar dele (nada é gravado)
+    if(_dimOuvinte === ouvinte){ window.removeEventListener('message', ouvinte); _dimOuvinte = null; }
+    const a = $('#dimArea'); if(!a || !a.contains(fr)) return;
+    $('#dEstado').textContent = 'não abriu';
+    a.innerHTML = `<div class="card" style="margin:0"><div class="vazio"><b>Não foi possível abrir o cálculo salvo desta obra.</b><br>${esc(txt)}<br>Nada foi alterado no que está salvo.<br><br><button class="btn pri" id="dimDeNovo">Tentar de novo</button></div></div>`;
+    $('#dimDeNovo').onclick = () => abrirDimensionamento(obraId, dimId);
+  };
   if(_dimOuvinte) window.removeEventListener('message', _dimOuvinte);
-  _dimOuvinte = async e => {
+  const ouvinte = _dimOuvinte = async e => {
     const msg = e.data; if(!msg || !fr.contentWindow || e.source !== fr.contentWindow) return;
     if(msg.tipo === 'dimensionamento-pronto'){
-      const [d, end] = await Promise.all([ dimId ? sb.from('dimensionamentos').select('dados,origem_app_id').eq('id', dimId).maybeSingle() : Promise.resolve({ data: null }),
-        ST.eu.perfil === 'agente' ? Promise.resolve({ data:null }) : sb.schema('privado').from('obras_endereco').select('*').eq('obra_id', obraId).maybeSingle() ]);
-      const e2 = end.data || {}, endTxt = [e2.logradouro, e2.numero, e2.complemento, o.bairro, o.municipio, o.uf].filter(Boolean).join(', ');
+      const [d, end] = await Promise.all([ dimId ? dimLer() : Promise.resolve({ data: null }),
+        ST.eu.perfil === 'agente' ? Promise.resolve({ data:null }) : espera(Promise.resolve(sb.schema('privado').from('obras_endereco').select('*').eq('obra_id', obraId).maybeSingle()).catch(() => ({ data: null })), 8000, { data: null }) ]);
+      if(_dimOuvinte !== ouvinte || !fr.contentWindow) return;   // a pessoa já saiu desta tela
+      if(dimId && (d.error || !d.data)) return dimNaoAbriu(d.demorou ? 'O banco de dados demorou demais para responder. Confira a internet.'
+        : d.error ? (semRede(d.error) ? 'Sem conexão com o banco de dados. Confira a internet.' : 'A leitura falhou: ' + erroBanco(d.error))
+        : 'O cálculo não foi encontrado no banco: pode ter sido excluído, ou o seu perfil não tem acesso a ele. Volte para a lista de obras.');
+      const e2 = (end && end.data) || {}, endTxt = [e2.logradouro, e2.numero, e2.complemento, o.bairro, o.municipio, o.uf].filter(Boolean).join(', ');
       fr.contentWindow.postMessage({ tipo:'carregar-dimensionamento', clienteId: obraId, clienteNome: o.nome, enderecoCliente: endTxt, dados: d.data ? d.data.dados : null,
-        revChave: dimId ? ((d.data && d.data.origem_app_id) || 'dim:' + dimId) : null }, '*');   // mesma chave que o app de Projetos usa (script 133)
+        revChave: dimId ? ((d.data && d.data.origem_app_id) || 'dim:' + dimId) : null,           // mesma chave que o app de Projetos usa (script 133)
+        confirma: true }, '*');                                                                    // 16/12: este ERP confirma cada salvamento (dimensionamento-salvo-ok)
+      dimCarregou = true; fr.style.visibility = ''; { const es = $('#dimEspera'); if(es) es.remove(); }
       $('#dEstado').textContent = d.data ? 'cálculo carregado' : 'cálculo novo';
       revitEstado(true);
     } else if(msg.tipo === 'revit-aplicado'){ _dimFila = _dimFila.then(async () => {   // 14/12: importou o que chegou do Revit (script 143)
@@ -4501,16 +4532,24 @@ async function abrirDimensionamento(obraId, dimId){
       const m = ok ? await revitSituacao() : null;
       try{ e.source.postMessage({ tipo:'revit-mandar-ok', ok, quando, msg: txt, mandado: m && m.mandado }, '*'); }catch(x){}
     }, () => {});
-    } else if(msg.tipo === 'dimensionamento-salvo'){ _dimFila = _dimFila.then(async () => {   // um salvamento de cada vez (o primeiro cria o registro)
-      let ok = false;
-      if(podeProj()){ const r = dimId ? await sb.from('dimensionamentos').update({ dados: msg.dados, atualizado_em: new Date().toISOString() }).eq('id', dimId) : await sb.from('dimensionamentos').insert({ obra_id: obraId, dados: msg.dados }).select('id').single();
-        ok = !r.error; if(r.error) toast('Não salvou: ' + erroBanco(r.error)); else if(!dimId){ dimId = r.data.id; if(ST.dimObra) ST.dimObra.id = dimId; try{ fr.contentWindow.postMessage({ tipo:'rev-chave', revChave:'dim:' + dimId }, '*'); }catch(x){} } }
-      $('#dEstado').textContent = ok ? 'salvo ' + new Date().toLocaleTimeString('pt-BR') : 'não salvo (sem permissão)';
-      // script 117: o banco repassa o cálculo para os dados da aba de Projetos; se ela estiver aberta, relê
-      if(ok) document.querySelectorAll('#appWrap iframe').forEach(f => { try{ if(f.dataset.app === 'app_projetos' && f.contentWindow.__ponteRecarregar) f.contentWindow.__ponteRecarregar('storage/clm-dimensionamentos'); }catch(e){} });
+    } else if(msg.tipo === 'dimensionamento-salvo'){ _dimFila = _dimFila.catch(() => {}).then(async () => {   // um salvamento de cada vez (o primeiro cria o registro)
+      /* 16/12: (1) nunca grava um cálculo que não recebeu os dados salvos (dimCarregou);
+         (2) um erro aqui dentro não faz mais o salvamento SEGUINTE ser pulado: saindo da tela com um salvamento em andamento, o aviso do
+             topo (#dEstado) já não existia, dava erro, e o primeiro salvamento da obra aberta depois não era gravado. */
+      let ok = false; const pode = dimCarregou && podeProj();
+      try{
+        if(pode){ const r = await dimGravar(msg.dados);
+          ok = !r.error; if(r.error) toast('Não salvou' + (fr.isConnected ? '' : ' o cálculo de ' + o.nome) + ': ' + (r.demorou ? 'o banco de dados demorou demais para responder (confira a internet).' : semRede(r.error) ? 'sem conexão com o banco de dados (confira a internet).' : erroBanco(r.error))); else if(!dimId){ dimId = r.data.id; if(ST.dimObra && ST.dimObra.obra === obraId && !ST.dimObra.id) ST.dimObra.id = dimId;   // só se a tela ainda for a deste cálculo novo (senão o número ia para a obra aberta depois)
+            try{ fr.contentWindow.postMessage({ tipo:'rev-chave', revChave:'dim:' + dimId }, '*'); }catch(x){} } }
+        const es = _dimOuvinte === ouvinte ? $('#dEstado') : null; if(es) es.textContent = ok ? 'salvo ' + new Date().toLocaleTimeString('pt-BR') : pode ? 'não salvou' : 'não salvo (sem permissão)';
+        // script 117: o banco repassa o cálculo para os dados da aba de Projetos; se ela estiver aberta, relê
+        if(ok) document.querySelectorAll('#appWrap iframe').forEach(f => { try{ if(f.dataset.app === 'app_projetos' && f.contentWindow.__ponteRecarregar) f.contentWindow.__ponteRecarregar('storage/clm-dimensionamentos'); }catch(e){} });
+      }catch(x){}
       try{ e.source.postMessage({ tipo:'dimensionamento-salvo-ok', seq: msg.seq, ok }, '*'); }catch(x){}
-    }, () => {}); }
+    }); }
   };
+  // o cálculo não avisou que está pronto: em vez de ficar em "Abrindo…" para sempre, mostra o aviso com "Tentar de novo"
+  setTimeout(() => { if(!dimCarregou && _dimOuvinte === ouvinte) dimNaoAbriu('O cálculo demorou demais para abrir.'); }, 40000);
   /* 14/12: ligação direta com o Revit (revit_trocas, script 143) — só quem pode alterar o Dimensionamento; o Agente não */
   const revitPode = () => !!(ST.eu && ST.eu.perfil !== 'agente' && nivelTela('pj_dim') >= 3);
   const revitSituacao = async () => { try{ const r = await sb.rpc('revit_situacao', { p_obra: obraId, p_dim: dimId || null }); return (r && r.data) || null; }catch(x){ return null; } };
