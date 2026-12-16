@@ -25,13 +25,9 @@ window.__ponteCfg={sobDemanda:true,guardaNoAparelho:true,tabela:'app_servicos_no
   };
   try{ Object.defineProperty(window,'localStorage',{configurable:true,get:function(){ return isolado; }}); }catch(e){}
 
-  /* ---------- 2. Bloqueia envios externos (WhatsApp/e-mail) no teste ---------- */
-  var abrir = window.open;
-  window.open = function(url){ if(/wa\.me|whatsapp|mailto:/i.test(String(url||''))){ aviso('Ambiente de teste: envio por WhatsApp/e-mail desativado.'); return null; } return abrir.apply(window, arguments); };
-  try{ if(navigator.share) navigator.share = function(){ aviso('Ambiente de teste: compartilhar/enviar está desativado.'); return Promise.reject(new DOMException('Bloqueado no ERP teste','AbortError')); }; navigator.canShare = function(){ return false; }; }catch(e){}
+  /* ---------- 2. Envios externos (WhatsApp/e-mail/compartilhar) LIBERADOS em 16/12/2026: Serviços passou a operar pelo ERP ---------- */
   /* login único: quem entrou no ERP não digita senha/PIN nos apps */
   window.__erpSSO = function(){ try{ return window.top.__erpEu || null; }catch(e){ return null; } };
-  window.__ERP_BLOQUEIA_ENVIO = function(){ aviso('Ambiente de teste: envio por WhatsApp desativado.'); };
   function aviso(t){ try{ var a=document.createElement('div'); a.textContent=t; a.style.cssText='position:fixed;left:50%;bottom:36px;transform:translateX(-50%);z-index:2147483647;background:#111;color:#fff;font:13px Helvetica,Arial;padding:10px 16px;border-radius:10px'; document.body.appendChild(a); setTimeout(function(){a.remove();},3500);}catch(e){} }
   function faixa(txt, cor){
     var d=document.getElementById('faixa-erp'); if(!d){ d=document.createElement('div'); d.id='faixa-erp'; (document.body||document.documentElement).appendChild(d); }
@@ -39,7 +35,7 @@ window.__ponteCfg={sobDemanda:true,guardaNoAparelho:true,tabela:'app_servicos_no
     d.style.cssText='position:fixed;left:0;right:0;bottom:0;z-index:2147483647;background:'+(cor||'#111')+';color:#fff;font:600 11px/1.2 Helvetica,Arial,sans-serif;text-align:center;padding:4px;pointer-events:none';
   }
   var NOME_APP = CFG.nome || 'app';
-  if(document.readyState==='loading') document.addEventListener('DOMContentLoaded',function(){ faixa('ERP TESTE · '+NOME_APP+' gravando no banco do ERP'); }); else faixa('ERP TESTE · '+NOME_APP+' gravando no banco do ERP');
+  /* 16/12/2026: Serviços opera pelo ERP — saiu a faixa preta fixa "ERP TESTE"; a faixa só aparece (vermelha) quando há erro. */
 
   /* ---------- 3. Cliente do banco do ERP ---------- */
   var sb = null;
@@ -63,7 +59,7 @@ window.__ponteCfg={sobDemanda:true,guardaNoAparelho:true,tabela:'app_servicos_no
   function asp(v){ return '"' + String(v).split('"').join('').split(String.fromCharCode(92)).join('') + '"'; }
   function aplicarLinha(l){ if(!pendentes[l.caminho] && !frescos[l.caminho]) porNaArvore(l.caminho, l.valor); }
   var leituraFalhou = false;   /* 24/11: depois de uma leitura que falhou nada é gravado (um nó lido pela metade seria salvo por cima do inteiro) */
-  function erroLer(e){ leituraFalhou = true; console.error(e); faixa('ERP TESTE · erro ao ler o banco do ERP: '+((e&&e.message)||e), '#d0151b'); }
+  function erroLer(e){ leituraFalhou = true; console.error(e); faixa('ERP · erro ao ler o banco do ERP: '+((e&&e.message)||e), '#d0151b'); }
   // lê um grupo de linhas: a primeira página sozinha; se vier cheia, as seguintes de 3 em 3 ao mesmo tempo
   async function grupo(filtro, aplicar, colunas){
     var passo=1000;
@@ -222,14 +218,14 @@ window.__ponteCfg={sobDemanda:true,guardaNoAparelho:true,tabela:'app_servicos_no
   function marcar(chave){ pendentes[chave]=true; clearTimeout(timer); timer=setTimeout(enviar, 250); }
   function enviar(){
     var ks=Object.keys(pendentes); pendentes={}; if(!ks.length || !sb) return;
-    if(leituraFalhou){ faixa('ERP TESTE · uma leitura do banco falhou — nada está sendo salvo. Recarregue a página.', '#d0151b'); return; }
+    if(leituraFalhou){ faixa('ERP · uma leitura do banco falhou — nada está sendo salvo. Recarregue a página.', '#d0151b'); return; }
     var up=[], del=[];
     ks.forEach(function(k){ var v=ler(k); if(v==null) del.push(k); else up.push({ caminho:k, valor:v }); });
     gravando = gravando.then(async function(){
       try{
         for(var i=0;i<up.length;i+=200){ var r=await sb.from(TABELA).upsert(up.slice(i,i+200)); if(r.error) throw r.error; }
         if(del.length){ var r2=await sb.from(TABELA).delete().in('caminho', del); if(r2.error) throw r2.error; }
-      }catch(e){ console.error('[ERP] erro ao gravar', e); aviso('Não foi possível salvar no ERP: '+(e.message||e)); faixa('ERP TESTE · ERRO ao salvar — veja o aviso', '#d0151b'); }
+      }catch(e){ console.error('[ERP] erro ao gravar', e); aviso('Não foi possível salvar no ERP: '+(e.message||e)); faixa('ERP · ERRO ao salvar — veja o aviso', '#d0151b'); }
     });
   }
   function mudar(p, fn){
@@ -338,7 +334,7 @@ window.__ponteCfg={sobDemanda:true,guardaNoAparelho:true,tabela:'app_servicos_no
 
   /* ---------- 6. Carga inicial + tempo real ---------- */
   async function carregarTudo(){
-    if(!sb){ faixa('ERP TESTE · sem conexão com o banco do ERP', '#d0151b'); prontoOk(); return; }
+    if(!sb){ faixa('ERP · sem conexão com o banco do ERP', '#d0151b'); prontoOk(); return; }
     if(!SOB){ try{ await grupo(function(q){ return q; }, function(l){ porNaArvore(l.caminho, l.valor); }); }catch(e){ erroLer(e); } }
     else preBusca();   // 01/12: pede de uma vez tudo que o app costuma pedir ao abrir (em vez de um por vez)
     prontoOk();
@@ -370,7 +366,7 @@ window.__ponteCfg={sobDemanda:true,guardaNoAparelho:true,tabela:'app_servicos_no
     if(!sb) return;
     var r = await sb.auth.getSession(); usuario = mk(r.data && r.data.session && r.data.session.user);
     sb.auth.onAuthStateChange(function(_e, sess){ var u = mk(sess && sess.user); if((u&&u.uid)!==(usuario&&usuario.uid)) setUser(sess && sess.user); });
-    if(usuario) await carregarTudo(); else { faixa('ERP TESTE · entre no ERP para usar o app', '#d0151b'); }
+    if(usuario) await carregarTudo(); else { faixa('ERP · entre no ERP para usar o app', '#d0151b'); }
   })();
   function erroAuth(msg){ var e=new Error(msg); e.code='auth/erp'; return Promise.reject(e); }
   var auth = {
@@ -391,7 +387,7 @@ window.__ponteCfg={sobDemanda:true,guardaNoAparelho:true,tabela:'app_servicos_no
       if(r.error){ var e=new Error('Use o mesmo e-mail e senha do ERP. Novos usuários são criados pela diretoria do ERP.'); e.code='auth/operation-not-allowed'; throw e; }
       setUser(r.data.user); await carregarTudo(); return { user:usuario };
     },
-    sendPasswordResetEmail:function(){ aviso('Ambiente de teste: troca de senha é feita pela diretoria no ERP.'); return Promise.resolve(); },
+    sendPasswordResetEmail:function(){ aviso('A troca de senha é feita pela diretoria no ERP.'); return Promise.resolve(); },
     signOut:function(){ setUser(null); return Promise.resolve(); }   // sair do app não derruba o login do ERP
   };
 
@@ -424,7 +420,7 @@ window.__ponteCfg={sobDemanda:true,guardaNoAparelho:true,tabela:'app_servicos_no
 
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-<title>[ERP TESTE] Equiper Serviços</title>
+<title>Equiper Serviços</title>
 <!-- Web App instalável (standalone SÓ quando o sistema abre o app instalado; no navegador
      normal, desktop ou celular, continua página comum — nada de JS de tela cheia). -->
 <!-- ERP: manifest removido -->
@@ -9523,7 +9519,8 @@ document.getElementById('waFallbackClose').addEventListener('click', () => {
 function openWhatsapp(phone, text){ if(window.__ERP_BLOQUEIA_ENVIO){ window.__ERP_BLOQUEIA_ENVIO(); return; }
   const url = `https://api.whatsapp.com/send?phone=${phone}&text=${encodeURIComponent(text)}`;
   // Tenta abrir automaticamente (comportamento varia entre PC, Android e iPhone)
-  if(IS_MOBILE_DEVICE){
+  // Dentro do ERP o app roda num quadro (iframe): o WhatsApp não abre dentro de quadro, então vai sempre em outra aba/app.
+  if(IS_MOBILE_DEVICE && window.top === window){
     window.location.href = url;
   } else {
     window.open(url, '_blank');
