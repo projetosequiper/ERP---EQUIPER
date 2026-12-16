@@ -113,19 +113,26 @@ window.__ponteCfg={sobDemanda:true,guardaNoAparelho:true,tabela:'app_servicos_no
     var uid = usuario.uid; guardaLimpaOutros(db, uid);
     var chaves = ks.map(function(k){ return guardaChave(uid, k); });
     var guard = await guardaLer(db, chaves);
-    var srv = {}, conds = [];
-    ks.forEach(function(k){ conds.push('caminho.eq.'+asp(k)); conds.push('caminho.like.'+asp(k+'/*')); });
-    var lotes = []; for(var i=0;i<conds.length;i+=20) lotes.push(conds.slice(i,i+20));
-    // 1) a lista de linhas com o carimbo (sem o conteúdo)
-    await Promise.all(lotes.map(function(c){ return grupo(function(q){ return q.or(c.join(',')); }, function(l){ srv[l.caminho] = String(l.atualizado_em); }, 'caminho,atualizado_em'); }));
-    var linhas = {}, carimbo = {}, falta = [], deGuardado = 0;
+    var srv = {}, linhas = {}, carimbo = {}, falta = [], deGuardado = 0;
+    function condsDe(lista){ var c = []; lista.forEach(function(k){ c.push('caminho.eq.'+asp(k)); c.push('caminho.like.'+asp(k+'/*')); }); var l = []; for(var i=0;i<c.length;i+=20) l.push(c.slice(i,i+20)); return l; }
+    function inteira(l){ linhas[l.caminho] = l.valor; carimbo[l.caminho] = srv[l.caminho] = String(l.atualizado_em); }
+    var semG = ks.filter(function(k, i){ return !(guard[i] && guard[i].linhas); }), comG = ks.filter(function(k, i){ return guard[i] && guard[i].linhas; });
+    // 1) parte que o aparelho ainda não tem: vem inteira numa consulta só (como antes); parte guardada: só a lista de linhas com o carimbo
+    await Promise.all(condsDe(semG).map(function(c){ return grupo(function(q){ return q.or(c.join(',')); }, inteira, 'caminho,valor,atualizado_em'); })
+      .concat(condsDe(comG).map(function(c){ return grupo(function(q){ return q.or(c.join(',')); }, function(l){ srv[l.caminho] = String(l.atualizado_em); }, 'caminho,atualizado_em'); })));
+    var faltaPorNo = {};
     Object.keys(srv).forEach(function(c){
+      if(c in linhas) return;
       var i = ks.indexOf(noDe(c)), g = i >= 0 && guard[i] && guard[i].linhas ? guard[i].linhas[c] : null;
-      if(g && g[0] === srv[c]){ linhas[c] = g[1]; carimbo[c] = g[0]; deGuardado++; } else falta.push(c);
+      if(g && g[0] === srv[c]){ linhas[c] = g[1]; carimbo[c] = g[0]; deGuardado++; } else { falta.push(c); (faltaPorNo[noDe(c)] = faltaPorNo[noDe(c)] || []).push(c); }
     });
-    // 2) só o que é novo ou mudou
-    var pedacos = []; for(var j=0;j<falta.length;j+=40) pedacos.push(falta.slice(j,j+40));
-    await Promise.all(pedacos.map(function(p){ return grupo(function(q){ return q.in('caminho', p); }, function(l){ linhas[l.caminho] = l.valor; carimbo[l.caminho] = String(l.atualizado_em); }, 'caminho,valor,atualizado_em'); }));
+    // 2) só o que é novo ou mudou (parte com muita coisa mudada vem inteira de novo, numa consulta só)
+    var refaz = Object.keys(faltaPorNo).filter(function(k){ return faltaPorNo[k].length > 40; }), soltas = [];
+    Object.keys(faltaPorNo).forEach(function(k){ if(refaz.indexOf(k) < 0) soltas = soltas.concat(faltaPorNo[k]); });
+    var pedacos = []; for(var j=0;j<soltas.length;j+=40) pedacos.push(soltas.slice(j,j+40));
+    await Promise.all(pedacos.map(function(p){ return grupo(function(q){ return q.in('caminho', p); }, inteira, 'caminho,valor,atualizado_em'); })
+      .concat(condsDe(refaz).map(function(c){ return grupo(function(q){ return q.or(c.join(',')); }, inteira, 'caminho,valor,atualizado_em'); })));
+    Object.keys(linhas).forEach(function(c){ if(!(c in srv)) delete linhas[c]; });   // (não acontece: tudo em linhas veio do banco agora)
     // 3) põe na memória na ordem do banco (a linha da parte antes das linhas de dentro dela)
     Object.keys(linhas).sort().forEach(function(c){ aplicarLinha({ caminho: c, valor: linhas[c] }); });
     // 4) guarda para a próxima vez
