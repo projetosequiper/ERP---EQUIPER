@@ -1239,13 +1239,9 @@ window.__ponteCfg={tabela:'app_projetos_nos',prefixo:'ERPTESTE::',nome:'app de P
   };
   try{ Object.defineProperty(window,'localStorage',{configurable:true,get:function(){ return isolado; }}); }catch(e){}
 
-  /* ---------- 2. Bloqueia envios externos (WhatsApp/e-mail) no teste ---------- */
-  var abrir = window.open;
-  window.open = function(url){ if(/wa\.me|whatsapp|mailto:/i.test(String(url||''))){ aviso('Ambiente de teste: envio por WhatsApp/e-mail desativado.'); return null; } return abrir.apply(window, arguments); };
-  try{ if(navigator.share) navigator.share = function(){ aviso('Ambiente de teste: compartilhar/enviar está desativado.'); return Promise.reject(new DOMException('Bloqueado no ERP teste','AbortError')); }; navigator.canShare = function(){ return false; }; }catch(e){}
+  /* ---------- 2. Envios externos (WhatsApp/e-mail/compartilhar) LIBERADOS em 16/12/2026 (Júlio: o ERP não é mais aplicação de teste) ---------- */
   /* login único: quem entrou no ERP não digita senha/PIN nos apps */
   window.__erpSSO = function(){ try{ return window.top.__erpEu || null; }catch(e){ return null; } };
-  window.__ERP_BLOQUEIA_ENVIO = function(){ aviso('Ambiente de teste: envio por WhatsApp desativado.'); };
   function aviso(t){ try{ var a=document.createElement('div'); a.textContent=t; a.style.cssText='position:fixed;left:50%;bottom:36px;transform:translateX(-50%);z-index:2147483647;background:#111;color:#fff;font:13px Helvetica,Arial;padding:10px 16px;border-radius:10px'; document.body.appendChild(a); setTimeout(function(){a.remove();},3500);}catch(e){} }
   function faixa(txt, cor){
     var d=document.getElementById('faixa-erp'); if(!d){ d=document.createElement('div'); d.id='faixa-erp'; (document.body||document.documentElement).appendChild(d); }
@@ -1253,7 +1249,7 @@ window.__ponteCfg={tabela:'app_projetos_nos',prefixo:'ERPTESTE::',nome:'app de P
     d.style.cssText='position:fixed;left:0;right:0;bottom:0;z-index:2147483647;background:'+(cor||'#111')+';color:#fff;font:600 11px/1.2 Helvetica,Arial,sans-serif;text-align:center;padding:4px;pointer-events:none';
   }
   var NOME_APP = CFG.nome || 'app';
-  if(document.readyState==='loading') document.addEventListener('DOMContentLoaded',function(){ faixa('ERP TESTE · '+NOME_APP+' gravando no banco do ERP'); }); else faixa('ERP TESTE · '+NOME_APP+' gravando no banco do ERP');
+/* 16/12/2026: saiu a faixa preta fixa "ERP TESTE"; a faixa só aparece (vermelha) quando há erro. */
 
   /* ---------- 3. Cliente do banco do ERP ---------- */
   var sb = null;
@@ -1319,11 +1315,11 @@ window.__ponteCfg={tabela:'app_projetos_nos',prefixo:'ERPTESTE::',nome:'app de P
   function marcar(chave){ pendentes[chave]=true; clearTimeout(timer); timer=setTimeout(enviar, 250); }
   function enviar(){
     var ks=Object.keys(pendentes); pendentes={}; if(!ks.length || !sb) return;
-    if(cargaFalhou){ faixa('ERP TESTE · os dados não foram lidos — nada está sendo salvo. Recarregue a página.', '#d0151b'); return; }
+    if(cargaFalhou){ faixa('ERP · os dados não foram lidos — nada está sendo salvo. Recarregue a página.', '#d0151b'); return; }
     ks = ks.filter(function(k){ return !COPIA_DIARIA.test(k); }); if(!ks.length) return;
     /* ERP (04/12): trava — as listas principais nunca são gravadas vazias (em 04/12 as tarefas foram gravadas "[]" por cima de tudo) */
     ks = ks.filter(function(k){ if(!LISTAS_VITAIS.test(k)) return true; var v = ler(k), s = typeof v === 'string' ? v.trim() : JSON.stringify(v);
-      if(v == null || s === '[]' || s === '{}' || s === '' || s === '""'){ console.error('[ERP] gravação de lista vazia bloqueada:', k); faixa('ERP TESTE · uma gravação vazia de ' + k.replace('storage/', '') + ' foi bloqueada. Recarregue a página.', '#d0151b'); window.__ponteRecarregar && window.__ponteRecarregar(k, true); return false; }
+      if(v == null || s === '[]' || s === '{}' || s === '' || s === '""'){ console.error('[ERP] gravação de lista vazia bloqueada:', k); faixa('ERP · uma gravação vazia de ' + k.replace('storage/', '') + ' foi bloqueada. Recarregue a página.', '#d0151b'); window.__ponteRecarregar && window.__ponteRecarregar(k, true); return false; }
       return true; }); if(!ks.length) return;
     var up=[], del=[], fora={};
     ks.forEach(function(k){ var v=ler(k); fora[k]=trocasDeFora[k]||0; emVoo[k]=(emVoo[k]||0)+1; seqEnvio[k]=(seqEnvio[k]||0)+1; if(v==null) del.push(k); else up.push({ caminho:k, valor:v }); });
@@ -1335,7 +1331,7 @@ window.__ponteCfg={tabela:'app_projetos_nos',prefixo:'ERPTESTE::',nome:'app de P
             var lst = meusTs[l.caminho] = (meusTs[l.caminho] || []); lst.push(n); if(lst.length > 100) lst.shift();
             if((trocasDeFora[l.caminho]||0)===fora[l.caminho]) versaoTela[l.caminho]=n; }); }
         if(del.length){ var r2=await sb.from(TABELA).delete().in('caminho', del); if(r2.error) throw r2.error; del.forEach(function(k){ delete versaoTela[k]; }); }
-      }catch(e){ console.error('[ERP] erro ao gravar', e); aviso('Não foi possível salvar no ERP: '+(e.message||e)); faixa('ERP TESTE · ERRO ao salvar — veja o aviso', '#d0151b');
+      }catch(e){ console.error('[ERP] erro ao gravar', e); aviso('Não foi possível salvar no ERP: '+(e.message||e)); faixa('ERP · ERRO ao salvar — veja o aviso', '#d0151b');
         /* ERP (10/12): o banco recusou por trava de segurança (scripts 121/123/135: cópia desta tela desatualizada) — relê as listas
            principais, para a tela não continuar em cima da cópia velha */
         if(/trava de segurança/i.test(String(e && e.message || ''))) ks.forEach(function(k){ if(LISTAS_VITAIS.test(k) && window.__ponteRecarregar) setTimeout(function(){ window.__ponteRecarregar(k, true); }, 0); }); }
@@ -1508,12 +1504,12 @@ window.__ponteCfg={tabela:'app_projetos_nos',prefixo:'ERPTESTE::',nome:'app de P
 
   /* ---------- 6. Carga inicial + tempo real ---------- */
   async function carregarTudo(){
-    if(!sb){ faixa('ERP TESTE · sem conexão com o banco do ERP', '#d0151b'); prontoOk(); return; }
+    if(!sb){ faixa('ERP · sem conexão com o banco do ERP', '#d0151b'); prontoOk(); return; }
     var de=0, passo=15, tent=0;   // páginas pequenas: há linhas de vários MB e o banco corta consultas longas
     for(;;){
       var r = await sb.from(TABELA).select('caminho,valor,atualizado_em').not('caminho', 'like', 'storage/clm-backup-auto-2%').order('caminho').range(de, de+passo-1);
       if(r.error && ++tent <= 3){ await new Promise(function(ok){ setTimeout(ok, 1500 * tent); }); continue; }
-      if(r.error){ console.error(r.error); cargaFalhou = true; faixa('ERP TESTE · erro ao ler o banco do ERP — nada será salvo. Recarregue a página. ('+r.error.message+')', '#d0151b'); break; }
+      if(r.error){ console.error(r.error); cargaFalhou = true; faixa('ERP · erro ao ler o banco do ERP — nada será salvo. Recarregue a página. ('+r.error.message+')', '#d0151b'); break; }
       tent = 0;
       (r.data||[]).forEach(function(l){ porNaArvore(l.caminho, l.valor); var n=tsN(l.atualizado_em); if(n!=null) versaoTela[l.caminho]=n; });
       if(!r.data || r.data.length<passo) break; de+=passo;
@@ -1550,7 +1546,7 @@ window.__ponteCfg={tabela:'app_projetos_nos',prefixo:'ERPTESTE::',nome:'app de P
     if(!sb) return;
     var r = await sb.auth.getSession(); usuario = mk(r.data && r.data.session && r.data.session.user);
     sb.auth.onAuthStateChange(function(_e, sess){ var u = mk(sess && sess.user); if((u&&u.uid)!==(usuario&&usuario.uid)) setUser(sess && sess.user); });
-    if(usuario) await carregarTudo(); else { faixa('ERP TESTE · entre no ERP para usar o app', '#d0151b'); }
+    if(usuario) await carregarTudo(); else { faixa('ERP · entre no ERP para usar o app', '#d0151b'); }
   })();
   function erroAuth(msg){ var e=new Error(msg); e.code='auth/erp'; return Promise.reject(e); }
   var auth = {
@@ -1571,7 +1567,7 @@ window.__ponteCfg={tabela:'app_projetos_nos',prefixo:'ERPTESTE::',nome:'app de P
       if(r.error){ var e=new Error('Use o mesmo e-mail e senha do ERP. Novos usuários são criados pela diretoria do ERP.'); e.code='auth/operation-not-allowed'; throw e; }
       setUser(r.data.user); await carregarTudo(); return { user:usuario };
     },
-    sendPasswordResetEmail:function(){ aviso('Ambiente de teste: troca de senha é feita pela diretoria no ERP.'); return Promise.resolve(); },
+    sendPasswordResetEmail:function(){ aviso('A troca de senha é feita pela diretoria no ERP.'); return Promise.resolve(); },
     signOut:function(){ setUser(null); return Promise.resolve(); }   // sair do app não derruba o login do ERP
   };
 
@@ -11859,7 +11855,7 @@ var caixaPerguntar = (msg, o) => caixaDialogo(Object.assign({titulo: "Informe", 
       var w = max>0 ? (d.valor/max)*barMaxWidth : 0;
       var rotulo = d.label.length>17 ? d.label.slice(0,16)+'…' : d.label;
       var tituloCompleto = escapeHtml(d.label) + (d.detalhe ? ': ' + escapeHtml(d.detalhe) : '');
-      svg += '<text x="0" y="'+y+'" font-size="10" fill="#5B5F55">'+escapeHtml(rotulo)+'<title>[ERP TESTE] '+tituloCompleto+'</title></text>';
+      svg += '<text x="0" y="'+y+'" font-size="10" fill="#5B5F55">'+escapeHtml(rotulo)+'<title>'+tituloCompleto+'</title></text>';
       svg += '<rect x="'+labelWidth+'" y="'+(y-10)+'" width="'+Math.max(w,1)+'" height="14" rx="2" fill="'+(d.cor||corPadrao)+'"><title>'+tituloCompleto+'</title></rect>';
       svg += '<text x="'+(labelWidth+w+5)+'" y="'+y+'" font-size="10" fill="#22262B">'+d.valor+'</text>';
     });
