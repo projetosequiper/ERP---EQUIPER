@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
 <script>/* PONTE-ERP */
-window.__ponteCfg={sobDemanda:true,tabela:'app_servicos_nos',prefixo:'ERPTESTE-SERV::',nome:'app Equiper Serviços',profundidade:function(ps){ var dois={services:1,servicesMedia:1,clients:1,manuaisArquivos:1,orcamentosAnexos:1,obraInstalacao:1,authUsers:1,usersPrivado:1,preventivoUnidades:1,preventivoRascunhos:1,preventivoFotos:1,preventivoRelatorios:1,galleryPhotos:1,estoqueMovimentacoes:1,maintenanceContracts:1,oficina:1,oficinaEquipamentos:1,extraContacts:1,financeiro:1}; return dois[ps[0]] ? 2 : 1; }};
+window.__ponteCfg={sobDemanda:true,guardaNoAparelho:true,tabela:'app_servicos_nos',prefixo:'ERPTESTE-SERV::',nome:'app Equiper Serviços',profundidade:function(ps){ var dois={services:1,servicesMedia:1,clients:1,manuaisArquivos:1,orcamentosAnexos:1,obraInstalacao:1,authUsers:1,usersPrivado:1,preventivoUnidades:1,preventivoRascunhos:1,preventivoFotos:1,preventivoRelatorios:1,galleryPhotos:1,estoqueMovimentacoes:1,maintenanceContracts:1,oficina:1,oficinaEquipamentos:1,extraContacts:1,financeiro:1}; return dois[ps[0]] ? 2 : 1; }};
 /* =====================================================================
    PONTE ERP — cópia do app de Projetos rodando dentro do ERP Equiper
    · O "Firebase" do app é substituído por uma ponte para o banco do ERP
@@ -65,9 +65,9 @@ window.__ponteCfg={sobDemanda:true,tabela:'app_servicos_nos',prefixo:'ERPTESTE-S
   var leituraFalhou = false;   /* 24/11: depois de uma leitura que falhou nada é gravado (um nó lido pela metade seria salvo por cima do inteiro) */
   function erroLer(e){ leituraFalhou = true; console.error(e); faixa('ERP TESTE · erro ao ler o banco do ERP: '+((e&&e.message)||e), '#d0151b'); }
   // lê um grupo de linhas: a primeira página sozinha; se vier cheia, as seguintes de 3 em 3 ao mesmo tempo
-  async function grupo(filtro, aplicar){
+  async function grupo(filtro, aplicar, colunas){
     var passo=1000;
-    function pag(de){ return filtro(sb.from(TABELA).select('caminho,valor').order('caminho')).range(de, de+passo-1); }
+    function pag(de){ return filtro(sb.from(TABELA).select(colunas || 'caminho,valor').order('caminho')).range(de, de+passo-1); }
     var r = await pag(0); if(r.error) throw r.error; (r.data||[]).forEach(aplicar);
     if(!r.data || r.data.length<passo) return;
     for(var de=passo;;de+=passo*3){
@@ -76,15 +76,74 @@ window.__ponteCfg={sobDemanda:true,tabela:'app_servicos_nos',prefixo:'ERPTESTE-S
       if(fim) break;
     }
   }
+  /* ERP 16/12 (Júlio: "o acesso em serviço e técnico o mais rápido que conseguirmos") — GUARDADO NO APARELHO (CFG.guardaNoAparelho).
+     Cada parte inteira (services, estoque…) fica guardada no aparelho (IndexedDB), linha a linha com o carimbo atualizado_em do banco.
+     Ao abrir: (1) pede ao banco só a LISTA de linhas com o carimbo (leve); (2) linha com o mesmo carimbo vem do guardado; linha nova
+     ou com carimbo diferente vem do banco; linha que sumiu do banco some do guardado. O resultado é igual ao do banco, só que sem
+     baixar tudo de novo. Guardado por login (outro login no mesmo aparelho apaga o anterior). Qualquer falha: busca do jeito antigo. */
+  var GUARDA = SOB && !!CFG.guardaNoAparelho && typeof indexedDB !== 'undefined', guardaDb = null, guardaLimpo = false;
+  function guardaAbre(){
+    if(!guardaDb) guardaDb = new Promise(function(ok){
+      try{ var r = indexedDB.open('erp-apps-guardado', 1);
+        r.onupgradeneeded = function(){ try{ r.result.createObjectStore('nos'); }catch(e){} };
+        r.onsuccess = function(){ ok(r.result); }; r.onerror = function(){ ok(null); }; r.onblocked = function(){ ok(null); };
+      }catch(e){ ok(null); } });
+    return guardaDb;
+  }
+  function guardaChave(uid, k){ return TABELA + '|' + uid + '|' + k; }
+  function guardaLer(db, chaves){ return new Promise(function(ok){ try{ var t = db.transaction('nos', 'readonly'), st = t.objectStore('nos'), r = new Array(chaves.length), n = chaves.length; if(!n) return ok(r);
+    chaves.forEach(function(c, i){ var g = st.get(c); g.onsuccess = function(){ r[i] = g.result || null; if(--n === 0) ok(r); }; g.onerror = function(){ r[i] = null; if(--n === 0) ok(r); }; }); }catch(e){ ok(chaves.map(function(){ return null; })); } }); }
+  function guardaGrava(db, itens){ try{ var t = db.transaction('nos', 'readwrite'), st = t.objectStore('nos'); itens.forEach(function(x){ st.put(x[1], x[0]); }); }catch(e){} }
+  function guardaLimpaOutros(db, uid){   // guardado de outro login neste aparelho sai
+    if(guardaLimpo) return; guardaLimpo = true;
+    try{ var meu = TABELA + '|' + uid + '|', st = db.transaction('nos', 'readwrite').objectStore('nos'), c = st.openKeyCursor ? st.openKeyCursor() : st.openCursor();
+      c.onsuccess = function(){ var cur = c.result; if(!cur) return; var k = String(cur.key); if(k.indexOf(TABELA + '|') === 0 && k.indexOf(meu) !== 0) st.delete(cur.key); cur.continue(); }; }catch(e){}
+  }
+  async function nosGuardados(ks){
+    try{ await nosGuardadosJa(ks); }
+    catch(e){   // falhou o caminho novo: busca do jeito antigo (o que já foi aplicado é igual ao do banco, então reaplicar não estraga)
+      console.warn('[ERP] guardado no aparelho indisponível, buscando tudo', e);
+      var c = []; ks.forEach(function(k){ c.push('caminho.eq.'+asp(k)); c.push('caminho.like.'+asp(k+'/*')); });
+      var lotes = []; for(var i=0;i<c.length;i+=20) lotes.push(c.slice(i,i+20));
+      await Promise.all(lotes.map(function(l){ return grupo(function(q){ return q.or(l.join(',')); }, aplicarLinha); }));
+    }
+  }
+  async function nosGuardadosJa(ks){
+    var db = await guardaAbre(); if(!db) throw new Error('sem IndexedDB');
+    var uid = usuario.uid; guardaLimpaOutros(db, uid);
+    var chaves = ks.map(function(k){ return guardaChave(uid, k); });
+    var guard = await guardaLer(db, chaves);
+    var srv = {}, conds = [];
+    ks.forEach(function(k){ conds.push('caminho.eq.'+asp(k)); conds.push('caminho.like.'+asp(k+'/*')); });
+    var lotes = []; for(var i=0;i<conds.length;i+=20) lotes.push(conds.slice(i,i+20));
+    // 1) a lista de linhas com o carimbo (sem o conteúdo)
+    await Promise.all(lotes.map(function(c){ return grupo(function(q){ return q.or(c.join(',')); }, function(l){ srv[l.caminho] = String(l.atualizado_em); }, 'caminho,atualizado_em'); }));
+    var linhas = {}, carimbo = {}, falta = [], deGuardado = 0;
+    Object.keys(srv).forEach(function(c){
+      var i = ks.indexOf(noDe(c)), g = i >= 0 && guard[i] && guard[i].linhas ? guard[i].linhas[c] : null;
+      if(g && g[0] === srv[c]){ linhas[c] = g[1]; carimbo[c] = g[0]; deGuardado++; } else falta.push(c);
+    });
+    // 2) só o que é novo ou mudou
+    var pedacos = []; for(var j=0;j<falta.length;j+=40) pedacos.push(falta.slice(j,j+40));
+    await Promise.all(pedacos.map(function(p){ return grupo(function(q){ return q.in('caminho', p); }, function(l){ linhas[l.caminho] = l.valor; carimbo[l.caminho] = String(l.atualizado_em); }, 'caminho,valor,atualizado_em'); }));
+    // 3) põe na memória na ordem do banco (a linha da parte antes das linhas de dentro dela)
+    Object.keys(linhas).sort().forEach(function(c){ aplicarLinha({ caminho: c, valor: linhas[c] }); });
+    // 4) guarda para a próxima vez
+    var itens = ks.map(function(k, i){ var m = {}; Object.keys(linhas).forEach(function(c){ if(noDe(c) === k) m[c] = [carimbo[c], linhas[c]]; }); return [chaves[i], { linhas: m, em: Date.now() }]; });
+    guardaGrava(db, itens);
+    try{ (window.__erpGuardado = window.__erpGuardado || []).push({ partes: ks.length, linhas: Object.keys(srv).length, doGuardado: deGuardado, baixadas: falta.length }); }catch(e){}
+  }
   function despacha(){
     filaT = null; var nos = filaNo, lins = filaLin; filaNo = []; filaLin = []; frescos = {};
     if(!sb){ nos.concat(lins).forEach(function(x){ x.ok(); }); return; }
-    var conds = [];
-    nos.forEach(function(x){ conds.push('caminho.eq.'+asp(x.k)); conds.push('caminho.like.'+asp(x.k+'/*')); });
+    var conds = [], comGuardado = GUARDA && usuario && usuario.uid && nos.length;
+    if(!comGuardado) nos.forEach(function(x){ conds.push('caminho.eq.'+asp(x.k)); conds.push('caminho.like.'+asp(x.k+'/*')); });
     lins.forEach(function(x){ conds.push('caminho.eq.'+asp(x.k)); });
     // consultas com muitos pedidos são divididas (endereço não pode ficar enorme)
     var lotes = []; for(var i=0;i<conds.length;i+=20) lotes.push(conds.slice(i,i+20));   // 01/12: lotes menores (10 partes): cada um volta com menos de 1000 linhas e não precisa de uma 2ª rodada de páginas
-    Promise.all(lotes.map(function(c){ return grupo(function(q){ return q.or(c.join(',')); }, aplicarLinha); })).catch(erroLer).then(function(){
+    var buscas = lotes.map(function(c){ return grupo(function(q){ return q.or(c.join(',')); }, aplicarLinha); });
+    if(comGuardado) buscas.push(nosGuardados(nos.map(function(x){ return x.k; })));
+    Promise.all(buscas).catch(erroLer).then(function(){
       nos.forEach(function(x){ noOk[x.k] = true; x.ok(); }); lins.forEach(function(x){ linOk[x.k] = true; x.ok(); });
     });
   }
@@ -21820,7 +21879,7 @@ async function ensureServicesLoaded(){
   if(sessaoMudou(g, 'services')) return;
   await importPreAgendados(); // depende de services já carregado (evita duplicar o pré-agendado)
   selectedDate = todayStr();
-  setTimeout(() => { runMediaCleanupOnce().catch(() => {}); }, 5000); // limpeza de mídias expiradas — depende de services já carregado; ERP 16/12: roda por trás, sem segurar a abertura
+  setTimeout(() => { runMediaCleanupOnce().catch(() => {}); }, 60000); // limpeza de mídias expiradas — depende de services já carregado; ERP 16/12: roda por trás, 1 min depois de abrir, sem disputar a internet com a abertura
   if(sessaoMudou(g, 'services')) return;
   attachRealtimeServicesListener();
   perfMark('node_loaded', { node: 'services', approxKB: perfApproxKB(services) });
