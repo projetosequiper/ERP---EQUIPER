@@ -12265,15 +12265,28 @@ Object.assign(TELAS, { ped_cigam: telaPedCigam });
     return r; };
   Object.assign(TELAS, { ped_cigam: window.telaPedCigam }); })();
 
-/* ============ OS do CIGAM (script 79, 19/11 — Júlio) ============
-   Histórico das ordens de serviço do CIGAM, lidas dos PDFs (Y:\!Serviços\ORDENS DE SERVIÇO): cliente, itens (equipamento/serviço,
-   nº de série, reclamado, solução), serviços executados (técnico, data e horário, valor) e materiais. Só consulta. */
+/* ============ Ordens de serviço — a OS única do ERP (script 79, 19/11; OS única: script 158, 17/12 — Júlio) ============
+   Uma lista só: o histórico do CIGAM + as OS geradas em Serviços → Cadastros e OS (que entram sozinhas, script 158) + as OS
+   criadas aqui. Cada OS: cabeçalho, itens (equipamento/serviço, nº de série, tipo, reclamado, solução, totais), serviços
+   (atividade, técnico, horário, valor, faturar, comissão) e materiais.
+   17/12 (Júlio: "não quero um visualizador do histórico antigo… mecanismo de alteração, configuração e criação"): quem tem nível
+   Alterar cria e altera. A OS que nasceu em Cadastros e OS é alterada pelo app (as linhas dela mudam lá e voltam para cá);
+   aqui dá para mexer no equipamento, série, tipo, solução, valor e comissão dessas linhas (vão para o app pelo banco). */
 IC.os_cigam = '<path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.4-.6-.6-2.4z"/>';
 // 19/11 (Júlio): grupo lateral "Serviços" no Administrativo, com as ordens de serviço (antes de Suprimentos)
 (() => { const i = MENU.findIndex(x => x.area === 'Suprimentos'); MENU.splice(i < 0 ? MENU.length : i, 0, { area: 'Serviços', itens: [['os_cigam', '🧾', 'Ordens de serviço', 'DAS']] }); })();
 ST.osc = { ano: '', serie: '' };
+// vocabulário do CIGAM (docs/cigam_telas_estudo.md)
+const OSC_TIPOS = ['ASSISTENCIA TECNICA', 'INSTALACAO EQUIPAMENTOS', 'MANUTENCAO PREVENTIVA', 'MANUTENCAO CORRETIVA', 'ASSISTENCIA EM GARANTIA', 'CONSULTORIA',
+  'PROJETO ELETRICO', 'PROJETO HIDRAULICO', 'PROJETO TEL ANT E DADOS', 'PROJETO ESGOTO SANITARIO', 'PROJETO AGUAS PLUVIAIS', 'PROJETO GAS', 'PROJETO PISCINA', 'PROJETO SPDA',
+  'PREPAR. ARQUITETURA PARA PROJETO', 'LEVANTAMENTO AS-BUILT', 'PLOTAGEM', 'CATALOGO'];
+const OSC_ATIV = [['ASSISTENCIA TECNICA - MANUTENCAO EXTERNO', 300], ['INSTALAÇAO EQUIPAMENTO', 700], ['ASSISTENCIA TECNICA - MANUTENCAO INTERNO', 300], ['HORA OFICINA', 300],
+  ['MANUTENÇAO EXTERNO - RETIRADA', 300], ['MANUTENCAO EXTERNO - REINSTALACAO', 300], ['DESLOCAMENTO', 120], ['MANUTENCAO PREVENTIVA', 0], ['VISITA TECNICA', 300]];
+const OSC_SIT = ['Ativa', 'Pendente', 'Encerrada', 'Faturada', 'Cancelada'];
+const oscEdita = () => typeof nivelTela === 'function' && nivelTela('os_cigam') >= 3;
 /* 30/11 (Júlio): não baixa mais todas as OS — o banco devolve as 50 mais recentes e faz a busca (nº, cliente, responsável), o ano e o nº de série (script 112) */
 const oscPede = lim => sb.rpc('os_cigam_lista', { p_busca: ST.busca || '', p_ano: ST.osc.ano || '', p_serie: ST.osc.serie || '', p_limite: lim });
+const oscOrigem = o => o.origem === 'app' ? '<span class="tag" title="Gerada em Serviços → Cadastros e OS">Serviços</span>' : o.origem === 'erp' ? '<span class="tag" title="Criada nesta tela">ERP</span>' : '';
 async function telaOSCigam(){
   const seq = ST._oscSeq = (ST._oscSeq || 0) + 1, f = ST.osc, chave = [ST.busca, f.ano, f.serie].join('|');
   if(f._chave !== chave){ f._chave = chave; f.lim = 0; }
@@ -12283,49 +12296,162 @@ async function telaOSCigam(){
   if(rq.error) return $('#conteudo').innerHTML = '<div class="card"><h2>Ordens de serviço</h2><p>Rode os scripts 79_os_cigam.sql e 112_listas_50.sql no Supabase.</p></div>';
   const D = rq.data, l = D.linhas || [], totalL = Number(D.total) || 0, soma = Number(D.soma) || 0, anos = D.anos || [];
   const nome = o => { const p = pessoa(o.pessoa_id); return p ? (p.apelido || p.nome) : (o.cliente_nome || ''); };
-  $('#conteudo').innerHTML = `<div class="card"><h2>Ordens de serviço <span class="muted" style="font-weight:400">· cliente, itens, serviços executados e materiais de cada OS</span></h2>${barraBusca()}
+  $('#conteudo').innerHTML = `<div class="card"><h2>Ordens de serviço <span class="muted" style="font-weight:400">· cliente, itens, serviços executados, comissão e materiais de cada OS</span></h2>${barraBusca(oscEdita() ? 'Nova OS' : '', oscNova)}
     <div class="chips" style="margin:-4px 0 10px;align-items:center"><select id="oscAno" style="max-width:130px"><option value="">Todos os anos</option>${anos.map(a => `<option ${f.ano === a ? 'selected' : ''}>${a}</option>`).join('')}</select>
       <input id="oscSerie" placeholder="Nº de série do equipamento" value="${esc(f.serie)}" style="max-width:230px">
       <span class="muted" style="font-size:12px;margin-left:auto">${totalL.toLocaleString('pt-BR')} OS · ${R$(soma)}</span></div>
     <div style="overflow-x:auto"><table class="reg"><thead><tr><th>OS</th><th>Data</th><th>Cliente</th><th>Responsável</th><th>Situação</th><th style="text-align:right">Total</th></tr></thead><tbody>
-    ${l.map(o => `<tr data-osc="${o.numero}" style="cursor:pointer"><td><b>${o.numero}</b>${o.conferir ? ' <span title="Conferir" style="color:var(--amar)">⚠</span>' : ''}</td><td>${dataBR(o.data)}</td>
+    ${l.map(o => `<tr data-osc="${o.numero}" style="cursor:pointer"><td><b>${o.numero}</b> ${oscOrigem(o)}</td><td>${dataBR(o.data)}</td>
       <td>${esc(nome(o))}${o.pessoa_id ? '' : ' <span class="tag" title="Cliente não ligado ao cadastro">sem cadastro</span>'}</td><td style="font-size:12px">${esc(o.responsavel || '')}</td><td>${esc(o.situacao || '')}</td><td style="text-align:right">${R$(o.total || 0)}</td></tr>`).join('')
       || '<tr><td colspan="6" class="vazio">Nenhuma OS encontrada.</td></tr>'}</tbody></table></div>
     ${totalL > l.length ? `<p class="muted" style="font-size:12px">Mostrando as ${l.length} mais recentes de ${totalL.toLocaleString('pt-BR')} OS — pesquise ou use os filtros para achar os outros. (O Relatório e o Excel saem com todos.) <button class="btn peq" id="listaMais">Mostrar mais ${Math.min(200, totalL - l.length)}</button></p>` : ''}</div>`;
   if($('#listaMais')) $('#listaMais').onclick = () => { f.lim = l.length + 200; telaOSCigam(); };
-  ligaBarra(null);
+  ligaBarra(oscNova);
+  { const vi = $('#vInat'); if(vi) vi.closest('label').remove(); }   // 17/12 (Júlio): "mostrar inativos" não faz sentido nas OS
   $('#oscAno').onchange = e => { f.ano = e.target.value; telaOSCigam(); };
   let t; $('#oscSerie').oninput = e => { clearTimeout(t); t = setTimeout(() => { f.serie = e.target.value; telaOSCigam().then(() => { const i = $('#oscSerie'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }); }, 400); };
   document.querySelectorAll('[data-osc]').forEach(tr => tr.onclick = () => verOSCigam(+tr.dataset.osc));
-  expRegistra(async () => { const tudoL = totalL > l.length ? ((await oscPede(1000000)).data || {}).linhas || l : l; return [expCols('Ordens de serviço', [['OS', o => o.numero], ['Data', o => dataBR(o.data)], ['Cliente', nome], ['Responsável', o => o.responsavel], ['Situação', o => o.situacao], ['Total', o => Number(o.total || 0)], ['Conferir', o => o.conferir]], tudoL)]; });
+  expRegistra(async () => { const tudoL = totalL > l.length ? ((await oscPede(1000000)).data || {}).linhas || l : l; return [expCols('Ordens de serviço', [['OS', o => o.numero], ['Data', o => dataBR(o.data)], ['Cliente', nome], ['Responsável', o => o.responsavel], ['Situação', o => o.situacao], ['Total', o => Number(o.total || 0)], ['Origem', o => o.origem === 'app' ? 'Serviços' : o.origem === 'erp' ? 'ERP' : 'CIGAM']], tudoL)]; });
 }
+// ---------- Nova OS (número pela mesma numeração do Cadastros e OS: continua a do CIGAM) ----------
+async function oscNova(){
+  if(!oscEdita()) return;
+  abrirPainel(`<div class="cab"><h2>Nova ordem de serviço</h2><button class="btn peq" style="margin-left:auto" data-fechar>Fechar</button></div>
+    <div class="card"><div class="grade"><div class="campo largo"><span>Cliente (empresa do cadastro)</span><div id="oscNCli"></div></div>
+      <div class="campo"><span>Data</span><input type="date" id="oscNData" value="${hojeISO()}"></div>
+      <div class="campo"><span>Tipo de OS</span><select id="oscNTipo">${OSC_TIPOS.map(x => `<option>${esc(x)}</option>`).join('')}</select></div>
+      <div class="campo largo"><span>Equipamento / serviço</span><input id="oscNEq" placeholder="ex.: GRUNDFOS SCALA2 3-45, manutenção preventiva…"></div>
+      <div class="campo largo"><span>Reclamado (o que o cliente pediu)</span><textarea id="oscNRec" rows="2"></textarea></div></div>
+      <p class="muted" style="font-size:12px">O número sai na hora de criar, na sequência das OS (a mesma do CIGAM e do Cadastros e OS).</p>
+      <div style="text-align:right"><button class="btn pri" id="oscNOk">Criar OS</button></div></div>`);
+  const pega = pickEmpresa($('#oscNCli'), '', () => {});
+  $('#oscNOk').onclick = async () => {
+    const pid = pega(); if(!pid) return aviso('Falta o cliente', 'Escolha a empresa do cadastro.');
+    $('#oscNOk').disabled = true;
+    try{
+      const n = await exec(sb.rpc('os_nova', { p_pessoa: pid, p_data: $('#oscNData').value || null, p_tipo: $('#oscNTipo').value, p_equipamento: $('#oscNEq').value.trim(), p_reclamado: $('#oscNRec').value.trim() }));
+      toast('OS ' + n + ' criada.'); fecharPainel(); ST.busca = ''; await telaOSCigam(); verOSCigam(+n);
+    }catch(e){ $('#oscNOk').disabled = false; }
+  };
+}
+// ---------- ficha da OS ----------
 async function verOSCigam(numero){
   const [o, it, sv, mt] = await Promise.all([sb.from('os_cigam').select('*').eq('numero', numero).maybeSingle(), sb.from('os_cigam_itens').select('*').eq('os_numero', numero).order('item'),
-    sb.from('os_cigam_servicos').select('*').eq('os_numero', numero).order('inicio'), sb.from('os_cigam_materiais').select('*').eq('os_numero', numero).order('id')]);
+    sb.from('os_cigam_servicos').select('*').eq('os_numero', numero).order('inicio').order('id'), sb.from('os_cigam_materiais').select('*').eq('os_numero', numero).order('id')]);
   const O = o.data; if(!O) return aviso('OS não encontrada', '');
-  const pe = pessoa(O.pessoa_id), hora = v => v ? String(v).slice(11, 16) : '', dia = v => v ? dataBR(String(v).slice(0, 10)) : '';
+  const ed = oscEdita(), itens = it.data || [], servs = sv.data || [], mats = mt.data || [];
+  const pe = pessoa(O.pessoa_id), hora = v => v ? String(v).slice(11, 16) : '', dia = v => v ? String(v).slice(0, 10) : '';
   const lin = (rot, val) => val || val === 0 ? `<div class="campo"><span>${rot}</span><b style="font-weight:500">${val}</b></div>` : '';
-  const blocos = (it.data || []).map(i => { const S = (sv.data || []).filter(s => s.item === i.item), M = (mt.data || []).filter(m => m.item === i.item);
-    return `<div class="card"><h3 style="margin:0 0 8px">Item ${i.item} · ${esc(i.descricao || '')}</h3><div class="grade">
-      ${lin('Nº de série', esc(i.serie || ''))}${lin('Cód. produto', esc(i.cod_produto || ''))}${lin('Solicitada em', dataBR(i.data_solicitada))}${lin('Programada para', dataBR(i.data_programada))}
-      ${lin('Prioridade', esc(i.prioridade || ''))}${lin('Local', esc(i.local || ''))}${lin('Tipo de OS', esc(i.tipo_os || ''))}${lin('Situação do item', esc(i.situacao || ''))}${lin('Concluído em', dataBR(i.data_conclusao))}
-      ${i.reclamado ? `<div class="campo largo"><span>Reclamado</span><div>${esc(i.reclamado)}</div></div>` : ''}${i.solucao ? `<div class="campo largo"><span>Solução</span><div>${esc(i.solucao)}</div></div>` : ''}
-      ${i.observacao ? `<div class="campo largo"><span>Observação</span><div>${esc(i.observacao)}</div></div>` : ''}</div>
-      ${S.length ? `<h4 style="margin:12px 0 4px;font-size:13px">Serviços executados</h4><div style="overflow-x:auto"><table class="reg"><thead><tr><th>Atividade</th><th>Técnico</th><th>Data</th><th>Horário</th><th style="text-align:right">Valor</th><th>Faturar</th></tr></thead><tbody>
-        ${S.map(s => `<tr><td>${esc(s.atividade || '')}</td><td>${esc(s.tecnico || '')}</td><td>${dia(s.inicio)}</td><td>${hora(s.inicio)}–${hora(s.fim)}</td><td style="text-align:right">${R$(s.total || 0)}</td><td>${s.faturar ? 'sim' : 'não'}</td></tr>`).join('')}</tbody></table></div>` : ''}
-      ${M.length ? `<h4 style="margin:12px 0 4px;font-size:13px">Materiais utilizados</h4><div style="overflow-x:auto"><table class="reg"><thead><tr><th>Código</th><th>Material</th><th style="text-align:right">Quant.</th><th style="text-align:right">Unitário</th><th style="text-align:right">Total</th></tr></thead><tbody>
-        ${M.map(m => `<tr><td>${esc(m.codigo || '')}</td><td>${esc(m.descricao || '')}</td><td style="text-align:right">${Number(m.quantidade || 0).toLocaleString('pt-BR')}</td><td style="text-align:right">${R$(m.valor_unitario || 0)}</td><td style="text-align:right">${R$(m.total || 0)}</td></tr>`).join('')}</tbody></table></div>` : ''}
-      ${i.fonte === 'cigam' && !Number(i.total) ? '<p class="muted" style="margin:8px 0 0;font-size:12px">Item sem os valores (veio só da lista de OS).</p>' : ''}<p style="text-align:right;margin:8px 0 0;font-size:13px${i.fonte === 'cigam' && !Number(i.total) ? ';display:none' : ''}">Peças ${R$(i.total_pecas || 0)} · Mão de obra ${R$(i.total_mao_obra || 0)}${Number(i.desconto) ? ' · Desconto ' + R$(i.desconto) : ''} · <b>Total do item ${R$(i.total || 0)}</b></p></div>`; }).join('');
-  abrirPainel(`<div class="cab"><h2>OS ${O.numero}</h2><span class="tag">${esc(O.situacao || '')}</span><button class="btn peq" style="margin-left:auto" data-fechar>Fechar</button></div>
+  const num = v => v == null || v === '' ? '' : String(Number(v).toFixed(2)).replace('.', ',');
+  const inp = (cls, val, extra = '') => `<input class="${cls}" value="${esc(val == null ? '' : val)}" ${extra}>`;
+  const opts = (lista, atual) => [...new Set([...(atual ? [atual] : []), ...lista])].map(x => `<option ${x === atual ? 'selected' : ''}>${esc(x)}</option>`).join('');
+  const doApp = i => i.fonte === 'app';
+  // linha de serviço (editável)
+  const svLinha = (s, app) => `<tr data-sv="${s.id || ''}" data-app="${app ? 1 : ''}" data-ref="${esc(s.app_ref || '')}">
+      <td>${app ? esc(s.atividade || '') : `<input class="svAtiv" list="oscAtivL" value="${esc(s.atividade || '')}" style="min-width:200px">`}</td>
+      <td>${app ? esc(s.tecnico || '') : `<input class="svTec" list="oscTecL" value="${esc(s.tecnico || '')}" style="max-width:130px">`}</td>
+      <td>${app ? esc(dataBR(dia(s.inicio))) : `<input type="date" class="svDia" value="${dia(s.inicio)}">`}</td>
+      <td style="white-space:nowrap">${app ? hora(s.inicio) + '–' + hora(s.fim) : `<input type="time" class="svIni" value="${hora(s.inicio)}" style="max-width:96px">–<input type="time" class="svFim" value="${hora(s.fim)}" style="max-width:96px">`}</td>
+      <td>${app ? `<span class="muted" style="font-size:11px">no item</span>` : `<input class="svVal" inputmode="decimal" value="${num(s.total)}" style="max-width:100px;text-align:right">`}</td>
+      <td style="text-align:center">${app ? (s.faturar ? 'sim' : 'não') : `<input type="checkbox" class="svFat" ${s.faturar ? 'checked' : ''}>`}</td>
+      <td><input class="svCom" inputmode="decimal" placeholder="R$ 0,00" value="${num(s.comissao_valor)}" style="max-width:100px;text-align:right">${s.comissao_pct ? `<div class="muted" style="font-size:11px">CIGAM: ${String(s.comissao_pct).replace('.', ',')}%</div>` : ''}</td>
+      <td style="text-align:center"><input type="checkbox" class="svComAt" ${s.comissao_ativa ? 'checked' : ''}></td>
+      <td>${app ? '' : '<button type="button" class="btn peq svTira" title="Tirar este serviço">✕</button>'}</td></tr>`;
+  const svLeitura = s => `<tr><td>${esc(s.atividade || '')}</td><td>${esc(s.tecnico || '')}</td><td>${esc(dataBR(dia(s.inicio)))}</td><td>${hora(s.inicio)}–${hora(s.fim)}</td><td style="text-align:right">${R$(s.total || 0)}</td><td>${s.faturar ? 'sim' : 'não'}</td>
+      <td style="text-align:right">${s.comissao_valor ? R$(s.comissao_valor) : s.comissao_pct ? String(s.comissao_pct).replace('.', ',') + '%' : ''}</td><td>${s.comissao_valor ? (s.comissao_ativa ? 'ativa' : 'desligada') : ''}</td></tr>`;
+  const itemHtml = i => { const S = servs.filter(s => s.item === i.item), M = mats.filter(m => m.item === i.item), app = doApp(i);
+    const cab = `<h3 style="margin:0 0 8px">Item ${i.item}${app ? ' <span class="tag" title="Linha que veio de Serviços → Cadastros e OS">Serviços</span>' : ''}</h3>`;
+    const corpo = !ed ? `<div class="grade">${lin('Equipamento / serviço', esc(i.descricao || ''))}${lin('Nº de série', esc(i.serie || ''))}${lin('Cód. produto', esc(i.cod_produto || ''))}${lin('Tipo de OS', esc(i.tipo_os || ''))}
+        ${lin('Solicitada em', dataBR(i.data_solicitada))}${lin('Situação do item', esc(i.situacao || ''))}${lin('Concluído em', dataBR(i.data_conclusao))}
+        ${i.reclamado ? `<div class="campo largo"><span>Reclamado</span><div>${esc(i.reclamado)}</div></div>` : ''}${i.solucao ? `<div class="campo largo"><span>Solução</span><div>${esc(i.solucao)}</div></div>` : ''}
+        ${i.observacao ? `<div class="campo largo"><span>Observação</span><div>${esc(i.observacao)}</div></div>` : ''}</div>`
+      : `<div class="grade">
+        <div class="campo largo"><span>Equipamento / serviço</span>${inp('itDesc', i.descricao)}</div>
+        <div class="campo"><span>Nº de série</span>${inp('itSerie', i.serie)}</div>
+        <div class="campo"><span>Cód. produto</span>${inp('itCod', i.cod_produto, app ? 'disabled' : '')}</div>
+        <div class="campo"><span>Tipo de OS</span><select class="itTipo"><option value="">—</option>${opts(OSC_TIPOS, i.tipo_os)}</select></div>
+        <div class="campo"><span>Situação do item</span>${app ? `<b style="font-weight:500">${esc(i.situacao || '')}</b>` : `<select class="itSit"><option value="">—</option>${opts(OSC_SIT, i.situacao)}</select>`}</div>
+        <div class="campo"><span>Solicitada em</span><input type="date" class="itDSol" value="${i.data_solicitada || ''}" ${app ? 'disabled' : ''}></div>
+        <div class="campo"><span>Concluído em</span><input type="date" class="itDCon" value="${i.data_conclusao || ''}" ${app ? 'disabled' : ''}></div>
+        <div class="campo largo"><span>Reclamado</span><textarea class="itRec" rows="2" ${app ? 'disabled' : ''}>${esc(i.reclamado || '')}</textarea></div>
+        <div class="campo largo"><span>Solução</span><textarea class="itSol" rows="2">${esc(i.solucao || '')}</textarea></div></div>`;
+    const tabS = ed ? `<h4 style="margin:12px 0 4px;font-size:13px">Serviços executados e comissão</h4><div style="overflow-x:auto"><table class="reg"><thead><tr><th>Atividade</th><th>Técnico</th><th>Data</th><th>Horário</th><th>Valor</th><th>Faturar</th><th>Comissão</th><th>Ativa</th><th></th></tr></thead>
+          <tbody class="svCorpo">${S.map(s => svLinha(s, app)).join('')}</tbody></table></div>${app ? '' : '<button type="button" class="btn peq svMais" style="margin-top:6px">+ Serviço</button>'}`
+      : S.length ? `<h4 style="margin:12px 0 4px;font-size:13px">Serviços executados</h4><div style="overflow-x:auto"><table class="reg"><thead><tr><th>Atividade</th><th>Técnico</th><th>Data</th><th>Horário</th><th style="text-align:right">Valor</th><th>Faturar</th><th style="text-align:right">Comissão</th><th></th></tr></thead><tbody>${S.map(svLeitura).join('')}</tbody></table></div>` : '';
+    const tabM = M.length ? `<h4 style="margin:12px 0 4px;font-size:13px">Materiais utilizados</h4><div style="overflow-x:auto"><table class="reg"><thead><tr><th>Código</th><th>Material</th><th style="text-align:right">Quant.</th><th style="text-align:right">Unitário</th><th style="text-align:right">Total</th></tr></thead><tbody>
+        ${M.map(m => `<tr><td>${esc(m.codigo || '')}</td><td>${esc(m.descricao || '')}</td><td style="text-align:right">${Number(m.quantidade || 0).toLocaleString('pt-BR')}</td><td style="text-align:right">${R$(m.valor_unitario || 0)}</td><td style="text-align:right">${R$(m.total || 0)}</td></tr>`).join('')}</tbody></table></div>` : '';
+    const tot = ed ? `<div style="display:flex;gap:10px;justify-content:flex-end;align-items:center;flex-wrap:wrap;margin-top:8px;font-size:13px">
+        ${app ? '' : `<label>Peças ${inp('itPec', num(i.total_pecas), 'inputmode="decimal" style="max-width:100px;text-align:right"')}</label>`}
+        <label>${app ? 'Valor do serviço' : 'Mão de obra'} ${inp('itMO', num(app ? i.total : i.total_mao_obra), 'inputmode="decimal" style="max-width:100px;text-align:right"')}</label>
+        ${app ? '' : `<label>Desconto ${inp('itDes', num(i.desconto), 'inputmode="decimal" style="max-width:100px;text-align:right"')}</label>`}
+        <b class="itTot">Total do item ${R$(i.total || 0)}</b></div>`
+      : `<p style="text-align:right;margin:8px 0 0;font-size:13px${i.fonte === 'cigam' && !Number(i.total) ? ';display:none' : ''}">Peças ${R$(i.total_pecas || 0)} · Mão de obra ${R$(i.total_mao_obra || 0)}${Number(i.desconto) ? ' · Desconto ' + R$(i.desconto) : ''} · <b>Total do item ${R$(i.total || 0)}</b></p>`;
+    const semVal = i.fonte === 'cigam' && !Number(i.total) ? `<p class="muted" style="margin:8px 0 0;font-size:12px">Item sem os valores (veio só da lista de OS do CIGAM)${ed ? ': preencha peças e mão de obra se souber.' : '.'}</p>` : '';
+    return `<div class="card oscItem" data-it="${i.id}" data-app="${app ? 1 : ''}" data-ref="${esc(i.app_ref || '')}">${cab}${corpo}${tabS}${tabM}${semVal}${tot}${app && ed ? '<p class="muted" style="font-size:11px;margin:6px 0 0">Esta linha veio de Serviços → Cadastros e OS: técnicos, data e horário mudam lá. Equipamento, série, tipo, solução, valor e comissão podem ser alterados aqui (vão para o app).</p>' : ''}</div>`; };
+  const tecs = [...new Set(servs.map(s => s.tecnico).filter(Boolean).concat(['BERNARDO', 'PAULO', 'PEDRO', 'ALDIR', 'ADAO', 'RICARDO']))];
+  abrirPainel(`<div class="cab"><h2>OS ${O.numero}</h2>${oscOrigem(O)}<span class="tag">${esc(O.situacao || '')}</span><button class="btn peq" style="margin-left:auto" data-fechar>Fechar</button></div>
+    <datalist id="oscAtivL">${OSC_ATIV.map(a => `<option value="${esc(a[0])}">`).join('')}</datalist><datalist id="oscTecL">${tecs.map(t => `<option value="${esc(t)}">`).join('')}</datalist>
     <div class="card"><div class="grade">
-      <div class="campo largo"><span>Cliente</span><b style="font-size:15px">${esc(pe ? pe.nome : O.cliente_nome || '')}</b><span>${pe ? `<a href="#" id="oscEmp">abrir a empresa</a>` : 'não ligado ao cadastro'}${pe && O.cliente_nome && norm(O.cliente_nome) !== norm(pe.nome) ? ' · na OS: ' + esc(O.cliente_nome) : ''}</span></div>
-      ${lin('Data', dataBR(O.data))}${lin('Responsável', esc(O.responsavel || ''))}${lin('Endereço', esc(O.endereco || ''))}${lin('Telefone', esc(O.telefone || ''))}
-      ${O.conferir ? `<div class="campo largo"><span style="color:var(--amar)">⚠ Conferir</span><b style="font-weight:500">${esc(O.conferir)}</b></div>` : ''}
-      ${lin('Total da OS', `<span style="color:var(--verm);font-weight:700">${R$(O.total || 0)}</span>`)}${Number(O.desconto_total) ? lin('Desconto total', R$(O.desconto_total)) : ''}</div>
+      <div class="campo largo"><span>Cliente</span>${ed && O.origem !== 'app' ? '<div id="oscCli"></div>' : `<b style="font-size:15px">${esc(pe ? pe.nome : O.cliente_nome || '')}</b><span>${pe ? `<a href="#" id="oscEmp">abrir a empresa</a>` : 'não ligado ao cadastro'}${pe && O.cliente_nome && norm(O.cliente_nome) !== norm(pe.nome) ? ' · na OS: ' + esc(O.cliente_nome) : ''}</span>`}</div>
+      ${ed && O.origem !== 'app' ? `<div class="campo"><span>Data</span><input type="date" id="oscData" value="${O.data || ''}"></div><div class="campo"><span>Situação</span><select id="oscSit"><option value="">—</option>${opts(OSC_SIT, O.situacao)}</select></div>` : lin('Data', dataBR(O.data))}
+      ${lin('Responsável', esc(O.responsavel || ''))}${lin('Endereço', esc(O.endereco || ''))}${lin('Telefone', esc(O.telefone || ''))}
+      ${ed && O.origem !== 'app' ? `<div class="campo largo"><span>Observação</span><textarea id="oscObs" rows="2">${esc(O.observacao || '')}</textarea></div>` : (O.observacao ? `<div class="campo largo"><span>Observação</span><div>${esc(O.observacao)}</div></div>` : '')}
+      ${lin('Total da OS', `<span id="oscTotal" style="color:var(--verm);font-weight:700">${R$(O.total || 0)}</span>`)}${Number(O.desconto_total) ? lin('Desconto total', R$(O.desconto_total)) : ''}</div>
+      ${O.origem === 'app' ? '<p class="muted" style="font-size:12px;margin:8px 0 0">OS gerada em Serviços → Cadastros e OS: cobrar / não cobrar e o valor cobrado são decididos lá (vão para o Financeiro de Serviços).</p>' : ''}
       ${O.pdf_arquivo ? `<p class="muted" style="font-size:11px;margin:8px 0 0">Documento: ${esc(O.pdf_arquivo)}</p>` : ''}</div>
-    ${blocos || '<div class="card"><p class="muted">Sem itens lidos do PDF.</p></div>'}`);
-  $('#folha').style.width = 'min(960px,100%)';
+    <div id="oscItens">${itens.map(itemHtml).join('') || '<div class="card"><p class="muted">Sem itens.</p></div>'}</div>
+    ${ed ? `<div style="display:flex;gap:8px;justify-content:space-between;margin:6px 0 20px">${O.origem !== 'app' ? '<button class="btn" id="oscItMais">+ Item</button>' : '<span></span>'}<button class="btn pri" id="oscSalvar">Salvar alterações</button></div>` : ''}`);
+  $('#folha').style.width = 'min(1100px,100%)';
   if($('#oscEmp')) $('#oscEmp').onclick = e => { e.preventDefault(); fecharPainel(); formPessoa(pe); };
+  if(!ed) return;
+  const pegaCli = $('#oscCli') ? pickEmpresa($('#oscCli'), O.pessoa_id || '', () => {}) : null;
+  const vnum = t => { const x = String(t == null ? '' : t).trim().replace(/[R$\s]/g, ''); if(!x) return null; const n = Number(x.indexOf(',') >= 0 ? x.replace(/\./g, '').replace(',', '.') : x); return isFinite(n) ? Math.round(n * 100) / 100 : null; };
+  const liga = () => {
+    document.querySelectorAll('.oscItem').forEach(c => {
+      const recalc = () => { if(c.dataset.app) return; const t = (vnum(c.querySelector('.itPec').value) || 0) + (vnum(c.querySelector('.itMO').value) || 0) - (vnum(c.querySelector('.itDes').value) || 0);
+        c.querySelector('.itTot').textContent = 'Total do item ' + R$(t); };
+      c.querySelectorAll('.itPec,.itMO,.itDes').forEach(x => x.oninput = recalc);
+      const mais = c.querySelector('.svMais'); if(mais) mais.onclick = () => { c.querySelector('.svCorpo').insertAdjacentHTML('beforeend', svLinha({ inicio: (c.querySelector('.itDCon') || {}).value || hojeISO() }, false)); liga(); };
+      c.querySelectorAll('.svTira').forEach(b => b.onclick = () => { const tr = b.closest('tr'); if(tr.dataset.sv) tr.dataset.tirar = '1', tr.style.display = 'none'; else tr.remove(); });
+      c.querySelectorAll('.svAtiv').forEach(x => x.onchange = () => { const a = OSC_ATIV.find(z => z[0] === x.value), v = x.closest('tr').querySelector('.svVal'); if(a && a[1] && v && !v.value) v.value = num(a[1]); });
+    });
+  };
+  liga();
+  if($('#oscItMais')) $('#oscItMais').onclick = () => { const prox = Math.max(0, ...[...document.querySelectorAll('.oscItem h3')].map(h => +(/Item (\d+)/.exec(h.textContent) || [0, 0])[1])) + 1;
+    $('#oscItens').insertAdjacentHTML('beforeend', itemHtml({ id: '', item: prox, data_solicitada: hojeISO(), situacao: 'Ativa', fonte: 'erp' })); liga(); };
+  $('#oscSalvar').onclick = async () => {
+    const bt = $('#oscSalvar'); bt.disabled = true;
+    try{
+      const ts = (d, h) => d ? d + 'T' + (h || '00:00') + ':00' : null;
+      if(O.origem !== 'app'){
+        await exec(sb.from('os_cigam').update({ pessoa_id: pegaCli ? pegaCli() || null : O.pessoa_id, data: $('#oscData').value || null, situacao: $('#oscSit').value || null,
+          observacao: $('#oscObs').value.trim() || null, atualizado_em: new Date().toISOString(), atualizado_por: ST.eu && ST.eu.id || null }).eq('numero', numero));
+      }
+      for(const c of document.querySelectorAll('.oscItem')){
+        const q = s => c.querySelector(s), app = !!c.dataset.app;
+        if(app){   // linha do app: vai para o app (o banco refaz esta listagem)
+          const com = [...c.querySelectorAll('tr[data-sv]')].map(tr => ({ tecnico: tr.children[1].textContent.trim(), valor: vnum(tr.querySelector('.svCom').value), ativo: tr.querySelector('.svComAt').checked }));
+          await exec(sb.rpc('os_app_alterar_linha', { p_numero: numero, p_ref: c.dataset.ref, p_campos: { equipamento: q('.itDesc').value.trim(), serie: q('.itSerie').value.trim(), tipoOS: q('.itTipo').value, solucao: q('.itSol').value.trim(), valorServico: vnum(q('.itMO').value), comissoes: com } }));
+          continue;
+        }
+        const pec = vnum(q('.itPec').value) || 0, mo = vnum(q('.itMO').value) || 0, des = vnum(q('.itDes').value) || 0;
+        const reg = { os_numero: numero, item: +(/Item (\d+)/.exec(q('h3').textContent) || [0, 0])[1], descricao: q('.itDesc').value.trim() || null, serie: q('.itSerie').value.trim() || null, cod_produto: q('.itCod').value.trim() || null,
+          tipo_os: q('.itTipo').value || null, situacao: q('.itSit').value || null, data_solicitada: q('.itDSol').value || null, data_conclusao: q('.itDCon').value || null,
+          reclamado: q('.itRec').value.trim() || null, solucao: q('.itSol').value.trim() || null, total_pecas: pec, total_mao_obra: mo, desconto: des, total: Math.round((pec + mo - des) * 100) / 100 };
+        if(c.dataset.it) await exec(sb.from('os_cigam_itens').update(reg).eq('id', c.dataset.it)); else await exec(sb.from('os_cigam_itens').insert(Object.assign(reg, { fonte: 'erp' })));
+        for(const tr of c.querySelectorAll('tr[data-sv]')){
+          const g = s => tr.querySelector(s);
+          if(tr.dataset.tirar){ await exec(sb.from('os_cigam_servicos').delete().eq('id', tr.dataset.sv)); continue; }
+          const s = { os_numero: numero, item: reg.item, atividade: g('.svAtiv').value.trim() || null, tecnico: g('.svTec').value.trim() || null, inicio: ts(g('.svDia').value, g('.svIni').value), fim: ts(g('.svDia').value, g('.svFim').value),
+            total: vnum(g('.svVal').value) || 0, valor_unitario: vnum(g('.svVal').value), faturar: g('.svFat').checked, comissao_valor: vnum(g('.svCom').value), comissao_ativa: g('.svComAt').checked && (vnum(g('.svCom').value) || 0) > 0 };
+          if(!s.atividade && !s.tecnico && !s.total) continue;
+          if(tr.dataset.sv) await exec(sb.from('os_cigam_servicos').update(s).eq('id', tr.dataset.sv)); else await exec(sb.from('os_cigam_servicos').insert(s));
+        }
+      }
+      await exec(sb.rpc('os_recalcular_total', { p_numero: numero }), 'OS ' + numero + ' salva.');
+      await verOSCigam(numero); if(ST.aba === 'os_cigam') telaOSCigam();
+    }catch(e){ console.error(e); bt.disabled = false; }
+  };
 }
 Object.assign(TELAS, { os_cigam: telaOSCigam });
 

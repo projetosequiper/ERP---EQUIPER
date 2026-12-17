@@ -15443,7 +15443,7 @@ function renderOS(){
             <label>Número de OS</label>
             <input type="text" data-osnumero="${s.id}" value="${escapeHtml(osNumeroRascunho[s.id] !== undefined ? osNumeroRascunho[s.id] : (s.numeroOS || ''))}" placeholder="Digite o número da ordem de serviço">
           </div>
-          ${window.OS_API ? OS_API.decHtml('a' + s.id) : ''}
+          ${window.OS_API ? OS_API.decHtml('a' + s.id, OS_API.linhaDeAtividade(s)) : ''}
           <div class="modal-actions" style="justify-content:space-between; margin-top:12px;">
             <button type="button" class="btn-ghost" data-osexcluir="${s.id}" style="color:var(--red);">Excluir</button>
             <button type="button" class="btn-primary" data-osdone="${s.id}" disabled>Cadastro/OS realizado</button>
@@ -15493,6 +15493,7 @@ function renderOS(){
           }
           if(window.OS_API && !OS_API.decValida('a' + id)){ alert('Escolha Cobrar ou Não cobrar (e informe o valor, se for cobrar).'); return; }
           const decisao = window.OS_API ? OS_API.decisaoDe('a' + id) : null; const pedido = window.OS_API ? OS_API.pedidoDe('a' + id) : null;
+          const dadosOS = window.OS_API && OS_API.dadosOS ? OS_API.dadosOS('a' + id) : null;   // 17/12: equipamento, valor do serviço e comissão
           if(window.OS_API) OS_API.decLimpar('a' + id);
           // Se for uma dupla no formato antigo (2 registros ligados por pairId), marca os dois
           // juntos — pra não sobrar um "fantasma" pendente na fila.
@@ -15509,7 +15510,7 @@ function renderOS(){
           });
           await saveServices();
           renderOS();
-          if(window.OS_API) targets.forEach((t, i) => OS_API.registrarEGravar(numero, Object.assign(OS_API.linhaDeAtividade(t), { decisao: i === 0 ? decisao : null, pedido: i === 0 ? pedido : null })).catch(err => console.error('os: atividade', err)));   // a OS reúne tudo que tem esse número
+          if(window.OS_API) targets.forEach((t, i) => OS_API.registrarEGravar(numero, Object.assign(OS_API.linhaDeAtividade(t), i === 0 && dadosOS ? dadosOS : {}, { decisao: i === 0 ? decisao : null, pedido: i === 0 ? pedido : null })).catch(err => console.error('os: atividade', err)));   // a OS reúne tudo que tem esse número
         }
       });
     });
@@ -27226,7 +27227,7 @@ function cartaoOS(q){
       <div class="mono">${linhaHorario('Montagem', q.iniciouMontagemEm, q.iniciouMontagemPor, q.montadoEm, q.montadoPor)}<br>${linhaHorario('Testes', q.iniciouTesteEm, q.iniciouTestePor, q.testadoEm, q.testadoPor)}</div></div>
     <div class="field"><label>Número de OS</label>
       <input type="text" data-qd-osnumero="${esc(q.id)}" value="${esc(valor)}" placeholder="Digite o número da ordem de serviço" autocomplete="off"></div>
-    ${window.OS_API ? OS_API.decHtml('q' + q.id) : ''}
+    ${window.OS_API ? OS_API.decHtml('q' + q.id, OS_API.linhaDeQuadro(q, nomeDoTipo(q))) : ''}
     <div class="modal-actions" style="justify-content:flex-end; margin-top:12px;">
       <button type="button" class="btn-primary" data-qd-osdone="${esc(q.id)}" disabled>Cadastro/OS realizado</button>
     </div>
@@ -27259,14 +27260,14 @@ async function concluirOS(id){
   if(!numero){ alert('Preencha o número da OS antes de marcar como feito.'); if(inp) inp.focus(); return; }
   if(q.processedForOS || etapaDe(q).id !== 'testado' || q.active === false){ aviso('Este quadro acabou de ser atualizado por outra pessoa. A lista foi atualizada.'); refrescarOS(); return; }
   if(window.OS_API && !OS_API.decValida('q' + id)){ alert('Escolha Cobrar ou Não cobrar (e informe o valor, se for cobrar).'); return; }
-  const decisao = window.OS_API ? OS_API.decisaoDe('q' + id) : null; const pedido = window.OS_API ? OS_API.pedidoDe('q' + id) : null; if(window.OS_API) OS_API.decLimpar('q' + id);
+  const decisao = window.OS_API ? OS_API.decisaoDe('q' + id) : null; const pedido = window.OS_API ? OS_API.pedidoDe('q' + id) : null; const dadosOS = window.OS_API && OS_API.dadosOS ? OS_API.dadosOS('q' + id) : null; if(window.OS_API) OS_API.decLimpar('q' + id);
   delete osRascunho[id];
   q.numeroOS = numero; q.processedForOS = true;
   q.processedForOSBy = (typeof currentManagerName !== 'undefined' && currentManagerName) || quem() || null;
   q.processedForOSAt = new Date().toISOString();
   renderListas();
   await quadrosStore.save();
-  if(window.OS_API) OS_API.registrarEGravar(numero, Object.assign(OS_API.linhaDeQuadro(q, nomeDoTipo(q)), { decisao, pedido })).catch(e => console.error('os: quadro', e));   // a OS reúne tudo que tem esse número
+  if(window.OS_API) OS_API.registrarEGravar(numero, Object.assign(OS_API.linhaDeQuadro(q, nomeDoTipo(q)), dadosOS || {}, { decisao, pedido })).catch(e => console.error('os: quadro', e));   // a OS reúne tudo que tem esse número
 }
 // Chamado no login do Gestor: carrega os quadros em segundo plano para o contador de "Cadastros e OS" já aparecer.
 function iniciar(){ garantirCarregado().then(() => renderListas()).catch(e => console.error('quadros: falha ao carregar', e)); }
@@ -27515,7 +27516,7 @@ function cartao(eq){
     ${eq.orcamentoNumero ? `<div class="field"><label>Orçamento</label><div>nº ${esc(eq.orcamentoNumero)}</div></div>` : ''}
     <div class="field"><label>Número de OS</label>
       <input type="text" data-osof-numero="${esc(eq.id)}" value="${esc(valor)}" placeholder="Digite o número da ordem de serviço" autocomplete="off"></div>
-    ${window.OS_API ? OS_API.decHtml('e' + eq.id) : ''}
+    ${window.OS_API ? OS_API.decHtml('e' + eq.id, OS_API.linhaDeEquipamento(eq)) : ''}
     <div class="modal-actions" style="justify-content:flex-end; margin-top:12px;"><button type="button" class="btn-primary" data-osof-feito="${esc(eq.id)}" disabled>Cadastro/OS realizado</button></div>
   </div>`;
 }
@@ -27545,7 +27546,7 @@ async function concluir(id){
   if(!numero){ alert('Preencha o número da OS antes de marcar como feito.'); if(inp) inp.focus(); return; }
   if(eq.processedForOS || !naFila(eq)){ try{ avisoNaoBloqueante('Este equipamento acabou de ser atualizado por outra pessoa. A lista foi atualizada.', 5000); }catch(e){} refrescar(); return; }
   if(window.OS_API && !OS_API.decValida('e' + id)){ alert('Escolha Cobrar ou Não cobrar (e informe o valor, se for cobrar).'); return; }
-  const decisao = window.OS_API ? OS_API.decisaoDe('e' + id) : null; const pedido = window.OS_API ? OS_API.pedidoDe('e' + id) : null; if(window.OS_API) OS_API.decLimpar('e' + id);
+  const decisao = window.OS_API ? OS_API.decisaoDe('e' + id) : null; const pedido = window.OS_API ? OS_API.pedidoDe('e' + id) : null; const dadosOS = window.OS_API && OS_API.dadosOS ? OS_API.dadosOS('e' + id) : null; if(window.OS_API) OS_API.decLimpar('e' + id);
   delete osRascunho[id];
   eq.numeroOS = numero; eq.processedForOS = true;
   eq.processedForOSBy = (typeof currentManagerName !== 'undefined' && currentManagerName) || (typeof currentActingName === 'function' && currentActingName()) || null;
@@ -27553,7 +27554,7 @@ async function concluir(id){
   if(!eq.osFila) eq.osFila = eq.testeCompletedAt || eq.processedForOSAt;
   refrescar();
   await saveOficinaEquipamentos(true);
-  if(window.OS_API) OS_API.registrarEGravar(numero, Object.assign(OS_API.linhaDeEquipamento(eq), { decisao, pedido })).catch(e => console.error('os: equipamento', e));
+  if(window.OS_API) OS_API.registrarEGravar(numero, Object.assign(OS_API.linhaDeEquipamento(eq), dadosOS || {}, { decisao, pedido })).catch(e => console.error('os: equipamento', e));
 }
 window.OSOF_API = { pendentesOS, renderAba, agendar, marcarFila };
 })();
@@ -27706,6 +27707,10 @@ function registrar(numero, item){
   const k = item.origem + '_' + String(item.refId);
   if(os.itens[k]) return { os, aviso: '' };                               // a mesma linha já estava nela (reprocessamento): não duplica
   const linha = { origem: item.origem, refId: item.refId, cliente: item.cliente || '', descricao: item.descricao || '', data: item.data || '', tecnicos: (item.tecnicos || []).filter(Boolean), inicio: item.inicio || null, fim: item.fim || null, adicionadoEm: agora, adicionadoPor: quem() || null };
+  // 17/12 (Júlio): o que vai na OS é preenchido na hora de gerar — tipo, equipamento, série, atividade, valor do serviço e comissão por técnico
+  ['tipoOS', 'equipamento', 'serie', 'atividade'].forEach(c => { if(item[c]) linha[c] = String(item[c]).trim(); });
+  if(item.valorServico != null) linha.valorServico = item.valorServico;
+  if(Array.isArray(item.comissoes) && item.comissoes.length) linha.comissoes = item.comissoes.map(c => Object.assign({}, c, { em: agora, por: quem() || null }));
   const liquidada = os.status === 'cobrar' && os.fin && (os.fin.status === 'cobrada' || os.fin.status === 'agendado' || os.fin.status === 'recebida');
   if(liquidada){
     linha.complemento = true; os.status = 'decidir'; os.complementoEm = agora;
@@ -27826,9 +27831,39 @@ function botaoComissao(box){
 // ---------- escolha Cobrar / Não cobrar dentro de cada card (atividades, quadros e Oficina) ----------
 const decRasc = {};     // chave do card → { tipo:'cobrar'|'nao_cobrar', valor:'', motivo:'' } (rascunho; sobrevive às atualizações em tempo real)
 function valorNum(t){ const x = String(t == null ? '' : t).trim().replace(/[R$\s]/g, ''); if(!x) return null; const n = Number(x.indexOf(',') >= 0 ? x.replace(/\./g, '').replace(',', '.') : x); return isFinite(n) && n > 0 ? Math.round(n * 100) / 100 : null; }
-function decHtml(k){
+// ---------- 17/12 (Júlio: "tudo isso tem que ser preenchido nesse momento em cadastros e os"): dados da OS no cartão ----------
+const OS_TIPOS = ['ASSISTENCIA TECNICA', 'MANUTENCAO PREVENTIVA', 'MANUTENCAO CORRETIVA', 'INSTALACAO EQUIPAMENTOS', 'ASSISTENCIA EM GARANTIA', 'CONSULTORIA'];
+const OS_ATIVS = [['ASSISTENCIA TECNICA - MANUTENCAO EXTERNO', 300], ['INSTALAÇAO EQUIPAMENTO', 700], ['ASSISTENCIA TECNICA - MANUTENCAO INTERNO', 300], ['HORA OFICINA', 300],
+  ['MANUTENÇAO EXTERNO - RETIRADA', 300], ['MANUTENCAO EXTERNO - REINSTALACAO', 300], ['DESLOCAMENTO', 120], ['MANUTENCAO PREVENTIVA', 0], ['VISITA TECNICA', 300]];
+const decLinha = {};    // chave do card → técnicos e equipamento da linha (para a comissão)
+function brl2(v){ return v == null || v === '' ? '' : Number(v).toFixed(2).replace('.', ','); }
+function dadosHtml(k, linha){
+  if(!temErp()) return '';
+  const d = decRasc[k] = decRasc[k] || {}; const L = linha || {}; decLinha[k] = L;
+  if(d.osEquip == null && L.origem === 'equipamento') d.osEquip = String(L.descricao || '').replace(/^Oficina — /, '');
+  if(d.osTipo == null) d.osTipo = L.origem === 'quadro' ? 'INSTALACAO EQUIPAMENTOS' : /preventiv/i.test(L.descricao || '') ? 'MANUTENCAO PREVENTIVA' : 'ASSISTENCIA TECNICA';
+  const tecs = (L.tecnicos || []).filter(Boolean), com = d.com || {};
+  return `<div class="field os-dados" data-os-dados="${esc(k)}" style="border:1px solid var(--line,#e3e3e3); border-radius:12px; padding:10px 12px; margin-bottom:12px;">
+    <label style="font-weight:700;">📋 Dados da OS</label>
+    <div class="os-dec-2"><div><label style="display:block;">Tipo de OS</label><select data-os-tipo="${esc(k)}" style="width:100%;">${OS_TIPOS.map(t => `<option ${d.osTipo === t ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></div>
+      <div><label style="display:block;">Atividade</label><select data-os-ativ="${esc(k)}" style="width:100%;"><option value="">—</option>${OS_ATIVS.map(a => `<option value="${esc(a[0])}" ${d.osAtiv === a[0] ? 'selected' : ''}>${esc(a[0])}${a[1] ? ' (R$ ' + a[1] + ')' : ''}</option>`).join('')}</select></div></div>
+    <div class="os-dec-2" style="margin-top:8px;"><div><label>Equipamento / serviço</label><input type="text" data-os-equip="${esc(k)}" value="${esc(d.osEquip || '')}" placeholder="ex.: bomba Scala2, gerador de sauna" autocomplete="off"></div>
+      <div><label>Nº de série</label><input type="text" data-os-serie="${esc(k)}" value="${esc(d.osSerie || '')}" placeholder="opcional" autocomplete="off"></div></div>
+    <div class="os-dec-2" style="margin-top:8px;"><div><label>Valor do serviço</label><input type="text" inputmode="decimal" data-os-valor="${esc(k)}" value="${esc(d.osValor || '')}" placeholder="R$ 0,00" autocomplete="off"></div><div></div></div>
+    ${tecs.length ? `<label style="margin-top:10px;">💰 Comissão (digite o valor e marque para ativar)</label>${tecs.map(t => { const c = com[t] || {}; return `<div style="display:flex; gap:10px; align-items:center; margin-top:6px;"><span style="min-width:90px;">${esc(t)}</span><input type="text" inputmode="decimal" data-os-com="${esc(k)}" data-tec="${esc(t)}" value="${esc(c.valor || '')}" placeholder="R$ 0,00" autocomplete="off" style="max-width:120px;"><label style="display:inline-flex; align-items:center; gap:6px; white-space:nowrap; margin:0;"><input type="checkbox" data-os-com-at="${esc(k)}" data-tec="${esc(t)}" ${c.ativo ? 'checked' : ''}> ativa</label></div>`; }).join('')}` : ''}
+  </div>`;
+}
+function dadosOS(k){
+  const d = decRasc[k]; if(!d) return null; const L = decLinha[k] || {}; const o = {};
+  if(d.osTipo) o.tipoOS = d.osTipo; if(d.osAtiv) o.atividade = d.osAtiv; if((d.osEquip || '').trim()) o.equipamento = d.osEquip.trim(); if((d.osSerie || '').trim()) o.serie = d.osSerie.trim();
+  const v = valorNum(d.osValor); if(v != null) o.valorServico = v;
+  const com = (L.tecnicos || []).map(t => { const c = (d.com || {})[t] || {}; const cv = valorNum(c.valor); return cv != null || c.ativo ? { tecnico: t, valor: cv, ativo: !!c.ativo && cv != null } : null; }).filter(Boolean);
+  if(com.length) o.comissoes = com;
+  return o;
+}
+function decHtml(k, linha){
   const d = decRasc[k] || {};
-  return `${numErpHtml()}<div class="field os-dec" data-dec-box="${esc(k)}"><label>Cobrança</label>
+  return `${numErpHtml()}${dadosHtml(k, linha)}<div class="field os-dec" data-dec-box="${esc(k)}"><label>Cobrança</label>
     <div class="os-dec-btns"><button type="button" class="os-dec-b ${d.tipo === 'cobrar' ? 'on-cobrar' : ''}" data-dec="cobrar" data-dec-k="${esc(k)}">💲 Cobrar</button><button type="button" class="os-dec-b ${d.tipo === 'nao_cobrar' ? 'on-nao' : ''}" data-dec="nao_cobrar" data-dec-k="${esc(k)}">🚫 Não cobrar</button></div>
     <div class="os-dec-btns" style="margin-top:8px;"><button type="button" class="os-dec-b ${d.tipo === 'aguardando' ? 'on-ag' : ''}" data-dec="aguardando" data-dec-k="${esc(k)}" title="O trabalho desta OS ainda não terminou: o registro vai para a aba OS aguardando">⏳ Não finalizado</button></div>
     <div class="os-dec-extra" data-dec-valor-wrap style="display:${d.tipo === 'cobrar' ? '' : 'none'};"><label>Valor a cobrar</label><input type="text" inputmode="decimal" data-dec-valor="${esc(k)}" value="${esc(d.valor || '')}" placeholder="R$ 0,00" autocomplete="off"></div>
@@ -27864,11 +27899,23 @@ if(!window._osDecLigado){
     box.querySelector('[data-dec-valor-wrap]').style.display = d.tipo === 'cobrar' ? '' : 'none';
     box.querySelector('[data-dec-motivo-wrap]').style.display = d.tipo === 'nao_cobrar' ? '' : 'none';
     atualizarCard(b.closest('.os-row'));
-    if(d.tipo === 'cobrar'){ const v = box.querySelector('[data-dec-valor]'); if(v && !v.value) v.focus(); }
+    if(d.tipo === 'cobrar'){ const v = box.querySelector('[data-dec-valor]'); const sv = valorNum(d.osValor);
+      if(v && !v.value && sv != null){ v.value = brl2(sv); v.dataset.doServico = '1'; d.valor = v.value; atualizarCard(b.closest('.os-row')); }   // 17/12: sugere o valor do serviço
+      if(v && !v.value) v.focus(); }
   });
   const aoDigitar = (e) => {
     const t = e.target; if(!t || !t.dataset) return;
-    if(t.dataset.decValor !== undefined){ (decRasc[t.dataset.decValor] = decRasc[t.dataset.decValor] || {}).valor = t.value; }
+    if(t.dataset.osTipo !== undefined){ (decRasc[t.dataset.osTipo] = decRasc[t.dataset.osTipo] || {}).osTipo = t.value; return; }
+    if(t.dataset.osEquip !== undefined){ (decRasc[t.dataset.osEquip] = decRasc[t.dataset.osEquip] || {}).osEquip = t.value; return; }
+    if(t.dataset.osSerie !== undefined){ (decRasc[t.dataset.osSerie] = decRasc[t.dataset.osSerie] || {}).osSerie = t.value; return; }
+    if(t.dataset.osAtiv !== undefined){ const d = decRasc[t.dataset.osAtiv] = decRasc[t.dataset.osAtiv] || {}; d.osAtiv = t.value; const a = OS_ATIVS.find(x => x[0] === t.value);
+      const vi = t.closest('[data-os-dados]').querySelector('[data-os-valor]'); if(a && a[1] && vi && !vi.value.trim()){ vi.value = brl2(a[1]); d.osValor = vi.value; } return; }
+    if(t.dataset.osValor !== undefined){ const k = t.dataset.osValor, d = decRasc[k] = decRasc[k] || {}; d.osValor = t.value;
+      const card = t.closest('.os-row'), vc = card && card.querySelector('[data-dec-valor]'); if(d.tipo === 'cobrar' && vc && (!vc.value.trim() || vc.dataset.doServico)){ vc.value = t.value; vc.dataset.doServico = '1'; d.valor = t.value; atualizarCard(card); } return; }
+    if(t.dataset.osCom !== undefined){ const d = decRasc[t.dataset.osCom] = decRasc[t.dataset.osCom] || {}; d.com = d.com || {}; (d.com[t.dataset.tec] = d.com[t.dataset.tec] || {}).valor = t.value; return; }
+    if(t.dataset.osComAt !== undefined){ const d = decRasc[t.dataset.osComAt] = decRasc[t.dataset.osComAt] || {}; d.com = d.com || {}; const c = d.com[t.dataset.tec] = d.com[t.dataset.tec] || {};
+      if(t.checked && valorNum(c.valor) == null){ t.checked = false; alert('Digite o valor da comissão antes de ativar.'); return; } c.ativo = t.checked; return; }
+    if(t.dataset.decValor !== undefined){ (decRasc[t.dataset.decValor] = decRasc[t.dataset.decValor] || {}).valor = t.value; delete t.dataset.doServico; }
     else if(t.dataset.decMotivo !== undefined){ (decRasc[t.dataset.decMotivo] = decRasc[t.dataset.decMotivo] || {}).motivo = t.value; }
     else if(t.dataset.decPednum !== undefined){ (decRasc[t.dataset.decPednum] = decRasc[t.dataset.decPednum] || {}).pedNumero = t.value; }
     else if(t.dataset.decPedval !== undefined){ (decRasc[t.dataset.decPedval] = decRasc[t.dataset.decPedval] || {}).pedValor = t.value; }
@@ -28120,7 +28167,7 @@ function abrirNaoCobrar(id){
   ov.classList.add('open');
 }
 function iniciar(){ garantirCarregado().then(renderAba).catch(e => console.error('os: falha ao carregar', e)); }
-window.OS_API = { abrirComissao, botaoComissao, comLinhas, preAba, decHtml, decisaoDe, pedidoDe, decValida, decLimpar, atualizarTodos, iniciar, renderAba, decidir, abrirMigracao, store, hist, itensDe, fmtD, fmtDH, registrarEGravar, linhaDeAtividade, linhaDeQuadro, linhaDeEquipamento, planoMigracao, executarMigracao, normalizarNumero, chaveDe, porNumero, todas, MOTIVOS, garantirCarregado, atualizarTelas };
+window.OS_API = { abrirComissao, botaoComissao, comLinhas, preAba, decHtml, dadosOS, decisaoDe, pedidoDe, decValida, decLimpar, atualizarTodos, iniciar, renderAba, decidir, abrirMigracao, store, hist, itensDe, fmtD, fmtDH, registrarEGravar, linhaDeAtividade, linhaDeQuadro, linhaDeEquipamento, planoMigracao, executarMigracao, normalizarNumero, chaveDe, porNumero, todas, MOTIVOS, garantirCarregado, atualizarTelas };
 })();
 
 
