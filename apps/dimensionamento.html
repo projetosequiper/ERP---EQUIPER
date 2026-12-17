@@ -467,6 +467,44 @@ details, details *{box-sizing:border-box}
 .rs-op span{font-size:14px}
 .rs-op em{font-style:normal;font-size:12px;color:var(--cinza-3);margin-top:4px}
 .rs-op.on em{color:var(--vermelho);font-weight:600}
+/* 17/12: reservatórios · mínimo da norma, caixas adotadas e verificação (ABNT NBR 5626:2020, 6.5.6) */
+.rs-min{margin:12px 0 0;font-size:14px;color:var(--cinza-4)}
+.rs-min b{color:var(--preto);font-variant-numeric:tabular-nums}
+.rs-cx-res{background:var(--cinza-1);border-radius:4px;padding:14px 16px;margin:0 0 12px}
+.rs-cx-cab{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:4px 16px;margin:0 0 10px}
+.rs-cx-cab>b{font-family:var(--cond);font-size:21px}
+.rs-cx-cab span{font-size:14px;color:var(--cinza-4)}
+.rs-cx-cab span b{color:var(--preto);font-variant-numeric:tabular-nums}
+.rs-cx-lin{display:grid;grid-template-columns:120px 16px minmax(160px,230px) 40px;gap:4px 10px;align-items:end;margin:0 0 8px}
+.rs-cx-vezes{text-align:center;font-weight:700;color:var(--cinza-4);padding-bottom:11px}
+.rs-cx-sug{grid-column:1/-1;margin:0;font-size:14px;color:var(--cinza-4)}
+.rs-cx-sug:empty{display:none}
+.rs-cx-pe{display:flex;flex-wrap:wrap;gap:10px 22px;align-items:end;justify-content:space-between;margin-top:6px}
+.rs-cx-pe .lnk{margin-bottom:12px}
+.rs-cx-mat{min-width:210px}
+.rs-cx-tot{margin:10px 0 0;font-size:15px;font-variant-numeric:tabular-nums}
+.rs-cx-tot:empty{display:none}
+.rs-cx-op{font:inherit;font-size:14px;font-weight:600;background:var(--branco);border:1px solid var(--cinza-3);border-radius:3px;padding:5px 10px;margin:4px 6px 0 0;cursor:pointer;font-variant-numeric:tabular-nums}
+.rs-cx-op:hover{border-color:var(--preto)}
+.rs-cx-op small{font-weight:400;color:var(--cinza-4)}
+.rs-cx-extra{margin:4px 0 0}
+.rs-inc-campos{margin:0 0 18px;padding:14px 16px;background:var(--cinza-1);border-radius:4px}
+.rs-inc-campos[hidden],.rs-inc-campos [hidden]{display:none}
+.rs-ver-t{margin-top:16px}
+.rs-ver-t small{color:var(--cinza-4)}
+.rs-ver-tot td{font-weight:700;border-top:1px solid var(--preto)}
+.rs-ver-box{margin-top:14px;border-left:4px solid var(--preto);background:var(--cinza-1);padding:12px 16px}
+.rs-ver-box.falha{border-left-color:var(--vermelho);background:#fff4f4}
+.rs-ver-box p{margin:4px 0;font-size:15px}
+.rs-ver-tit{font-family:var(--cond);font-size:21px;font-weight:700}
+.rs-ver-box.falha .rs-ver-tit{color:var(--vermelho)}
+.rs-ok{font-weight:700}
+.rs-no{font-weight:700;color:var(--vermelho)}
+.rs-av-t{font-weight:600;color:#b45309}
+.rs-av{margin:12px 0 0;padding:10px 14px;border-left:4px solid #b45309;background:#fff7ed;font-size:14px}
+.rs-crit{margin:0;padding-left:20px;font-size:15px}
+.rs-crit li{margin:0 0 6px}
+@media(max-width:560px){.rs-cx-lin{grid-template-columns:64px 10px minmax(0,1fr) auto;gap:4px 8px}.rs-cx-pe .lnk{margin-bottom:0}.rs-cx-mat{min-width:0;flex:1 1 100%}}
 
 #tela-tecnicos{max-width:900px;margin:0 auto;padding:40px 20px 60px}
 .tec-bloco{max-width:820px;margin:0 auto}
@@ -1350,7 +1388,7 @@ table.r-t{width:100%;border-collapse:collapse;font-size:8.8pt;break-inside:auto}
   <!-- ================= HIDRÁULICA · RESERVATÓRIOS ================= -->
   <section class="modulo" id="mod-res" hidden>
     <h1>Hidráulica · reservatórios</h1>
-    <p class="sub">Volume de reservação de água pelo consumo diário da edificação, com 3 dias (norma), 5 e 7 dias de reserva.</p>
+    <p class="sub">Volume de reservação de água pelo consumo diário da edificação. A norma exige no mínimo 1 dia (24 h de consumo, ABNT NBR 5626:2020, 6.5.6.2); o projeto adota 3, 5 ou 7 dias de reserva e confere as caixas adotadas.</p>
     <div class="mod-na"><label class="chave"><input type="checkbox" data-na="res"> Esta obra não terá dimensionamento de reservatórios</label>
       <p class="mod-na-msg">Marcado como <b>não se aplica</b> nesta obra. O dimensionamento não entra no relatório e aparece como “não se aplica” na área de clientes. Desmarque para voltar a dimensionar.</p></div>
     <section class="bloco-dados">
@@ -1371,8 +1409,18 @@ table.r-t{width:100%;border-collapse:collapse;font-size:8.8pt;break-inside:auto}
     <div class="params p4" id="rs-params"></div>
     <section class="etapas">
       <article class="etapa"><div class="num">1</div><div><div class="etapa-cab"><h3>Volumes</h3><span class="nbr">clique para escolher o adotado</span></div><div id="rs-res"></div></div></article>
-      <article class="etapa"><div class="num">2</div><div><div class="etapa-cab"><h3>Memorial de cálculo</h3></div><label class="chave" style="margin:0 0 10px"><input type="checkbox" id="rs-so-ad"> Mostrar só a reserva adotada no memorial e no relatório (sem as outras opções de dias)</label><div id="rs-memorial"></div></div></article>
+      <article class="etapa"><div class="num">2</div><div><div class="etapa-cab"><h3>Caixas adotadas</h3><span class="nbr">quantas caixas e de quantos litros · ABNT NBR 5626:2020, 6.5.6</span></div><div id="rs-cx"></div><div id="rs-ver"></div></div></article>
+      <article class="etapa"><div class="num">3</div><div><div class="etapa-cab"><h3>Memorial de cálculo</h3></div>
+        <label class="chave" style="margin:0 0 10px"><input type="checkbox" id="rs-so-ad"> Memorial e relatório só com os dias adotados (sem as outras opções de reserva)</label>
+        <label class="chave" style="margin:0 0 14px"><input type="checkbox" id="rs-inc"> Levar em conta o volume de incêndio (reserva de incêndio no mesmo reservatório)</label>
+        <div class="grade rs-inc-campos" id="rs-inc-campos" hidden>
+          <label class="campo c2">Volume de incêndio<span class="unid"><input id="rs-rti" type="text" inputmode="decimal" placeholder="0" autocomplete="off"><b>L</b></span></label>
+          <label class="campo c2" id="rs-rti-em-c">Fica na<select id="rs-rti-em"><option value="sup">caixa d'água superior</option><option value="cist">cisterna</option></select></label>
+          <p class="fonte c6" id="rs-inc-dica" style="margin:0"></p>
+        </div>
+        <div id="rs-memorial"></div></div></article>
     </section>
+    <datalist id="rs-cap-dl"><option value="310"><option value="500"><option value="750"><option value="1.000"><option value="1.500"><option value="2.000"><option value="3.000"><option value="5.000"><option value="10.000"><option value="15.000"><option value="20.000"></datalist>
     <section class="bloco-dados" style="margin-top:28px">
       <h2>Documento</h2>
       <div class="grade">
@@ -2296,7 +2344,7 @@ function estadoNovo(){
     cmx:{tensao:127, curva:"C", metodo:"B1", agrup:1, capac:true, smin:1.5, circs:[{nome:"C1", tipo:"mn", tensao:"", disj:"", curva:"", comp:""}], respId:"", resp:"", crea:"", doc:"", rev:"00", obs:""},
     dem:{conc:"", tipo:"res", fp:0.7, loc:1, gerador:false, gerQ:"", gerKva:"", gerDjRede:"", gerDjGer:"", gerMin:"", gerMax:"", gerObs:"", fv:false, fvKwp:"", fvLig:"entrada", hib:false, hibQ:"", hibPlacas:true, hibKw:"", hibKwh:"", hibKwp:"", quadros:[{id:"qdg", nome:"QDG", pai:"", area:"", ilum:"", aq:[], ar:[], mo:[]}], respId:"", resp:"", crea:"", doc:"", rev:"00", obs:""},
     cgl:{itens:[], uso:"", base:"", vap:"pratica", cil2:"", qtd2:"", vao2:"", fil2:"", reserva2:"", cil:"", qtdUso:"", reserva:true, vao:"", fil:"", alt:"", respId:"", resp:"", crea:"", doc:"", rev:"00", obs:""},
-    res:{linhas:[{tipo:"res50m", qtd:""}], cisterna:true, superior:true, adotado:3, soAdotado:false, respId:"", resp:"", crea:"", doc:"", rev:"00", obs:""},
+    res:{linhas:[{tipo:"res50m", qtd:""}], cisterna:true, superior:true, adotado:3, caixas:resCxNorm(), soAdotado:false, incendio:false, rti:"", rtiEm:"sup", respId:"", resp:"", crea:"", doc:"", rev:"00", obs:""},
     pis:{pool:{vol:"", temp:30}, spa:{vol:"", temp:35}, construcao:1, capa:2, vento:3, tar:15, uso:2, periodo:1, freq:2, desclas:2, escala:2, dT:0, hMaxPool:24, hMaxSpa:4, poolspa:false, bcPS:"", alvo:3, fator24:0.2,
       custos:{ele:1.2, glp:8.46, gn:9.5, diesel:6.71}, filtro:{corpo:"pool", tempo:6, aquecida:true, bc:"", nbc:1, inst:"paralelo"}, cloro:{corpo:"pool", margem:10, linha:"pro"},
       hidro:{vazBico:5, ralo:"lat50", conjuntos:[{nome:"Conjunto 1", bicos:""}]}, respId:"", resp:"", crea:"", doc:"", rev:"00", obs:""},
@@ -2353,7 +2401,7 @@ function migrar(o){
     plu:{...b.plu, ...lim(o.plu)},
     est:{...b.est, ...lim(o.est)},
     ele:{...b.ele, ...lim(o.ele)},
-    res:{...b.res, ...lim(o.res)},
+    res:(()=>{ const x = {...b.res, ...lim(o.res)}; x.caixas = resCxNorm(x.caixas); return x; })(),
     ...Object.fromEntries(["prs","aqc","rcl","drn","sau"].map(k=>{ const x = {...b[k], ...lim(o[k])}; if(!Array.isArray(x.sis)) x.sis = []; return [k, x]; })),
     cmx:{...b.cmx, ...lim(o.cmx)},
     cgl:{...b.cgl, ...lim(o.cgl)},
@@ -3739,7 +3787,7 @@ function resumo(){
   }
   if(S.modulo==="res"){
     const r = resumoResParte();
-    $("resumo").innerHTML = r ? `<span class="pilula">Reservatórios</span><span class="rotulo">${r.det}</span>` : `<span class="pilula">Reservatórios</span><span class="rotulo">informe os usuários</span>`;
+    $("resumo").innerHTML = r ? `<span class="pilula ${r.ok?"":"falha"}">Reservatórios</span><span class="rotulo">${r.det}</span>` : `<span class="pilula">Reservatórios</span><span class="rotulo">informe os usuários</span>`;
     return;
   }
   if(PIS_PARTES[S.modulo]){
@@ -7557,6 +7605,91 @@ function calcRes(){
   return res;
 }
 const litros = v => `${fmt(Math.round(v),0)} L`;
+/* 17/12: caixas adotadas e verificação do volume (ABNT NBR 5626:2020, 6.5.6): quantas caixas de quantos litros e se o total atende aos dias
+   de reserva adotados e ao mínimo de 24 h da norma. Fica fora do calcRes(), porque a conferência dos cálculos usa o resultado dele. */
+const RES_CX_NOMES = {sup:"Caixa d'água superior", cist:"Cisterna"};
+const RES_MAT = [["","Material não informado"],["pe","Polietileno"],["prfv","Fibra de vidro (PRFV)"],["inox","Aço inoxidável"],["conc","Concreto armado"]];
+const resMatNome = id => (RES_MAT.find(m=>id && m[0]===id) || ["",""])[1];
+const RES_UNIF = ["res50","res50m","resLux","resSup"];                // casas: a caixa superior pode ter compartimento único (6.5.6.5)
+const RES_OCUP = {res50:"2 pessoas por dormitório", res50m:"2 pessoas por dormitório", resLux:"2 pessoas por dormitório", resSup:"2 pessoas por dormitório",
+  ap150:"2 pessoas por dormitório", ap150m:"2 pessoas por dormitório", aloj:"1 pessoa por cama (beliche: 2)", hotel:"2 hóspedes por cama de casal e 1 por cama de solteiro"};
+const RES_CAP_SUG = [500, 1000, 1500, 2000, 3000, 5000, 10000, 15000, 20000];   // capacidades comerciais usuais (L) para a sugestão
+function resCxNorm(c){                                     // S.res.caixas = {sup:{mat, itens:[{qtd, cap}]}, cist:{…}} (sempre com uma linha)
+  const lin = l => ({qtd: l && l.qtd != null ? String(l.qtd) : "", cap: l && l.cap != null ? String(l.cap) : ""});
+  const um = x => { const itens = x && Array.isArray(x.itens) ? x.itens.map(lin) : []; return {mat: x && typeof x.mat === "string" ? x.mat : "", itens: itens.length ? itens : [lin()]}; };
+  return {sup: um(c && c.sup), cist: um(c && c.cist)};
+}
+// sugestões de caixas iguais (até 4): para cada quantidade, a menor capacidade comercial que guarda o volume; só ficam as que
+// guardam menos água que as opções com menos caixas (mais caixas só valem a pena se sobrar menos volume parado)
+function resCxSugestoes(nec, minN){
+  if(!(nec > 0)) return []; const out = [];
+  for(let n = Math.max(1, minN || 1); n <= 4; n++){
+    const c = RES_CAP_SUG.find(x=>n * x + 0.5 >= nec); if(!c) continue;
+    if(out.length && n * c >= out[out.length-1].t) continue;
+    out.push({n, c, t: n * c});
+  }
+  return out.slice(0, 3);
+}
+function calcResVer(R){
+  const A = S.res, cx = resCxNorm(A.caixas), o = R.opcoes.find(x=>x.d===num(A.adotado)) || R.opcoes[0];
+  const ambos = R.sup && R.cist, rti = A.incendio ? Math.max(0, num(A.rti)) : 0, rtiEm = ambos ? (A.rtiEm==="cist" ? "cist" : "sup") : R.sup ? "sup" : "cist";
+  const cabe = (t, v) => t + 0.5 >= v;                      // capacidade ≥ volume necessário (meio litro de folga no arredondamento)
+  const comUso = R.linhas.filter(x=>x.q>0);
+  const unifAuto = !(R.outras||[]).length && comUso.length > 0 && comUso.every(x=>RES_UNIF.includes(x.l.tipo));
+  const unif = typeof A.unifamiliar === "boolean" ? A.unifamiliar : unifAuto;
+  const partes = ["sup","cist"].filter(k=>R[k]).map(k=>{
+    const C = cx[k], itens = C.itens.map(l=>({qtd: Math.max(0, Math.round(num(l.qtd))), cap: Math.max(0, num(l.cap))})).filter(l=>l.qtd>0 && l.cap>0);
+    const cons = k==="sup" ? o.sup : o.cist, inc = rti && rtiEm===k ? rti : 0, nec = cons + inc, minN = k==="sup" && !unif ? 2 : 1;
+    const tot = itens.reduce((t,l)=>t + l.qtd*l.cap, 0), nCx = itens.reduce((t,l)=>t + l.qtd, 0);
+    return {k, nome: RES_CX_NOMES[k], frac: ambos ? (k==="sup" ? "2/5" : "3/5") : "", mat: C.mat, linhas: C.itens, itens, cons, inc, nec, tot, nCx, minN,
+      ok: itens.length ? cabe(tot, nec) : null, sugs: resCxSugestoes(nec, minN)};
+  });
+  const informado = partes.length > 0 && partes.every(p=>p.itens.length), algum = partes.some(p=>p.itens.length);
+  const tot = partes.reduce((t,p)=>t + p.tot, 0), nec = o.V + rti, Vmin = R.diario, pSup = partes.find(p=>p.k==="sup");
+  const okTot = informado ? cabe(tot, nec) : null, okMin = informado ? cabe(tot - rti, Vmin) : null;
+  const okComp = pSup && pSup.itens.length ? (unif || pSup.nCx >= 2) : null;
+  return {o, n: o.d, Vmin, rti, rtiEm, partes, informado, algum, tot, nec, okTot, okMin, okComp, unif, unifAuto,
+    autonomia: informado && R.diario > 0 ? Math.max(0, tot - rti) / R.diario : 0, multi: partes.some(p=>p.nCx >= 2), ok: !informado || (okTot && okComp !== false)};
+}
+const resCxLista = p => p.itens.map(l=>`${fmt(l.qtd)} × ${litros(l.cap)}`).join(" + ");
+// normas de produto só quando cabem: polietileno até 3.000 L (NBR 14799/14800) e fibra de vidro (NBR 13210), pelas caixas informadas
+const resNormasCx = V => ({pe: V.partes.some(p=>p.mat==="pe" && p.itens.some(l=>l.cap <= 3000)), prfv: V.partes.some(p=>p.mat==="prfv" && p.itens.length)});
+const resCxFrase = p => p.itens.map(l=>`${fmt(l.qtd)} caixa${l.qtd>1?"s":""} de ${litros(l.cap)}`).join(" e ");
+const resNecTxt = (p, V) => p.frac ? `${p.frac} de ${litros(V.o.V)}${p.inc ? ` + incêndio ${litros(p.inc)}` : ""}` : p.inc ? `${litros(p.cons)} + incêndio ${litros(p.inc)}` : `${V.n} dia${V.n>1?"s":""} de reserva`;
+// bases normativas do volume (relatório e tela): cada item com a referência da norma
+function resCriterios(R, V){
+  const linhas = R.linhas.concat(...(R.outras||[]).map(o=>o.linhas)).filter(x=>x.q>0);
+  const resid = linhas.some(x=>/^(res|ap)/.test(x.l.tipo||"") && RES_OCUP[x.l.tipo]), proprio = linhas.some(x=>x.e[6]);
+  const ocup = [...new Set(linhas.map(x=>RES_OCUP[x.l.tipo]).filter(Boolean))], pSup = V.partes.find(p=>p.k==="sup");
+  const nx = resNormasCx(V), L = [];
+  L.push(`Consumo diário: CD = Σ (número de usuários ou unidades × consumo diário por unidade), com os valores de referência da tabela de consumo predial diário da literatura técnica (Macintyre; Creder)${resid ? "; nas residências e apartamentos, consumo por pessoa conforme o padrão da edificação, igual ou superior aos valores de referência (150 L/pessoa·dia em residências e 200 L/pessoa·dia em apartamentos), a favor da segurança" : ""}${proprio ? "; os consumos informados pelo projetista têm a origem indicada nos dados de projeto" : ""}.${ocup.length ? ` População estimada pela taxa de ocupação: ${ocup.join("; ")}.` : ""}`);
+  L.push(`Reserva mínima: o volume total reservado deve atender a, no mínimo, 24 h de consumo normal da edificação (ABNT NBR 5626:2020, 6.5.6.2): V<sub>mín</sub> = CD × 1 dia = ${litros(V.Vmin)}.`);
+  L.push(`Dias de reserva: a capacidade de reservação considera a frequência e a duração das interrupções do abastecimento (6.5.6.1). Adotada reserva de ${V.n} dia${V.n>1?"s":""}: V = CD × ${V.n} = ${litros(V.o.V)}, acima do mínimo da norma.`);
+  L.push(V.n <= 3 ? `Potabilidade: o volume armazenado deve ser limitado de modo a preservar a potabilidade da água no período de detenção médio (6.5.6.3); na falta da determinação do volume máximo, a Nota de 6.5.6.3 recomenda limitar a reserva a 3 dias de consumo. A reserva de ${V.n} dia${V.n>1?"s":""} adotada respeita esse limite${V.informado ? "; as caixas apenas arredondam o volume para capacidades comerciais" : ""}.`
+    : `Potabilidade: o volume armazenado deve ser limitado de modo a preservar a potabilidade da água no período de detenção médio (6.5.6.3). A reserva de ${V.n} dias adotada ultrapassa os 3 dias de consumo citados na Nota de 6.5.6.3; por isso, devem ser previstos meios para preservar a qualidade da água armazenada.`);
+  L.push(R.sup && R.cist ? `Distribuição: com cisterna e caixa d'água superior, a capacidade total é dividida para atender ao uso normal, às interrupções do abastecimento e à manutenção (6.5.6.4): 3/5 do volume na cisterna (${litros(V.o.cist)}) e 2/5 na caixa superior (${litros(V.o.sup)}), critério usual de projeto.`
+    : R.sup ? "Distribuição: todo o volume fica na caixa d'água superior." : "Distribuição: todo o volume fica na cisterna.");
+  if(S.res.incendio) L.push(V.rti ? `Reserva de incêndio: armazenada no mesmo reservatório (${V.rtiEm==="sup" ? "caixa d'água superior" : "cisterna"}), é somada ao volume de consumo (6.5.6.2): ${litros(V.o.V)} + ${litros(V.rti)} = ${litros(V.nec)}, conforme o projeto de segurança contra incêndio.`
+    : "Reserva de incêndio: armazenada no mesmo reservatório, é somada ao volume de consumo (6.5.6.2), conforme o projeto de segurança contra incêndio.");
+  if(R.sup) L.push(V.unif ? `Compartimentos: residência unifamiliar isolada, caso em que a caixa d'água superior pode ter compartimento único (exceção de 6.5.6.5)${pSup && pSup.nCx > 1 ? `; adotadas ${pSup.nCx} caixas` : ""}.`
+    : `Compartimentos: exceto em residência unifamiliar isolada, o reservatório elevado deve ter dois ou mais compartimentos que operem de forma independente, para permitir a manutenção sem interromper a distribuição, e o menor deles deve atender à demanda de pico durante a manutenção (6.5.6.5)${pSup && pSup.itens.length ? (pSup.nCx >= 2 ? `; a caixa superior é formada por ${pSup.nCx} caixas` : "; a caixa superior adotada tem compartimento único e não atende a este item") : ""}.`);
+  if(V.multi) L.push("Caixas interligadas: a água deve circular por todas as caixas, que não podem operar apenas como vasos comunicantes (6.5.6.8), com registro para isolar cada uma na manutenção.");
+  L.push("Verificação: a capacidade nominal total das caixas adotadas deve ser igual ou maior que o volume necessário; as caixas são escolhidas entre capacidades comerciais.");
+  if(nx.pe) L.push("Caixas de polietileno de até 3.000 L conforme a ABNT NBR 14799 (requisitos e métodos de ensaio), com transporte, manuseio, instalação, operação, manutenção e limpeza conforme a ABNT NBR 14800.");
+  if(nx.prfv) L.push("Caixas de fibra de vidro conforme a ABNT NBR 13210 (reservatório de poliéster reforçado com fibra de vidro para água potável).");
+  return L;
+}
+// requisitos construtivos e de operação dos reservatórios (ABNT NBR 5626:2020, 6.5.5, 6.5.7 e 6.5.8), para o relatório
+function resRequisitos(R){
+  return ["Reservatórios opacos ou protegidos contra a incidência de luz (6.5.5.1).",
+    "Estanques, com tampa ou porta de acesso opaca e firmemente presa quando fechada, e com acesso que permita a inspeção visual e o reparo de vazamentos (6.5.5.2 e 6.5.5.3).",
+    "Abertura de acesso na cobertura protegida contra a entrada de líquidos e de água contaminada, não potável ou de origem desconhecida; aberturas nas paredes que se comunicam com o exterior protegidas contra a entrada de líquidos, poeira, insetos e outros animais (6.5.5.4 e 6.5.5.5).",
+    "Materiais resistentes à corrosão ou com proteção interna; as superfícies sem contato com a água não podem liberar substâncias solúveis nem favorecer a formação de biofilme (6.5.5.6).",
+    "Reservatórios pré-fabricados apoiados em base plana e estável, capaz de resistir aos esforços, com meio de escoar a água de eventual vazamento; as tubulações ligadas a eles não podem transmitir esforços às paredes (6.5.7.2).",
+    "Controle automático da entrada de água (torneira de boia ou equivalente) na extremidade de jusante do alimentador predial, com ajuste de nível e proteção contra refluxo (6.5.8.1).",
+    `Registro de fechamento no alimentador predial, antes e próximo do reservatório${R.sup && R.cist ? ", e na tubulação de recalque para a caixa d'água superior" : ""} (6.5.8.2).`,
+    "Nível máximo da água abaixo da geratriz inferior da tubulação de extravasão e, se houver, da tubulação de aviso (6.5.8.3)."];
+}
 const RES_POR_BASE = ["pessoa","m²","m² de área","m² de piscina","m² de jardim","refeição","aluno","funcionário","hóspede","leito","lugar","banhista","vaga","kg de roupa","unidade"];
 const RES_UNID_CHAVE = "eqp-res-unidades";
 function resUnidNorm(u){ return String(u||"").trim().replace(/\s+/g," ").replace(/\bm2\b/gi,"m²").replace(/\bm3\b/gi,"m³").replace(/^(l|litros?)\s*(\/|por)\s*/i,""); }
@@ -7604,11 +7737,75 @@ function renderRes(){
     .map(([a,b,c])=>`<div class="param"><small>${a}</small><strong>${b}</strong><em>${c}</em></div>`).join("");
   $("rs-res").innerHTML = R.erro ? `<p class="vazio">${R.erro}.</p>` : `<div class="rs-ops">${R.opcoes.map(o=>`
     <button type="button" class="rs-op ${num(A.adotado)===o.d?"on":""}" data-dias="${o.d}">
-      <small>${o.d} dias de reserva${o.d===3?" · norma":""}</small><strong>${litros(o.V)}</strong>
+      <small>${o.d} dias de reserva</small><strong>${litros(o.V)}</strong>
       ${R.sup?`<span>Caixa superior${R.cist?" (2/5)":""}: <b>${litros(o.sup)}</b></span>`:""}
       ${R.cist?`<span>Cisterna${R.sup?" (3/5)":""}: <b>${litros(o.cist)}</b></span>`:""}
-      <em>${num(A.adotado)===o.d?"adotado":"clique para adotar"}</em></button>`).join("")}</div>`;
-  $("rs-memorial").innerHTML = memorialRes(R);
+      <em>${num(A.adotado)===o.d?"adotado":"clique para adotar"}</em></button>`).join("")}</div>
+    <p class="rs-min">Mínimo da norma: 24 h de consumo = <b>${litros(R.diario)}</b> (ABNT NBR 5626:2020, 6.5.6.2). Acima de 3 dias de consumo, a norma recomenda prever meios para preservar a qualidade da água (Nota de 6.5.6.3).</p>`;
+  renderResVer(R); resIncCampos(R);
+  $("rs-memorial").innerHTML = R.erro ? "" : memorialRes(R) + `<div class="mc-bloco"><h4>Critérios e bases normativas</h4><ol class="rs-crit">${resCriterios(R, calcResVer(R)).map(t=>`<li>${t}</li>`).join("")}</ol></div>`;
+}
+// 17/12: caixas adotadas (quantidade × capacidade) da caixa superior e da cisterna; os campos só são refeitos quando muda a estrutura
+function renderResCx(){
+  const el = $("rs-cx"); if(!el) return;
+  const A = S.res; A.caixas = resCxNorm(A.caixas);
+  const ks = ["sup","cist"].filter(k=>k==="sup" ? !!A.superior : !!A.cisterna);
+  if(!ks.length){ el.innerHTML = `<p class="vazio">Marque cisterna e/ou caixa d'água superior.</p>`; return; }
+  el.innerHTML = ks.map(k=>{ const C = A.caixas[k];
+    return `<div class="rs-cx-res" data-k="${k}">
+      <div class="rs-cx-cab"><b>${RES_CX_NOMES[k]}</b><span data-cx-nec></span></div>
+      ${C.itens.map((l,i)=>`<div class="rs-cx-lin" data-i="${i}">
+        <label class="campo">Quantidade<input data-cx="qtd" type="number" min="0" step="1" inputmode="numeric" value="${esc(l.qtd)}" placeholder="0"></label>
+        <span class="rs-cx-vezes">×</span>
+        <label class="campo">Capacidade de cada caixa<span class="unid"><input data-cx="cap" type="text" inputmode="decimal" list="rs-cap-dl" value="${esc(fmtIn(l.cap))}" placeholder="1.000" autocomplete="off"><b>L</b></span></label>
+        ${C.itens.length>1 ? `<button class="x" type="button" data-cx-rm aria-label="Remover estas caixas">×</button>` : "<span></span>"}
+        <p class="rs-cx-sug" data-cx-sug></p></div>`).join("")}
+      <div class="rs-cx-pe"><button class="lnk" type="button" data-cx-add>+ caixas de outra capacidade</button>
+        <label class="campo rs-cx-mat">Material<select data-cx="mat">${RES_MAT.map(([v,t])=>`<option value="${v}" ${v===C.mat?"selected":""}>${t}</option>`).join("")}</select></label></div>
+      <p class="rs-cx-tot" data-cx-tot></p></div>`; }).join("")
+    + (A.superior ? `<div class="grade rs-cx-extra"><label class="chave c6"><input type="checkbox" id="rs-unif"> Residência unifamiliar isolada: a caixa superior pode ter um só compartimento (6.5.6.5)</label></div>` : "");
+}
+// 17/12 (Júlio): chave do volume de incêndio junto da chave dos dias adotados; desligada, o incêndio não entra na conta nem aparece no relatório
+function resIncCampos(R){
+  const A = S.res, on = !!A.incendio, ambos = !!(A.superior && A.cisterna);
+  $("rs-inc-campos").hidden = !on; $("rs-rti-em-c").hidden = !ambos;
+  if(!on) return;
+  const em = ambos ? (A.rtiEm==="cist" ? "na cisterna" : "na caixa d'água superior") : A.superior ? "na caixa d'água superior" : "na cisterna";
+  $("rs-inc-dica").innerHTML = num(A.rti) > 0
+    ? `Somado ao volume de consumo ${em} (ABNT NBR 5626:2020, 6.5.6.2)${R && !R.erro ? `: volume necessário ${litros(calcResVer(R).nec)}` : ""}. Use o volume do projeto de segurança contra incêndio.`
+    : `<span class="rs-no">Informe o volume de incêndio</span>, conforme o projeto de segurança contra incêndio. Ele é somado ao volume de consumo ${em} (6.5.6.2).`;
+}
+// conferência das caixas: necessário de cada reservatório, sugestão, total adotado e conclusão (não refaz os campos)
+function renderResVer(R){
+  const el = $("rs-ver"), box = $("rs-cx"); if(!el || !box) return;
+  if(R.erro){ box.querySelectorAll("[data-cx-nec],[data-cx-tot],[data-cx-sug]").forEach(x=>{ x.innerHTML = ""; }); el.innerHTML = ""; return; }
+  const V = calcResVer(R), u = $("rs-unif"); if(u) u.checked = V.unif;
+  V.partes.forEach(p=>{
+    const blk = box.querySelector(`.rs-cx-res[data-k="${p.k}"]`); if(!blk) return;
+    blk.querySelector("[data-cx-nec]").innerHTML = `necessário <b>${litros(p.nec)}</b> <small>(${resNecTxt(p, V)})</small>`;
+    blk.querySelector("[data-cx-tot]").innerHTML = p.itens.length
+      ? `${resCxLista(p)} = <b>${litros(p.tot)}</b> · ${p.ok ? `<span class="rs-ok">atende</span>` : `<span class="rs-no">faltam ${litros(p.nec - p.tot)}</span>`}`
+      : p.sugs.length ? `Sugestões${p.minN>1 ? " (2 compartimentos no mínimo)" : ""}: ${p.sugs.map(s=>`<button type="button" class="rs-cx-op" data-cx-usar="${s.n}|${s.c}" title="Usar ${s.n} × ${litros(s.c)}">${s.n} × ${litros(s.c)} <small>= ${litros(s.t)}</small></button>`).join(" ")}` : "";
+    blk.querySelectorAll(".rs-cx-lin").forEach(lin=>{
+      const i = +lin.dataset.i, L = p.linhas[i], s = lin.querySelector("[data-cx-sug]"); if(!s || !L) return;
+      const cap = num(L.cap); if(!(cap > 0) || Math.round(num(L.qtd)) > 0){ s.innerHTML = ""; return; }
+      const outras = p.linhas.reduce((t,x,j)=> j===i ? t : t + Math.max(0, Math.round(num(x.qtd))) * Math.max(0, num(x.cap)), 0);
+      const nOutras = p.linhas.reduce((t,x,j)=> j===i || !(num(x.cap) > 0) ? t : t + Math.max(0, Math.round(num(x.qtd))), 0);
+      const n = Math.max(Math.ceil((p.nec - outras - 0.5) / cap), p.minN - nOutras, 0);
+      s.innerHTML = n > 0 ? `Precisa de <b>${n} × ${litros(cap)}</b> <button type="button" class="lnk" data-cx-usar="${n}|" data-cx-i="${i}">usar ${n}</button>` : "As outras caixas já atendem.";
+    });
+  });
+  const tabela = `<div class="rolar"><table class="quadro rs-ver-t"><thead><tr><th>Reservatório</th><th>Caixas adotadas</th><th class="n">Capacidade</th><th class="n">Necessário</th><th>Situação</th></tr></thead><tbody>
+    ${V.partes.map(p=>`<tr><td>${p.nome}${p.mat ? `<br><small>${esc(resMatNome(p.mat))}</small>` : ""}</td><td>${p.itens.length ? resCxLista(p) : "—"}</td><td class="n">${p.itens.length ? litros(p.tot) : "—"}</td>
+      <td class="n">${litros(p.nec)}<br><small>${resNecTxt(p, V)}</small></td><td>${!p.itens.length ? `<span class="fonte">informe as caixas</span>` : p.ok ? `<span class="rs-ok">atende</span>` : V.partes.length > 1 && V.okTot ? `<span class="rs-av-t">abaixo dos ${p.frac}, o total atende</span>` : `<span class="rs-no">não atende</span>`}</td></tr>`).join("")}
+    ${V.partes.length > 1 ? `<tr class="rs-ver-tot"><td>Total</td><td>${V.algum ? `${V.partes.reduce((t,p)=>t + p.nCx, 0)} caixa${V.partes.reduce((t,p)=>t + p.nCx, 0)>1?"s":""}` : "—"}</td><td class="n">${V.algum ? litros(V.tot) : "—"}</td>
+      <td class="n">${litros(V.nec)}<br><small>${V.n} dia${V.n>1?"s":""} de reserva${V.rti ? " + incêndio" : ""}</small></td><td>${V.informado ? (V.okTot ? `<span class="rs-ok">atende</span>` : `<span class="rs-no">não atende</span>`) : ""}</td></tr>` : ""}</tbody></table></div>`;
+  const concl = !V.informado ? `Informe as caixas adotadas${V.partes.length > 1 ? " da caixa superior e da cisterna" : ""} para conferir se elas atendem aos ${V.n} dias de reserva.`
+    : V.okTot ? `As caixas adotadas somam <b>${litros(V.tot)}</b> e atendem à reserva de ${V.n} dia${V.n>1?"s":""} adotada (${litros(V.nec)}${V.rti ? `, com ${litros(V.rti)} de incêndio` : ""}) e ao mínimo de 24 h da norma (${litros(V.Vmin)}). Guardam ${fmt(V.autonomia, 1)} dias de consumo.`
+    : `As caixas adotadas somam <b>${litros(V.tot)}</b>: faltam <b>${litros(V.nec - V.tot)}</b> para a reserva de ${V.n} dia${V.n>1?"s":""} (${litros(V.nec)}).${V.okMin ? ` O mínimo de 24 h da norma (${litros(V.Vmin)}) é atendido.` : ""}`;
+  el.innerHTML = `${tabela}<div class="rs-ver-box ${V.informado && !V.ok ? "falha" : ""}"><p class="rs-ver-tit">${!V.informado ? "Verificação" : V.ok ? "✓ Atende" : "✗ Não atende"}</p><p>${concl}</p>
+    ${V.okComp === false ? `<p class="rs-no">A caixa superior precisa de 2 ou mais compartimentos (caixas) independentes, exceto em residência unifamiliar isolada (ABNT NBR 5626:2020, 6.5.6.5).</p>` : ""}</div>
+    ${V.n > 3 ? `<p class="rs-av">Reserva acima de 3 dias: a Nota de 6.5.6.3 recomenda limitar a 3 dias de consumo ou prever meios para preservar a qualidade da água. O memorial registra isso.</p>` : ""}`;
 }
 function resLinhaTxt(x){ return `${esc(x.e[1])}: ${fmt(x.q)} ${esc(x.e[3])} × ${fmt(x.e[2])} L ${esc(x.e[4])}${x.e[6] ? ` <i>(${esc(String(x.l.fonte||"").trim() || "valor informado pelo projetista")})</i>` : ""} = <b>${fmt(x.c,0)} L/dia</b>`; }
 function renderResSoma(R){
@@ -7627,9 +7824,6 @@ function renderResSoma(R){
       <p class="rs-soma-tot">Consumo desta edificação <b>${fmt((R.proprio ?? R.diario),0)} L/dia</b> + edificações somadas <b>${fmt(R.diario - (R.proprio ?? R.diario),0)} L/dia</b> = <b>${fmt(R.diario,0)} L/dia</b></p>` : ""}
     <p class="fonte" style="margin-top:8px">O cálculo é o mesmo (consumo diário × dias de reserva), com o consumo somado de todas as edificações marcadas. Dica: para um reservatório separado, crie uma edificação “Reservatório geral” sem usuários próprios e marque todas aqui.</p>`;
 }
-/* 17/12 (Júlio, Linox): "chave com opção de mostrar somente a reserva adotada… adotamos 3 dias e não quero que mostre as demais opções no memorial".
-   S.res.soAdotado: memorial (tela e relatório) e tabela "Volumes de reservação" só com a opção adotada; sem adotada, vale a de 3 dias (norma). */
-function resOpcoesMemorial(R){ if(!S.res.soAdotado) return R.opcoes; const o = R.opcoes.find(x=>x.d===num(S.res.adotado)) || R.opcoes[0]; return o ? [o] : []; }
 function memorialRes(R){
   if(R.erro) return "";
   const proprias = R.linhas.filter(x=>x.q>0), nItens = proprias.length + (R.outras||[]).reduce((t,o)=>t + o.linhas.filter(x=>x.q>0).length, 0);
@@ -7637,14 +7831,61 @@ function memorialRes(R){
   return `<div class="mc-bloco"><h4>Consumo diário</h4>${somado}${proprias.map(x=>`<p class="mc-l">${resLinhaTxt(x)}</p>`).join("")}
     ${(R.outras||[]).map(o=>`<p class="mc-l"><b>${esc(o.nome)}</b>: ${o.linhas.filter(x=>x.q>0).length ? "" : "sem consumo informado"}</p>${o.linhas.filter(x=>x.q>0).map(x=>`<p class="mc-l">${resLinhaTxt(x)}</p>`).join("")}`).join("")}
     ${nItens>1?`<p class="mc-l">Total${(R.outras||[]).length ? ` (${(R.outras||[]).length + 1} edificações)` : ""} = <b>${fmt(R.diario,0)} L/dia</b></p>`:""}</div>
-    <div class="mc-bloco"><h4>Volume de reservação</h4>${resOpcoesMemorial(R).map(o=>`<p class="mc-l">${S.res.soAdotado ? "Reserva adotada de " : ""}${o.d} dias: V = ${fmt(R.diario,0)} × ${o.d} = <b>${fmt(o.V,0)} L</b>${R.cist&&R.sup?` → caixa superior 2/5 = ${fmt(o.sup,0)} L · cisterna 3/5 = ${fmt(o.cist,0)} L`:R.sup?" (todo na caixa superior)":" (todo na cisterna)"}</p>`).join("")}</div>`;
+    ${memorialResVol(R)}`;
 }
-function preencherRes(){ const R = S.res; $("rs-so-ad").checked = !!R.soAdotado; $("rs-cist").checked = !!R.cisterna; $("rs-sup").checked = !!R.superior; $("r-doc").value = R.doc; $("r-rev").value = R.rev; $("r-obs").value = R.obs; renderResLista(); }
+// 17/12: volume pelos dias de reserva (só os adotados, se a chave estiver ligada), mínimo da norma e conferência das caixas adotadas
+function memorialResVol(R){
+  const V = calcResVer(R), ops = S.res.soAdotado ? [V.o] : R.opcoes, um = V.partes.length === 1;
+  const div = o => R.cist&&R.sup ? ` → caixa superior 2/5 = ${fmt(o.sup,0)} L · cisterna 3/5 = ${fmt(o.cist,0)} L` : R.sup ? " (todo na caixa superior)" : " (todo na cisterna)";
+  const at = ok => `<b>${ok ? "atende" : "não atende"}</b>`, pSup = V.partes.find(p=>p.k==="sup");
+  return `<div class="mc-bloco"><h4>Volume de reservação <span>V = CD × n (dias de reserva)</span></h4>
+      <p class="mc-l">Mínimo da norma (24 h de consumo, ABNT NBR 5626:2020, 6.5.6.2): V<sub>mín</sub> = ${fmt(R.diario,0)} × 1 = <b>${fmt(V.Vmin,0)} L</b></p>
+      ${ops.map(o=>`<p class="mc-l">${o.d} dias${o.d===V.n ? " (adotado)" : ""}: V = ${fmt(R.diario,0)} × ${o.d} = <b>${fmt(o.V,0)} L</b>${div(o)}</p>`).join("")}
+      ${V.rti ? `<p class="mc-l">Reserva de incêndio no mesmo reservatório (${V.rtiEm==="sup" ? "caixa superior" : "cisterna"}): ${fmt(V.rti,0)} L → volume necessário = ${fmt(V.o.V,0)} + ${fmt(V.rti,0)} = <b>${fmt(V.nec,0)} L</b></p>` : ""}</div>
+    ${V.algum ? `<div class="mc-bloco"><h4>Caixas adotadas <span>capacidade nominal ≥ volume necessário</span></h4>
+      ${V.partes.map(p=>`<p class="mc-l">${p.nome}${p.mat ? ` (${esc(resMatNome(p.mat).toLowerCase())})` : ""}: ${p.itens.length ? `${resCxLista(p)} = <b>${fmt(p.tot,0)} L</b> ${p.ok ? "≥" : "<"} ${fmt(p.nec,0)} L (${resNecTxt(p, V)})${um ? ` → ${at(p.ok)}` : ""}` : "caixas não informadas"}</p>`).join("")}
+      ${!um && V.informado ? `<p class="mc-l">Total adotado: ${V.partes.map(p=>fmt(p.tot,0)).join(" + ")} = <b>${fmt(V.tot,0)} L</b> ${V.okTot ? "≥" : "<"} ${fmt(V.nec,0)} L (${V.n} dias de reserva${V.rti ? " + incêndio" : ""}) → ${at(V.okTot)}</p>` : ""}
+      ${V.informado ? `<p class="mc-l">Mínimo da norma (24 h): ${fmt(V.tot - V.rti,0)} L ${V.okMin ? "≥" : "<"} ${fmt(V.Vmin,0)} L${V.rti ? " (sem a reserva de incêndio)" : ""} → ${at(V.okMin)}</p>
+        <p class="mc-l">Autonomia das caixas: ${fmt(V.tot - V.rti,0)} ÷ ${fmt(R.diario,0)} = <b>${fmt(V.autonomia,1)} dias</b> de consumo</p>` : ""}
+      ${V.okComp != null ? `<p class="mc-l">Compartimentos da caixa superior (6.5.6.5): ${V.unif ? `residência unifamiliar isolada, compartimento único admitido${pSup.nCx > 1 ? ` (adotadas ${pSup.nCx} caixas)` : ""}` : `${pSup.nCx} caixa${pSup.nCx>1?"s":""} independente${pSup.nCx>1?"s":""}, mínimo de 2`} → ${at(V.okComp)}</p>` : ""}</div>` : ""}`;
+}
+function preencherRes(){ const R = S.res; $("rs-cist").checked = !!R.cisterna; $("rs-sup").checked = !!R.superior; $("rs-so-ad").checked = !!R.soAdotado;
+  $("rs-inc").checked = !!R.incendio; $("rs-rti").value = fmtIn(R.rti); $("rs-rti-em").value = R.rtiEm==="cist" ? "cist" : "sup"; $("r-doc").value = R.doc; $("r-rev").value = R.rev; $("r-obs").value = R.obs; renderResCx(); renderResLista(); }
 function ligarRes(){
   const R = () => S.res, alt = () => { renderRes(); resumo(); salvar(); };
-  $("rs-cist").addEventListener("change", e=>{ R().cisterna = e.target.checked; alt(); });
-  $("rs-sup").addEventListener("change", e=>{ R().superior = e.target.checked; alt(); });
+  $("rs-cist").addEventListener("change", e=>{ R().cisterna = e.target.checked; renderResCx(); alt(); });
+  $("rs-sup").addEventListener("change", e=>{ R().superior = e.target.checked; renderResCx(); alt(); });
   $("rs-so-ad").addEventListener("change", e=>{ R().soAdotado = e.target.checked; alt(); });
+  // 17/12: caixas adotadas · digitar só atualiza a conferência (os campos são refeitos ao mudar a estrutura)
+  const cxDe = el => { const b = el.closest(".rs-cx-res"); return b && R().caixas ? R().caixas[b.dataset.k] : null; };
+  const cxNovo = () => { renderResCx(); alt(); };
+  $("rs-inc").addEventListener("change", e=>{ R().incendio = e.target.checked; alt(); if(e.target.checked && !(num(R().rti) > 0)) $("rs-rti").focus(); });
+  $("rs-rti").addEventListener("input", e=>{ R().rti = numBR(e.target.value); alt(); });
+  $("rs-rti").addEventListener("change", e=>{ e.target.value = fmtIn(R().rti); });
+  $("rs-rti-em").addEventListener("change", e=>{ R().rtiEm = e.target.value; alt(); });
+  $("rs-cx").addEventListener("input", e=>{
+    const t = e.target;
+    const f = t.dataset.cx, C = f ? cxDe(t) : null; if(!C) return;
+    if(f==="mat"){ C.mat = t.value; alt(); return; }
+    const lin = t.closest(".rs-cx-lin"), L = lin ? C.itens[+lin.dataset.i] : null; if(!L) return;
+    L[f] = f==="cap" ? numBR(t.value) : t.value; alt();
+  });
+  $("rs-cx").addEventListener("change", e=>{
+    const t = e.target;
+    if(t.id==="rs-unif"){ R().unifamiliar = t.checked; alt(); return; }
+    if(t.dataset.cx==="cap"){ const C = cxDe(t), lin = t.closest(".rs-cx-lin"), L = C && lin ? C.itens[+lin.dataset.i] : null; if(L) t.value = fmtIn(L.cap); }
+  });
+  $("rs-cx").addEventListener("click", e=>{
+    const C = cxDe(e.target); if(!C) return;
+    if(e.target.closest("[data-cx-add]")){ const k = e.target.closest(".rs-cx-res").dataset.k; C.itens.push({qtd:"", cap:""}); cxNovo();
+      const q = [...document.querySelectorAll(`#rs-cx .rs-cx-res[data-k="${k}"] [data-cx="qtd"]`)].pop(); if(q) q.focus(); return; }
+    if(e.target.closest("[data-cx-rm]")){ C.itens.splice(+e.target.closest(".rs-cx-lin").dataset.i, 1); if(!C.itens.length) C.itens.push({qtd:"", cap:""}); cxNovo(); return; }
+    const u = e.target.closest("[data-cx-usar]"); if(!u) return;
+    const [n, c] = u.dataset.cxUsar.split("|"), i = u.dataset.cxI;
+    if(i != null && i !== ""){ const L = C.itens[+i]; if(L) L.qtd = n; }
+    else C.itens = [{qtd:n, cap:c}];
+    cxNovo();
+  });
   for(const k of ["doc","rev","obs"]) $("r-"+k).addEventListener("input", e=>{ R()[k] = e.target.value; salvar(); });
   $("rs-lista").addEventListener("input", async e=>{ const i = +e.target.closest(".rs-lin").dataset.i, f = e.target.dataset.rf; if(!f) return; const L = R().linhas[i];
     if(f==="por"){
@@ -7687,19 +7928,48 @@ function ligarRes(){
   $("rs-res").addEventListener("click", e=>{ const b = e.target.closest("[data-dias]"); if(!b) return; R().adotado = +b.dataset.dias; alt(); });
 }
 function resumoResParte(){ const R = calcRes(); if(!R.diario) return null; const o = R.opcoes.find(x=>x.d===num(S.res.adotado)) || R.opcoes[0];
-  return {det:`${fmt(R.diario,0)} L/dia${(R.outras||[]).length ? ` (${(R.outras||[]).length + 1} edificações)` : ""} · ${o.d} dias: ${litros(o.V)}${R.cist&&R.sup?` (superior ${litros(o.sup)} + cisterna ${litros(o.cist)})`:""}`, ok: !R.erro}; }
+  const V = R.erro ? null : calcResVer(R);
+  return {det:`${fmt(R.diario,0)} L/dia${(R.outras||[]).length ? ` (${(R.outras||[]).length + 1} edificações)` : ""} · ${o.d} dias: ${litros(o.V)}${R.cist&&R.sup?` (superior ${litros(o.sup)} + cisterna ${litros(o.cist)})`:""}${V && V.informado ? ` · caixas ${litros(V.tot)} ${V.ok ? "✓" : "✗"}` : ""}`, ok: !R.erro && (!V || V.ok)}; }
 function relRes(){
-  const MREL = S.res, R = calcRes(), td = (a,b)=>`<tr><td class="k">${a}</td><td>${b}</td></tr>`, S2 = secoes(), sec = S2.sec, ad = num(S.res.adotado);
+  const MREL = S.res, R = calcRes(), td = (a,b)=>`<tr><td class="k">${a}</td><td>${b}</td></tr>`, S2 = secoes(), sec = S2.sec;
+  // 17/12: documento para a prefeitura — objetivo, normas, critérios com as bases normativas, caixas adotadas e conclusão (como no tratamento de esgoto)
+  const V = R.erro ? null : calcResVer(R), ad = V ? V.n : num(S.res.adotado), ops = V && S.res.soAdotado ? [V.o] : R.opcoes;
+  const reserv = [R.sup?"caixa d'água superior":null, R.cist?"cisterna":null].filter(Boolean), nx = V ? resNormasCx(V) : {};
+  const ocup = [...new Set(R.linhas.concat(...(R.outras||[]).map(o=>o.linhas)).filter(x=>x.q>0).map(x=>RES_OCUP[x.l.tipo]).filter(Boolean))];
+  const normas = `<ul class="r-normas"><li><b>ABNT NBR 5626:2020</b><span>Sistemas prediais de água fria e água quente: projeto, execução, operação e manutenção</span></li>
+    ${nx.pe ? `<li><b>ABNT NBR 14799:2026</b><span>Reservatório com corpo em polietileno, com tampa em polietileno ou em polipropileno, para água potável, com volume nominal de até 3 000 L (inclusive): requisitos e métodos de ensaio</span></li>
+      <li><b>ABNT NBR 14800:2018</b><span>Reservatório com corpo em polietileno, com tampa em polietileno ou em polipropileno, para água potável de volume nominal até 3 000 L (inclusive): transporte, manuseio, instalação, operação, manutenção e limpeza</span></li>` : ""}
+    ${nx.prfv ? `<li><b>ABNT NBR 13210:2005</b><span>Reservatório de poliéster reforçado com fibra de vidro para água potável: requisitos e métodos de ensaio</span></li>` : ""}
+    <li><b>MACINTYRE, A. J.</b><span>Instalações hidráulicas prediais e industriais. Rio de Janeiro: LTC (tabela de consumo predial diário)</span></li>
+    <li><b>CREDER, H.</b><span>Instalações hidráulicas e sanitárias. Rio de Janeiro: LTC (consumo por pessoa e taxa de ocupação)</span></li></ul>`;
+  const onde = p => p.k==="sup" ? "na caixa d'água superior" : "na cisterna", nCx = V ? V.partes.reduce((t,p)=>t + p.nCx, 0) : 0;
+  const conclusao = !V || !V.algum ? "" : !V.informado ? "faltam as caixas adotadas de um dos reservatórios; a verificação só termina com todas informadas."
+    : !V.okTot ? `as caixas adotadas somam ${litros(V.tot)}, abaixo do volume necessário de ${litros(V.nec)} para ${V.n} dias de reserva. Revisar antes da emissão.`
+    : V.okComp === false ? `as caixas adotadas somam ${litros(V.tot)} e atendem ao volume necessário (${litros(V.nec)}), mas a caixa d'água superior precisa de dois ou mais compartimentos independentes (ABNT NBR 5626:2020, 6.5.6.5). Revisar antes da emissão.`
+    : `as caixas adotadas (${V.partes.map(p=>`${resCxFrase(p)} ${onde(p)}`).join("; ")}) somam ${litros(V.tot)} e atendem à reserva de ${V.n} dia${V.n>1?"s":""} adotada (${litros(V.nec)}${V.rti ? `, com ${litros(V.rti)} de reserva de incêndio` : ""}) e ao mínimo de 24 h de consumo da ABNT NBR 5626:2020 (${litros(V.Vmin)}), com autonomia de ${fmt(V.autonomia,1)} dias de consumo${V.okComp && !V.unif ? `; a caixa d'água superior tem ${V.partes.find(p=>p.k==="sup").nCx} compartimentos independentes (6.5.6.5)` : ""}.`;
+  const cxSec = !V || !V.algum ? "" : `<div class="r-resumo"><table class="r-t"><thead><tr><th>Reservatório</th><th>Caixas adotadas</th><th class="n">Capacidade</th><th class="n">Necessário</th><th class="c">Situação</th></tr></thead><tbody>
+      ${V.partes.map(p=>`<tr><td>${p.nome}${p.mat ? ` (${esc(resMatNome(p.mat).toLowerCase())})` : ""}</td><td>${p.itens.length ? resCxFrase(p) : "não informadas"}</td><td class="n">${p.itens.length ? litros(p.tot) : "—"}</td><td class="n">${litros(p.nec)}<br><small>${resNecTxt(p, V)}</small></td>
+        <td class="c">${!p.itens.length ? "—" : p.ok ? sitTxt(true) : V.partes.length > 1 && V.okTot ? "Abaixo da divisão; o total atende" : sitTxt(false)}</td></tr>`).join("")}
+      ${V.partes.length > 1 ? `<tr class="tot"><td>Total</td><td>${nCx} caixa${nCx>1?"s":""}</td><td class="n">${V.algum ? litros(V.tot) : "—"}</td><td class="n">${litros(V.nec)}<br><small>${V.n} dia${V.n>1?"s":""} de reserva${V.rti ? " + incêndio" : ""}</small></td><td class="c">${V.informado ? sitTxt(V.okTot) : "—"}</td></tr>` : ""}</tbody></table>
+      <div class="r-concl ${V.informado && V.ok ? "" : "falha"}"><b>Conclusão:</b> ${conclusao}</div></div>`;
   return `<div class="r">${relCarimbo("Dimensionamento de reservatórios d'água", S.res.doc, S.res.rev, "Instalações hidráulicas")}
     ${sec("Identificação", relIdent(MREL))}
+    ${sec("Objetivo", `<p>Apresentar o dimensionamento do volume de reservação de água potável da edificação${reserv.length ? `, armazenado em ${reserv.join(" e ")}` : ""}, e a verificação das caixas adotadas, em conformidade com a ABNT NBR 5626:2020.</p>`)}
+    ${sec("Normas e referências", normas)}
     ${sec("Dados de projeto", `<table class="r-t"><tbody>${R.linhas.filter(x=>x.q>0).map(x=>td(((R.outras||[]).length && resInstInfo() ? esc(instNomeAtivo("res")) + " · " : "") + esc(x.e[1]), `${fmt(x.q)} ${esc(x.e[3])} × ${fmt(x.e[2])} L ${esc(x.e[4])}${x.e[6] ? ` (${esc(String(x.l.fonte||"").trim() || "valor informado pelo projetista")})` : ""} = ${fmt(x.c,0)} L/dia`)).join("")}
       ${(R.outras||[]).map(o=>o.linhas.filter(x=>x.q>0).map(x=>td(esc(o.nome) + " · " + esc(x.e[1]), `${fmt(x.q)} ${esc(x.e[3])} × ${fmt(x.e[2])} L ${esc(x.e[4])}${x.e[6] ? ` (${esc(String(x.l.fonte||"").trim() || "valor informado pelo projetista")})` : ""} = ${fmt(x.c,0)} L/dia`)).join("") || td(esc(o.nome), "sem consumo informado")).join("")}
       ${(R.outras||[]).length ? td("Edificações atendidas", esc([resInstInfo() ? instNomeAtivo("res") : "", ...(R.outras||[]).map(o=>o.nome)].filter(Boolean).join(", "))) : ""}
       ${resSomadaEm().length ? td("Observação", "Esta edificação também está somada no reservatório único de " + esc(resSomadaEm().map(x=>x.nome).join(", ")) + ".") : ""}
-      ${td("Consumo diário total", `<b>${fmt(R.diario,0)} L/dia</b>`)}${td("Reservatórios", [R.sup?"caixa d'água superior":null, R.cist?"cisterna":null].filter(Boolean).join(" e ")+(R.cist&&R.sup?" (2/5 e 3/5 do volume)":""))}</tbody></table>`)}
-    ${sec("Volumes de reservação", `<div class="r-resumo"><table class="r-t"><thead><tr><th>${S.res.soAdotado ? "Reserva adotada" : "Reserva"}</th><th class="n">Volume total</th>${R.sup?`<th class="n">Caixa superior</th>`:""}${R.cist?`<th class="n">Cisterna</th>`:""}${S.res.soAdotado ? "" : `<th class="c">Adotado</th>`}</tr></thead><tbody>
-      ${resOpcoesMemorial(R).map(o=>`<tr ${o.d===ad&&!S.res.soAdotado?'style="font-weight:700"':""}><td>${o.d} dias</td><td class="n">${fmt(o.V,0)} L</td>${R.sup?`<td class="n">${fmt(o.sup,0)} L</td>`:""}${R.cist?`<td class="n">${fmt(o.cist,0)} L</td>`:""}${S.res.soAdotado ? "" : `<td class="c">${o.d===ad?"✓":""}</td>`}</tr>`).join("")}</tbody></table></div>`)}
+      ${td("Consumo diário total", `<b>${fmt(R.diario,0)} L/dia</b>`)}${ocup.length ? td("Taxa de ocupação", ocup.join("; ")) : ""}
+      ${V ? td("Reserva adotada", `${V.n} dia${V.n>1?"s":""} de consumo (mínimo da norma: 24 h)`) : ""}${td("Reservatórios", [R.sup?"caixa d'água superior":null, R.cist?"cisterna":null].filter(Boolean).join(" e ")+(R.cist&&R.sup?" (2/5 e 3/5 do volume)":""))}
+      ${V && V.rti ? td("Reserva de incêndio", `${litros(V.rti)} ${V.rtiEm==="sup" ? "na caixa d'água superior" : "na cisterna"}, conforme o projeto de segurança contra incêndio`) : ""}</tbody></table>`)}
+    ${V ? sec("Critérios de dimensionamento", `<ol class="r-obs">${resCriterios(R, V).map(t=>`<li>${t}</li>`).join("")}</ol>`) : ""}
+    ${sec("Volumes de reservação", `<div class="r-resumo"><table class="r-t"><thead><tr><th>Reserva</th><th class="n">Volume total</th>${R.sup?`<th class="n">Caixa superior</th>`:""}${R.cist?`<th class="n">Cisterna</th>`:""}<th class="c">Adotado</th></tr></thead><tbody>
+      <tr><td>24 h (mínimo da ABNT NBR 5626:2020, 6.5.6.2)</td><td class="n">${fmt(R.diario,0)} L</td>${R.sup?`<td class="n">—</td>`:""}${R.cist?`<td class="n">—</td>`:""}<td class="c"></td></tr>
+      ${ops.map(o=>`<tr ${o.d===ad?'style="font-weight:700"':""}><td>${o.d} dias</td><td class="n">${fmt(o.V,0)} L</td>${R.sup?`<td class="n">${fmt(o.sup,0)} L</td>`:""}${R.cist?`<td class="n">${fmt(o.cist,0)} L</td>`:""}<td class="c">${o.d===ad?"✓":""}</td></tr>`).join("")}</tbody></table></div>`)}
+    ${cxSec ? sec("Caixas adotadas e verificação", cxSec) : ""}
     ${sec("Memorial de cálculo", memorialRes(R))}
+    ${sec("Requisitos dos reservatórios", `<p>Além do volume, os reservatórios devem atender à ABNT NBR 5626:2020 nos itens abaixo.</p><ol class="r-obs">${resRequisitos(R).map(t=>`<li>${t}</li>`).join("")}</ol>`)}
     ${linhasObs(S.res.obs).length ? sec("Observações", `<ol class="r-obs">${linhasObs(S.res.obs).map(o=>`<li>${esc(o)}</li>`).join("")}</ol>`) : ""}
     ${relAssinatura(MREL)}</div>`;
 }
