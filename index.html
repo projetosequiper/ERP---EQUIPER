@@ -3866,7 +3866,7 @@ function _ordPrepara(raiz){
    Administrativo (menu Financeiro → Financeiro de Serviços / Financeiro de Projetos — fim deste arquivo). Os apps ganham o visual do ERP (window.__erpTemaApp, no fim deste arquivo). */
 const SETORES = {
   adm:  { nome: 'Administrativo', ic: 'fn_caixa',   txt: 'Cadastros, CRM e orçamentos, pedidos, compras, financeiro e fiscal', areas: ['Cadastros', 'Orçamentos', 'Serviços', 'Suprimentos', 'Financeiro', 'Administração'], fora: ['projetos', 'servicos'] },
-  serv: { nome: 'Serviços',       ic: 'sv_manut',    txt: 'Controle dos serviços: agenda, orçamentos, obras, manutenções e estoque', chaves: ['servicos'], app: 'servicos', perfilApp: 'manager', extras: ['os_cigam'] },   // 16/12 (Júlio): a listagem geral de OS (tela do ERP) também em Serviços
+  serv: { nome: 'Serviços',       ic: 'sv_manut',    txt: 'Controle dos serviços: agenda, orçamentos, obras, manutenções e estoque', chaves: ['servicos'], app: 'servicos', perfilApp: 'manager', extras: ['os_cigam', 'sv_gps'] },   // 16/12 (Júlio): a listagem geral de OS (tela do ERP) também em Serviços
   proj: { nome: 'Projetos',       ic: 'pj_projetos', txt: 'Tarefas, clientes, calendário, ART, comissão e dimensionamento', chaves: ['projetos'], app: 'projetos' },
   tec:  { nome: 'Técnico',        ic: 'sv_agenda',   txt: 'Agenda de serviços do técnico', chaves: ['servicos'], app: 'servicos', perfilApp: 'tech' },
   ofi:  { nome: 'Oficina',        ic: 'sv_oficina',  txt: 'Equipamentos na oficina', chaves: ['servicos'], app: 'servicos', perfilApp: 'oficina' },
@@ -3956,7 +3956,7 @@ const setorEmTelaExtra = () => !!(ST.setor && SETORES[ST.setor] && SETORES[ST.se
 window.__erpAbrirTela = k => { ST.aba = k; ST.busca = ''; fecharPainel(); carregarSeVelho().then(() => desenhar()); };
 /* 17/12 (Júlio): no computador, a tela do ERP aberta dentro do aplicativo fica com o MENU LATERAL do próprio aplicativo ao lado
    (o quadro do app continua aberto, só a faixa do menu aparece). No celular continua o botão "Voltar". */
-const APP_BTN_TELA = { os_cigam: 'sidebarBtnOSGeral' };
+const APP_BTN_TELA = { os_cigam: 'sidebarBtnOSGeral', sv_gps: 'sidebarBtnMonitor' };   // 17/12: Monitoramento (localização dos técnicos)
 function appMenuLado(){
   const quer = setorEmTelaExtra() && innerWidth > 860, w = document.getElementById('appWrap');
   let f = null, d = null, lado = null;
@@ -7667,7 +7667,7 @@ function pnLigaDicas(){
    Mapa: Leaflet + OpenStreetMap, carregados da internet só quando esta tela abre. Sem o mapa, a lista continua valendo. */
 IC.sv_gps = '<path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.4"/>';
 (() => { const g = MENU.find(x => x.area === 'Administração');
-  if(g && !g.itens.some(i => i[0] === 'sv_gps')) g.itens.push(['sv_gps', '📍', 'Localização dos técnicos', 'D']); })();
+  if(g && !g.itens.some(i => i[0] === 'sv_gps')) g.itens.push(['sv_gps', '📍', 'Monitoramento', 'D']); /* 17/12 (Júlio): "em serviços cria a aba monitoramento" */ })();
 ST.gps = { ap: '', dia: '' };
 const GPS_LF = { js: ['https://unpkg.com/leaflet@1.9.4/dist/leaflet.js', 'sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo='],
                  css: ['https://unpkg.com/leaflet@1.9.4/dist/leaflet.css', 'sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY='] };
@@ -7717,14 +7717,14 @@ async function telaGps(){
   const seq = ST._gpsSeq = (ST._gpsSeq || 0) + 1;
   try{ await gpsLer(); }catch(e){
     if(seq !== ST._gpsSeq) return;
-    return $('#conteudo').innerHTML = `<div class="card"><h2>Localização dos técnicos</h2><div class="vazio">Falta rodar o script <b>159_gps_tecnicos.sql</b>. <span class="muted">${esc(erroBanco(e))}</span></div></div>`;
+    return $('#conteudo').innerHTML = `<div class="card"><h2>Monitoramento</h2><div class="vazio">Falta rodar o script <b>159_gps_tecnicos.sql</b>. <span class="muted">${esc(erroBanco(e))}</span></div></div>`;
   }
   if(seq !== ST._gpsSeq || ST.aba !== 'sv_gps') return;
   const C = GPS.C, pode = nivelTela('sv_gps') >= 3;
   ST.gps.dia ||= hojeISO();
   if(ST.gps.ap && !GPS.A.some(a => String(a.id) === String(ST.gps.ap))) ST.gps.ap = '';
   $('#conteudo').innerHTML = `
-    <div class="card"><h2>Localização dos técnicos <span class="muted" style="font-weight:400">· celulares da empresa</span></h2>
+    <div class="card"><h2>Monitoramento <span class="muted" style="font-weight:400">· onde estão os técnicos</span></h2>
       <p class="muted" style="margin:0 0 10px;font-size:13px">Cada celular manda a posição a cada 5 minutos, das <b>${C.hora_ini}h às ${C.hora_fim}h</b> (${esc(gpsDiasTxt(C.dias))}). Fora desse horário nada é guardado.
         As posições ficam ${C.guardar_dias} dias e depois são apagadas. Esta tela se atualiza sozinha a cada minuto.</p>
       <div class="barra" style="flex-wrap:wrap;gap:8px;align-items:center">
