@@ -5701,6 +5701,7 @@ async function backfillTecnico2(){
 // Mesmo critério de gestorPodeAbrirAba(), mas pela CONTA (vale antes de currentRole existir, na carga dos dados). Master e Gestor sem
 // tabPermissions salvas = tudo liberado. As regras candidatas usam exatamente users/<id>/tabPermissions com o mesmo mapa nó→abas.
 function gestorContaPodeAlgumaAba(abas){
+  try{ if(window.top !== window && window.top.__erpSupabase) return true; }catch(e){}   /* ERP 17/12: os bloqueios antigos de abas saíram (tela Acessos do ERP); os dados carregam para todos */
   if(!authAtivo()) return true;
   const u = usuarioDaConta(); if(!u) return true;
   if(u.isMaster === true) return true;
@@ -10222,6 +10223,9 @@ function upsertClient(name, address){
   if(existing){
     const cleanAddress = (address || '').trim();
     if(cleanAddress && cleanAddress !== existing.address){
+      /* ERP 17/12 (Júlio: "se for um endereço completamente diferente, criar um novo com apelido"): endereço bem diferente do cadastrado
+         não troca mais sozinho o endereço do cliente (e do local dele no ERP) — pergunta se é outro local ou correção. */
+      if(typeof erpSb === 'function' && erpSb() && existing.address && erpEnderecoOutroLugar(existing.address, cleanAddress)){ erpPerguntaEndereco(existing, cleanAddress); return; }
       existing.address = cleanAddress;
       // Propaga o endereço corrigido pras outras atividades desse cliente ainda não concluídas
       let touched = false;
@@ -12158,6 +12162,52 @@ function erpJanelaLocal(titulo, corpo, okTxt, aoOk){
   ov.addEventListener('click', e => { if(e.target === ov || e.target.id === 'erpLocCancel') ov.remove(); });
   if(okTxt) document.getElementById('erpLocOk').onclick = async () => { const r = await aoOk(); if(typeof r === 'string'){ document.getElementById('erpLocErr').textContent = r; return; } ov.remove(); };
   return ov;
+}
+/* ERP 17/12: "é outro lugar?" — compara dois endereços escritos à mão. Mesmo número, ou duas palavras em comum, ou um só completa o outro
+   ("Itaipava" → "Rua X 10, Itaipava") = mesmo lugar. Na dúvida diz que é outro: aí só pergunta, não muda nada sozinho. */
+function erpEndTokens(t){
+  const fora = { rua: 1, r: 1, av: 1, avenida: 1, estrada: 1, est: 1, estr: 1, rod: 1, rodovia: 1, travessa: 1, tv: 1, alameda: 1, al: 1, praca: 1, praia: 1, de: 1, da: 1, do: 1, das: 1, dos: 1, e: 1,
+    apto: 1, apt: 1, ap: 1, apartamento: 1, casa: 1, cs: 1, lote: 1, lt: 1, quadra: 1, qd: 1, bloco: 1, bl: 1, cond: 1, condominio: 1, edificio: 1, edif: 1, ed: 1, andar: 1, sala: 1, km: 1, rj: 1, brasil: 1, cep: 1, numero: 1, n: 1, no: 1, bairro: 1 };
+  return erpCadFold(t).replace(/[^a-z0-9]+/g, ' ').split(' ').filter(x => x && !fora[x]);
+}
+function erpEnderecoOutroLugar(a, b){
+  const ta = erpEndTokens(a), tb = erpEndTokens(b); if(!ta.length || !tb.length) return false;
+  const sB = new Set(tb), com = ta.filter(x => sB.has(x));
+  if(com.some(x => /^\d{2,}$/.test(x)) || com.filter(x => !/^\d+$/.test(x) && x.length >= 3).length >= 2) return false;
+  const menor = ta.length <= tb.length ? ta : tb, maior = new Set(ta.length <= tb.length ? tb : ta);
+  if(menor.length <= 2 && menor.every(x => maior.has(x))) return false;
+  return true;
+}
+const _erpEndFila = [];
+function erpPerguntaEndereco(cli, novoEnd){
+  if(document.getElementById('erpLocalOv')){ if(!_erpEndFila.some(p => p[0] === cli && p[1] === novoEnd)) _erpEndFila.push([cli, novoEnd]); return; }   // uma pergunta por vez
+  const e = erpCadDe(cli), prox = () => { const p = _erpEndFila.shift(); if(p) setTimeout(() => erpPerguntaEndereco(p[0], p[1]), 80); };
+  const corrigir = async () => {   // o mesmo que acontecia antes: troca o endereço do cliente e das atividades dele ainda abertas
+    cli.address = novoEnd; let mexeu = false;
+    services.forEach(s => { if(serviceMatchesClient(s.client, cli.name) && s.status !== 'concluido' && !s.internoTipo && s.address !== novoEnd){ s.address = novoEnd; mexeu = true; } });
+    try{ await saveClients(true); if(mexeu) await saveServices(); }catch(x){ console.error('[ERP] corrigir endereço', x); }
+    if(typeof renderAll === 'function') try{ renderAll(); }catch(x){}
+  };
+  const ov = erpJanelaLocal('Endereço diferente do cadastro', `<p class="sub" style="margin:0 0 10px">O endereço digitado para <b>${escapeHtml(erpNomeCliente(cli.name))}</b> é bem diferente do que está no cadastro.</p>
+    <div style="font-size:13px;line-height:1.45;margin:0 0 12px"><div><span style="opacity:.6">No cadastro:</span> ${escapeHtml(cli.address)}</div><div><span style="opacity:.6">Digitado agora:</span> ${escapeHtml(novoEnd)}</div></div>
+    <div style="display:flex;flex-direction:column;gap:8px">${e && e.pessoaId ? '<button type="button" class="btn-ghost" data-erpend="novo" style="text-align:left">É outro local deste cliente<small style="display:block;opacity:.65">cadastra o local novo, com um apelido (Rio, Angra, Itaipava…)</small></button>' : ''}
+    <button type="button" class="btn-ghost" data-erpend="corrigir" style="text-align:left">É o mesmo local<small style="display:block;opacity:.65">corrige o endereço do cadastro</small></button></div>
+    <p class="sub" style="margin:10px 0 0">Cancelar: o endereço novo fica só nesta atividade; o cadastro não muda.</p>`, '', () => {});
+  ov.addEventListener('click', ev => { if(ev.target === ov || ev.target.id === 'erpLocCancel') prox(); });
+  const bc = ov.querySelector('[data-erpend="corrigir"]'); bc.onclick = async () => { ov.remove(); await corrigir(); prox(); };
+  const bn = ov.querySelector('[data-erpend="novo"]');
+  if(bn) bn.onclick = () => { ov.remove();
+    erpNovoLocal(e.pessoaId, async nome => {   // as atividades abertas deste cliente que estão com o endereço novo passam para o local novo
+      let mexeu = false;
+      services.forEach(s => { if(serviceMatchesClient(s.client, cli.name) && s.status !== 'concluido' && !s.internoTipo && (s.address || '').trim() === novoEnd){
+        const limpo = stripPreventivaPrefix(s.client || ''); s.client = String(s.client || '').slice(0, String(s.client || '').length - limpo.length) + nome; mexeu = true; } });
+      try{ if(mexeu) await saveServices(); }catch(x){ console.error('[ERP] local novo: atividades', x); }
+      if(typeof renderAll === 'function') try{ renderAll(); }catch(x){}
+      prox();
+    });
+    const i = document.getElementById('erpLocEnd'); if(i) i.value = novoEnd;
+    const o2 = document.getElementById('erpLocalOv'); if(o2) o2.addEventListener('click', ev => { if(ev.target === o2 || ev.target.id === 'erpLocCancel') prox(); });
+  };
 }
 function erpNovoLocal(pessoaId, depois){
   const e = ERP_CAD.pes[pessoaId] || {}, base = erpTitulo(e.apelido || e.nome || ''), ja = erpLocaisDe(pessoaId);
@@ -22475,6 +22525,9 @@ function gestorPodeAbrirAba(tab){
   if(currentRole !== 'manager') return true;
   if(tab === 'acessos') return false;   /* ERP: a aba Acessos saiu do app */
   if(!ABAS_GESTOR_IDS.includes(tab)) return false;
+  /* ERP 17/12 (Júlio: "levar esses bloqueios para a tela Acessos do ERP e desligar o controle antigo"): quem decide é só a tela Acessos
+     do ERP (o script 155 levou para lá os bloqueios que existiam aqui). users/<id>/tabPermissions continua guardado, mas não é mais consultado. */
+  if(typeof erpSb === 'function' && erpSb()){ const k = Object.keys(ERP_SV_ABA_ID).find(x => ERP_SV_ABA_ID[x] === tab); return k ? erpVe(ERP_SV_ABAS[k], true) : true; }
   const u = USERS.find(x => x.id === currentUserId);
   const perm = u && u.tabPermissions;
   if(!perm || typeof perm !== 'object' || Array.isArray(perm)) return true; // legado: sem permissões salvas = acesso total
