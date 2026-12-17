@@ -7667,7 +7667,11 @@ function pnLigaDicas(){
    Mapa: Leaflet + OpenStreetMap, carregados da internet só quando esta tela abre. Sem o mapa, a lista continua valendo.
    17/12 (script 160, Júlio "Pode começar"): chegada e saída automáticas no cliente. Cada celular é ligado ao nome do
    técnico na agenda de Serviços (Configurar); no "Caminho do dia" aparecem a agenda dele, o ponto de cada cliente
-   (aprendido quando o técnico marca a chegada no app, ou marcado à mão no mapa) e a chegada/saída medidas pelo GPS. */
+   (aprendido quando o técnico marca a chegada no app, ou marcado à mão no mapa) e a chegada/saída medidas pelo GPS.
+   17/12 (script 166, Júlio "Usar o Google / pega o endereço completo do erp"): o ponto de cada cliente vem do endereço do LOCAL
+   no cadastro do ERP (ou da agenda), buscado no Google pelo banco (a chave fica no cofre do Supabase, botão "Chave do Google").
+   Resultado preciso vale sozinho; resultado aproximado e o ponto aprendido pela chegada marcada no app são só SUGESTÃO
+   ("Usar este ponto"), para não confirmar uma marcação errada do técnico. */
 IC.sv_gps = '<path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.4"/>';
 (() => { const g = MENU.find(x => x.area === 'Administração');
   if(g && !g.itens.some(i => i[0] === 'sv_gps')) g.itens.push(['sv_gps', '📍', 'Monitoramento', 'D']); /* 17/12 (Júlio): "em serviços cria a aba monitoramento" */ })();
@@ -7676,7 +7680,7 @@ const GPS_LF = { js: ['https://unpkg.com/leaflet@1.9.4/dist/leaflet.js', 'sha256
                  css: ['https://unpkg.com/leaflet@1.9.4/dist/leaflet.css', 'sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY='] };
 const GPS_COR = { ok: '#1f8a4c', atraso: '#d97706', sem: '#d0151b', cinza: '#9aa0a6' };
 const GPS_DIAS = ['', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb', 'dom'];
-let GPS = { A: [], C: null, V: [], D: null, mapa: null, camada: null, timer: 0, enquadrou: false, marcando: null };
+let GPS = { A: [], C: null, V: [], D: null, mapa: null, camada: null, timer: 0, enquadrou: false, marcando: null, prep: null };
 
 const gpsUrl = () => SUPABASE_URL + '/rest/v1/rpc/gps_receber?apikey=' + SUPABASE_KEY;
 const gpsHora = t => new Date(t).toTimeString().slice(0, 5);
@@ -7749,7 +7753,7 @@ async function telaGps(){
         <select id="gpsAp" style="min-width:230px"><option value="">Onde está cada um agora</option>${GPS.A.map(a => `<option value="${a.id}" ${String(ST.gps.ap) === String(a.id) ? 'selected' : ''}>Caminho do dia · ${esc(a.nome)}</option>`).join('')}</select>
         <input type="date" id="gpsDia" value="${ST.gps.dia}" ${ST.gps.ap ? '' : 'hidden'}>
         <button class="btn" id="gpsAtualiza">↻ Atualizar</button>
-        ${pode ? '<button class="btn" id="gpsHorario">⚙️ Horário</button><button class="btn pri" id="gpsNovo">＋ Cadastrar celular</button>' : ''}
+        ${pode ? '<button class="btn" id="gpsHorario">⚙️ Horário</button><button class="btn" id="gpsGoogle">🔑 Chave do Google</button><button class="btn pri" id="gpsNovo">＋ Cadastrar celular</button>' : ''}
       </div>
       <div id="gpsResumo" class="muted" style="margin-top:8px;font-size:13px"></div></div>
     <div class="card" style="padding:0;overflow:hidden"><div id="gpsFaixa" style="padding:8px 12px;background:#fff4e0;font-size:13px;display:none;gap:10px;align-items:center;flex-wrap:wrap"></div>
@@ -7760,7 +7764,7 @@ async function telaGps(){
   $('#gpsAp').onchange = () => { ST.gps.ap = $('#gpsAp').value; $('#gpsDia').hidden = !ST.gps.ap; GPS.enquadrou = false; GPS.D = null; gpsMarcaFim(); gpsCamadas(); };
   $('#gpsDia').onchange = () => { ST.gps.dia = $('#gpsDia').value || hojeISO(); GPS.enquadrou = false; GPS.D = null; gpsMarcaFim(); gpsCamadas(); };
   $('#gpsAtualiza').onclick = () => gpsAtualizar(true);
-  if(pode){ $('#gpsNovo').onclick = gpsNovo; $('#gpsHorario').onclick = gpsHorario; }
+  if(pode){ $('#gpsNovo').onclick = gpsNovo; $('#gpsHorario').onclick = gpsHorario; $('#gpsGoogle').onclick = gpsGoogle; }
   gpsLista();
   GPS.enquadrou = false;
   await gpsMapa();
@@ -7827,12 +7831,28 @@ async function gpsCamadas(){
       sb.rpc('gps_dia', { p_aparelho: a.id, p_dia: ST.gps.dia })]);
     if(seq !== GPS._cseq || !$('#gpsResumo')) return;
     GPS.D = rd.error ? { erro: erroBanco(rd.error) } : (rd.data || { servicos: [], paradas: [] });
+    // endereços que ainda não foram buscados no Google (ou que é dia de conferir): busca e desenha de novo (no máximo a cada 30 s)
+    const pk = a.id + '|' + ST.gps.dia;
+    if(GPS.D.google && (GPS.D.servicos || []).some(s => s.geo_pendente) && !(GPS.prep && GPS.prep.k === pk && Date.now() - GPS.prep.t < 30000)){
+      GPS.prep = { k: pk, t: Date.now() };
+      gpsAgenda(a, true);
+      let rp; try{ rp = await sb.rpc('gps_preparar_dia', { p_aparelho: a.id, p_dia: ST.gps.dia }); }catch(e){ rp = { error: e }; }
+      if(seq !== GPS._cseq || !$('#gpsResumo')) return;
+      if(!rp.error) return gpsCamadas();
+    }
     gpsAgenda(a);
     const P = r.data || [];
     // clientes da agenda (número = ordem na agenda) e paradas fora deles
     const S = (GPS.D.servicos || []), comPonto = S.filter(s => s.lat != null);
     if(m && cam){
-      S.forEach((s, i) => { if(s.lat == null) return;
+      S.forEach((s, i) => {
+        if(s.lat == null){   // sem ponto que vale: mostra a sugestão (contorno tracejado), se houver
+          const g = gpsSugestoes(s)[0]; if(!g) return;
+          Lf.marker([g.lat, g.lon], { icon: Lf.divIcon({ className: 'gps-pino', iconSize: [26, 26], iconAnchor: [13, 13],
+              html: `<div style="width:26px;height:26px;border-radius:50%;background:#fff;color:#5f6368;border:2px dashed #5f6368;box-shadow:0 1px 4px #0004;display:flex;align-items:center;justify-content:center;font:700 13px/1 system-ui">${i + 1}</div>` }) })
+            .bindTooltip(`<b>${i + 1} · ${esc(s.cliente || '')}</b><br>${esc(g.txt)} · só sugestão, confira na agenda abaixo`, { direction: 'top', offset: [0, -12] }).addTo(cam);
+          pts.push([g.lat, g.lon]); return;
+        }
         const v = s.visitas || [], cor = v.length ? GPS_COR.ok : '#5f6368';
         Lf.circle([s.lat, s.lon], { radius: s.raio || 150, color: cor, weight: 1, dashArray: '4 4', fillOpacity: .05, interactive: false }).addTo(cam);
         Lf.marker([s.lat, s.lon], { icon: Lf.divIcon({ className: 'gps-pino', iconSize: [26, 26], iconAnchor: [13, 13],
@@ -7871,7 +7891,14 @@ async function gpsCamadas(){
 }
 
 /* ---------- agenda do dia do técnico: marcado no app × medido pelo GPS ---------- */
-function gpsAgenda(a){
+/* sugestões de ponto para um cliente sem ponto que vale: Google aproximado e chegada marcada no app */
+function gpsSugestoes(s){
+  const r = [];
+  if(s.geo_status === 'sugestao' && s.geo_lat != null) r.push({ lat: s.geo_lat, lon: s.geo_lon, txt: 'Google (aproximado)', qual: 'o ponto aproximado do Google' });
+  if(s.apr_lat != null) r.push({ lat: s.apr_lat, lon: s.apr_lon, txt: `chegada marcada no app${s.amostras > 1 ? ` (${s.amostras} visitas)` : ''}`, qual: 'o ponto onde o técnico marcou a chegada no app' });
+  return r;
+}
+function gpsAgenda(a, buscando){
   const box = $('#gpsAgenda'); if(!box) return;
   if(!a){ box.style.display = 'none'; box.innerHTML = ''; return; }
   box.style.display = '';
@@ -7879,6 +7906,7 @@ function gpsAgenda(a){
   const tit = `<h2>Agenda do dia · ${esc(a.nome)} <span class="muted" style="font-weight:400">${dia}</span></h2>`;
   if(!D) return box.innerHTML = tit + '<div class="vazio">Carregando…</div>';
   if(D.erro) return box.innerHTML = tit + `<div class="vazio">Falta rodar o script <b>160_gps_visitas.sql</b>. <span class="muted">${esc(D.erro)}</span></div>`;
+  const temGoogle = 'google' in D;   // sem o script 166 a resposta não traz o campo
   if(!D.tecnico){
     box.innerHTML = tit + `<div class="vazio">Este celular ainda não está ligado a um técnico da agenda de Serviços, então o ERP não sabe quais clientes comparar.${pode ? ` <button class="btn peq" id="gpsAgCfg">Configurar</button>` : ''}</div>`;
     if(pode) $('#gpsAgCfg').onclick = () => gpsConfigurar(a);
@@ -7898,25 +7926,93 @@ function gpsAgenda(a){
     let dif = '';
     if(v.length && s.checkin){ const d = Math.abs(gpsMin(v[0].chegada, s.checkin)); if(d > 15) dif = `chegada ${gpsDur(d)} de diferença`; }
     if(!dif && v.length && s.checkout && v[v.length - 1].saida){ const d = Math.abs(gpsMin(v[v.length - 1].saida, s.checkout)); if(d > 15) dif = `saída ${gpsDur(d)} de diferença`; }
-    const local = !s.chave ? '<span class="muted">sem endereço</span>'
-      : s.fonte === 'manual' ? `marcado à mão${pode ? ` <button class="btn peq" data-gpsmarca="${i}">Corrigir</button> <button class="btn peq" data-gpsdesm="${i}">Desmarcar</button>` : ''}`
-      : s.fonte === 'visita' ? `aprendido${s.amostras > 1 ? ` em ${s.amostras} visitas` : ' numa visita'}${pode ? ` <button class="btn peq" data-gpsmarca="${i}">Corrigir</button>` : ''}`
-      : `<span style="color:${GPS_COR.atraso}">ainda sem ponto</span>${pode ? ` <button class="btn peq" data-gpsmarca="${i}">Marcar no mapa</button>` : ''}`;
+    const local = gpsLocalTxt(s, i, pode, D, buscando);
     return `<tr>
       <td style="text-align:center"><b>${i + 1}</b></td>
       <td><b>${esc(s.cliente || '—')}</b>${s.endereco ? `<div class="muted" style="font-size:12px">${esc(s.endereco)}</div>` : ''}</td>
       <td style="white-space:nowrap">${s.hora_combinada ? esc(s.hora_combinada) : '<span class="muted">—</span>'}</td>
       <td style="white-space:nowrap">${s.checkin ? gpsFx(s.checkin, s.checkout) : '<span class="muted">—</span>'}</td>
       <td style="white-space:nowrap">${gps}${dif ? `<div><span class="tag" style="background:${GPS_COR.atraso}1f;color:${GPS_COR.atraso}">⚠ ${dif}</span></div>` : ''}</td>
-      <td style="white-space:nowrap">${local}</td></tr>`;
+      <td style="min-width:230px;max-width:340px">${local}</td></tr>`;
   };
   box.innerHTML = tit + `<p class="muted" style="margin:0 0 10px;font-size:13px">A chegada e a saída <b>pelo GPS</b> são automáticas: o celular a menos de 150 m do cliente em 2 posições seguidas (cerca de 5 minutos).
-      O ponto de cada cliente o ERP aprende sozinho quando o técnico marca a chegada no app de Serviços; também dá para marcar no mapa.</p>
+      ${temGoogle ? `O ponto de cada cliente vem do <b>endereço do local no cadastro do ERP</b> (ou da agenda), achado no Google. Quando o Google só acha um ponto aproximado, ou quando
+      o ponto vem de onde o técnico marcou a chegada no app, ele aparece como <b>sugestão</b>: só vale depois de <b>Usar este ponto</b>. Também dá para marcar no mapa.`
+      : 'O ponto de cada cliente o ERP aprende sozinho quando o técnico marca a chegada no app de Serviços; também dá para marcar no mapa.'}</p>
+    ${temGoogle && !D.google ? `<div style="background:#fff4e0;padding:8px 12px;border-radius:8px;margin-bottom:10px;font-size:13px">Falta a <b>chave do Google</b>: sem ela o ERP não acha o endereço dos clientes no mapa.${pode ? ' <button class="btn peq" id="gpsAgChave">🔑 Pôr a chave</button>' : ''}</div>` : ''}
     ${!S.length ? `<div class="vazio">Nenhuma atividade de <b>${esc(D.tecnico)}</b> na agenda em ${dia}.</div>` : `<div style="overflow:auto"><table class="reg" id="gpsAgTab" style="min-width:760px"><thead><tr><th>#</th><th>Cliente</th><th>Combinado</th><th>Marcado no app</th><th>Pelo GPS</th><th>Local no mapa</th></tr></thead><tbody>${S.map(linha).join('')}</tbody></table></div>`}
     ${fora.length ? `<h3 style="margin:14px 0 6px">Paradas fora da agenda <span class="muted" style="font-weight:400;font-size:13px">(10 min ou mais longe dos clientes do dia)</span></h3>
       <div style="display:flex;flex-direction:column;gap:4px">${fora.map(q => `<div>▪ ${gpsFx(q.inicio, q.fim)} · ${gpsDur(gpsMin(q.inicio, q.fim))} · <a href="https://www.google.com/maps?q=${q.lat},${q.lon}" target="_blank" rel="noopener">ver no Google Maps</a></div>`).join('')}</div>` : ''}`;
   box.querySelectorAll('[data-gpsmarca]').forEach(b => b.onclick = () => gpsMarcar(S[+b.dataset.gpsmarca]));
+  box.querySelectorAll('[data-gpsusa]').forEach(b => b.onclick = () => { const [i, k] = b.dataset.gpsusa.split('|'); gpsUsar(S[+i], gpsSugestoes(S[+i])[+k]); });
+  box.querySelectorAll('[data-gpsbusca]').forEach(b => b.onclick = () => gpsBuscar(S[+b.dataset.gpsbusca], b));
+  if($('#gpsAgChave')) $('#gpsAgChave').onclick = gpsGoogle;
   box.querySelectorAll('[data-gpsdesm]').forEach(b => b.onclick = () => gpsDesmarcar(S[+b.dataset.gpsdesm]));
+}
+
+/* coluna "Local no mapa": de onde vem o ponto e o que dá para fazer */
+function gpsLocalTxt(s, i, pode, D, buscando){
+  if(!s.chave) return '<span class="muted">sem endereço na agenda</span>';
+  const pq = t => `<div class="muted" style="font-size:12px;white-space:normal">${t}</div>`;
+  const marcar = rot => pode ? ` <button class="btn peq" data-gpsmarca="${i}">${rot}</button>` : '';
+  const busca = pode && s.geo_status && s.geo_status !== 'sem_chave' ? ` <button class="btn peq" data-gpsbusca="${i}" title="Buscar de novo no Google (por exemplo, depois de completar o endereço do local no cadastro do ERP)">↻ Buscar de novo</button>` : '';
+  const usado = s.geo_endereco && s.geo_origem === 'local' ? pq(`Endereço do local no ERP: ${esc(s.geo_endereco)}`) : '';   // o da agenda já aparece embaixo do cliente
+  if(s.fonte === 'manual') return `marcado à mão${marcar('Corrigir')}${pode ? ` <button class="btn peq" data-gpsdesm="${i}">Desmarcar</button>` : ''}`;
+  if(s.fonte === 'endereco') return `<span style="color:${GPS_COR.ok}">pelo endereço (Google)</span>${marcar('Corrigir')}${busca}${s.geo_formatado ? pq('Google: ' + esc(s.geo_formatado)) : ''}${usado}`;
+  // sem ponto que vale
+  let est;
+  if(buscando && s.geo_pendente) est = '<span class="muted">buscando no Google…</span>';
+  else if(s.geo_status === 'sugestao') est = `<span style="color:${GPS_COR.atraso}">Google achou só um ponto aproximado</span>`;
+  else if(s.geo_status === 'nada' && !s.geo_endereco) est = `<span style="color:${GPS_COR.atraso}">sem endereço na agenda nem no cadastro do ERP</span>`;
+  else if(s.geo_status === 'nada') est = `<span style="color:${GPS_COR.atraso}">Google não achou o endereço</span>`;
+  else if(s.geo_status === 'erro') est = `<span style="color:${GPS_COR.sem}">a busca no Google falhou</span>${s.geo_obs ? pq(esc(s.geo_obs)) : ''}`;
+  else if('google' in D && !D.google) est = `<span style="color:${GPS_COR.atraso}">ainda sem ponto</span>${pq('falta a chave do Google')}`;
+  else est = `<span style="color:${GPS_COR.atraso}">ainda sem ponto</span>`;
+  const sug = gpsSugestoes(s).map((g, k) => `<div style="margin-top:4px;white-space:normal">Sugestão: <b>${esc(g.txt)}</b>${pode ? ` <button class="btn peq" data-gpsusa="${i}|${k}">Usar este ponto</button>` : ''}</div>`).join('');
+  return `${est}${marcar('Marcar no mapa')}${busca}${s.geo_status === 'sugestao' && s.geo_formatado ? pq('Google: ' + esc(s.geo_formatado)) : ''}${usado}${sug}`;
+}
+async function gpsUsar(s, g){
+  if(!s || !g) return;
+  const ok = await modal('Usar este ponto', `<p style="margin-top:0">Usar ${esc(g.qual)} como o local de <b>${esc(s.cliente || '')}</b>?</p>${s.endereco ? `<p class="muted" style="font-size:13px">${esc(s.endereco)}</p>` : ''}
+    <p style="font-size:13px"><a href="https://www.google.com/maps?q=${g.lat},${g.lon}" target="_blank" rel="noopener">Ver o ponto no Google Maps</a> antes de confirmar.</p>
+    <p class="muted" style="font-size:13px;margin-bottom:0">Fica como marcado à mão: vale para todas as visitas a este endereço, de todos os técnicos. As chegadas e saídas de ${dataBR(ST.gps.dia)} são refeitas na hora.</p>`,
+    [['Cancelar', false], ['Usar este ponto', true, 'pri']]);
+  if(!ok) return;
+  try{
+    const r = await sb.rpc('gps_local_marcar', { p_chave: s.chave, p_lat: g.lat, p_lon: g.lon, p_endereco: s.endereco || null, p_cliente: s.cliente || null });
+    if(r.error) throw r.error;
+    await gpsRefazerDia();
+  }catch(e){ return aviso('Não consegui usar o ponto', erroBanco(e)); }
+  toast('Local confirmado');
+  await gpsAtualizar(false);
+}
+async function gpsBuscar(s, b){
+  if(!s || !s.chave) return;
+  if(b){ b.disabled = true; b.textContent = 'Buscando…'; }
+  let r; try{ r = await sb.rpc('gps_local_buscar', { p_chave: s.chave, p_dia: ST.gps.dia }); }catch(e){ r = { error: e }; }
+  if(r.error){ if(b){ b.disabled = false; b.textContent = '↻ Buscar de novo'; } return aviso('Não consegui buscar', erroBanco(r.error)); }
+  toast({ ok: 'Achou o endereço', sugestao: 'O Google achou só um ponto aproximado', nada: 'O Google não achou o endereço', erro: 'A busca no Google falhou', sem_chave: 'Falta a chave do Google' }[r.data] || 'Pronto');
+  await gpsAtualizar(false);
+}
+/* chave do Google: fica no cofre do banco (nunca volta para a tela); antes de guardar, o banco faz uma busca de teste */
+async function gpsGoogle(){
+  let st;
+  try{ const r = await sb.rpc('gps_google_chave_status'); if(r.error) throw r.error; st = r.data || {}; }
+  catch(e){ return aviso('Falta o script 166', 'Rode o script 166_gps_google.sql. ' + erroBanco(e)); }
+  const ok = await modal('Chave do Google', `<p style="margin-top:0">O ERP usa o Google para achar no mapa o endereço de cada cliente da agenda.
+      ${st.configurada ? '<b style="color:#1f8a4c">Já tem uma chave guardada.</b> Para trocar, cole a nova abaixo.' : '<b>Ainda não tem chave.</b>'}</p>
+    <input id="gpsGKey" type="password" autocomplete="off" spellcheck="false" style="width:100%" placeholder="Cole aqui a chave (começa com AIza…)">
+    <p class="muted" style="font-size:12px;margin-bottom:0">A chave fica guardada no cofre do banco e nunca volta para a tela nem vai para o GitHub. Antes de guardar, o ERP faz uma busca de teste no Google.</p>`,
+    [['Cancelar', false], ['Guardar', true, 'pri']]);
+  const k = ok ? ($('#gpsGKey')?.value || '').trim() : '';
+  if(!ok) return;
+  if(!k) return aviso('Falta a chave', 'Cole a chave do Google para guardar.');
+  let r; try{ r = await sb.rpc('gps_google_chave_salvar', { p_chave: k }); }catch(e){ r = { error: e }; }
+  if(r.error) return aviso('Não consegui guardar', erroBanco(r.error));
+  if(r.data !== 'ok') return aviso('Chave não guardada', esc(r.data || ''));
+  toast('Chave do Google guardada');
+  GPS.prep = null;
+  await gpsAtualizar(false);
 }
 
 /* marcar o ponto de um cliente: clica no botão e depois no mapa */
@@ -7944,7 +8040,7 @@ async function gpsMarcarAqui(ll){
   const s = GPS.marcando; if(!s) return;
   gpsMarcaFim();
   const ok = await modal('Marcar o local', `<p style="margin-top:0">Marcar aqui o local de <b>${esc(s.cliente || '')}</b>?</p>${s.endereco ? `<p class="muted" style="font-size:13px">${esc(s.endereco)}</p>` : ''}
-    <p class="muted" style="font-size:13px;margin-bottom:0">Vale para todas as visitas a este endereço, de todos os técnicos, e passa na frente do ponto aprendido. As chegadas e saídas de ${dataBR(ST.gps.dia)} são refeitas na hora.</p>`,
+    <p class="muted" style="font-size:13px;margin-bottom:0">Vale para todas as visitas a este endereço, de todos os técnicos, e passa na frente do ponto achado pelo Google. As chegadas e saídas de ${dataBR(ST.gps.dia)} são refeitas na hora.</p>`,
     [['Cancelar', false], ['Marcar', true, 'pri']]);
   if(!ok) return;
   try{
@@ -7957,7 +8053,7 @@ async function gpsMarcarAqui(ll){
 }
 async function gpsDesmarcar(s){
   if(!s || !s.chave) return;
-  const ok = await modal('Desmarcar o local', `<p style="margin-top:0">O local de <b>${esc(s.cliente || '')}</b> volta a ser o aprendido pelas chegadas que os técnicos marcam no app${s.amostras ? '' : ' (ainda não há nenhuma: fica sem ponto até a próxima)'}.</p>`,
+  const ok = await modal('Desmarcar o local', `<p style="margin-top:0">O local de <b>${esc(s.cliente || '')}</b> volta a ser o achado pelo Google, se ele tiver achado o endereço com precisão. Senão, fica sem ponto até alguém confirmar uma sugestão ou marcar no mapa.</p>`,
     [['Cancelar', false], ['Desmarcar', true, 'pri']]);
   if(!ok) return;
   try{
