@@ -8810,7 +8810,7 @@ async function formOrc(id, pre){
   async function salvar0(silencioso){
     lerItens(); const d = dadosCab();
     if(!d.pagador_id){ await aviso('Falta o cliente', 'No campo Cliente, digite o nome, o apelido ou o código e clique na empresa da lista (ou cadastre uma nova).'); inpCli.focus(); return null; }
-    if(!d.obra_id && $('#ocObra').value !== '__nova'){ await aviso('Falta a obra', 'Este cliente tem mais de uma obra: escolha em qual é o orçamento (ou “Nova obra ao aprovar”).'); return null; }
+    if(!d.obra_id && $('#ocObra').value !== '__nova'){ await aviso('Falta o local', 'Este cliente tem mais de um local: escolha em qual é o orçamento (ou “+ Novo local deste cliente”).'); return null; }
     if(!G.some(g => g.itens.some(i => i.tipo !== 'titulo'))){ await aviso('Orçamento vazio', 'Adicione pelo menos um item do catálogo.'); return null; }
     if(multi && G.some(g => g.itens.length && !g.titulo)){ await aviso('Falta o sistema', 'Dê um nome a cada pedido (ex.: PRESSURIZAÇÃO).'); return null; }
     try{
@@ -8903,18 +8903,40 @@ async function formOrc(id, pre){
     const empOrc = ($('#ocEmp') ? $('#ocEmp').value : O.empresa) || '', faltaEmp = !empOrc && gs.some(g => !g.empresa);
     /* 05/12 (script 124): projeto aprovado vai primeiro para o A receber (só o sinal); com o sinal recebido, vai sozinho para o app de Projetos */
     const destino = T === 'projeto' ? 'o <b>A receber</b>, para cobrar o <b>sinal</b>. Quando o sinal for recebido, o cliente vai sozinho para o <b>app de Projetos</b> (financeiro com a 2ª parcela e o saldo, projeto e tarefas)' : T === 'equipamento' ? 'Obras e pedidos (um pedido por sistema, aguardando o sinal) e o A receber' : 'a Agenda de serviços (atividade para escalar o técnico, com o valor da OS)';
+    /* 17/12 (Júlio: "apelido do Local Nazareth? tem que ser Rio, Angra, Petrópolis"): local novo pede o apelido (obrigatório se o cliente já tem
+       outro local) e, se quiser, o endereço. Vira "<cliente> – <apelido>" (script 165). */
+    const nova = !!($('#ocObra') && $('#ocObra').value === '__nova'), pCli = pessoa(cliId) || {}, nomeCli = pCli.apelido || pCli.nome || '', jaTem = nova ? obrasDoCli() : [];
+    const novaHtml = !nova ? '' : `<div style="margin-top:10px;padding:10px 12px;border:1px solid var(--linha,#ddd);border-radius:10px"><b>Local novo deste cliente</b>
+        <label class="campo" style="margin-top:6px">Apelido do local ${jaTem.length ? '(obrigatório)' : '(opcional)'}<input id="mApApel" placeholder="ex.: Rio, Angra, Petrópolis" autocomplete="off"></label>
+        <div class="muted" style="font-size:12px;margin-top:2px" id="mApNome">Vai se chamar “${esc(nomeCli)}”.</div>
+        ${jaTem.length ? `<div class="muted" style="font-size:12px">Locais que ele já tem: ${jaTem.map(o => esc(orcApelidoLocal(o, pCli, jaTem))).join(', ')}.</div>` : ''}
+        <details style="margin-top:6px"><summary style="cursor:pointer">Endereço do local (opcional)</summary><div class="grade" style="margin-top:6px">
+          <label class="campo">CEP<input id="mApCep" inputmode="numeric" placeholder="digite e o endereço se preenche"></label><label class="campo largo">Endereço<input id="mApLog"></label>
+          <label class="campo">Número<input id="mApNum"></label><label class="campo">Complemento<input id="mApComp"></label><label class="campo">Bairro<input id="mApBai"></label>
+          <label class="campo">Município<input id="mApMun"></label><label class="campo">UF<select id="mApUf"><option value=""></option>${(typeof UFS !== 'undefined' ? UFS : []).map(u => `<option>${u}</option>`).join('')}</select></label></div></details>
+        <div id="mErrAp2" style="color:var(--verm);font-size:13px"></div></div>`;
+    if(typeof CEP_CAMPOS !== 'undefined') CEP_CAMPOS.mApCep = { log:'mApLog', bairro:'mApBai', mun:'mApMun', uf:'mApUf', num:'mApNum', comp:'mApComp' };
     const escolha = await new Promise(ok => { $('#mTit').textContent = 'O cliente aprovou?';
-      $('#mTxt').innerHTML = `Vai para ${destino}.${$('#ocObra') && $('#ocObra').value === '__nova' ? `<div style="margin-top:6px">A obra <b>“${esc((pessoa(cliId) || {}).apelido || (pessoa(cliId) || {}).nome || '')}”</b> será criada para este cliente.</div>` : ''}<div style="margin-top:10px">${gs.map(g => `<label style="display:flex;gap:6px;align-items:center;margin:4px 0"><input type="checkbox" data-ag="${g.id}" checked style="width:auto"> ${esc(g.titulo)} · ${R$(g.total)}</label>`).join('')}</div>
+      $('#mTxt').innerHTML = `Vai para ${destino}.${novaHtml}<div style="margin-top:10px">${gs.map(g => `<label style="display:flex;gap:6px;align-items:center;margin:4px 0"><input type="checkbox" data-ag="${g.id}" checked style="width:auto"> ${esc(g.titulo)} · ${R$(g.total)}</label>`).join('')}</div>
         <label class="campo" style="margin-top:8px">Data da aprovação<input id="mDataAp" type="date" value="${hojeISO()}"></label>
         ${faltaEmp ? `<label class="campo" style="margin-top:8px">Empresa que fatura <span style="color:var(--verm)">(está “a definir” — escolha para aprovar)</span><select id="mEmpAp"><option value="">Escolha…</option><option>Equiper</option><option>EQP</option></select></label><div id="mErrAp" style="color:var(--verm);font-size:13px"></div>` : ''}`;
+      if($('#mApApel')) $('#mApApel').oninput = () => { const a = $('#mApApel').value.trim(); $('#mApNome').textContent = `Vai se chamar “${nomeCli}${a ? ' – ' + a : ''}”.`; $('#mErrAp2').textContent = ''; };
       const bt = $('#mBtns'); bt.innerHTML = ''; [['Cancelar', null, ''], ['Aprovar', 1, 'pri']].forEach(([r, v, c]) => { const e = document.createElement('button'); e.className = 'btn ' + c; e.textContent = r;
         e.onclick = () => { const sel = [...document.querySelectorAll('[data-ag]:checked')].map(x => x.dataset.ag), dt = $('#mDataAp').value, emp = $('#mEmpAp') ? $('#mEmpAp').value : '';
           if(v && faltaEmp && !emp){ $('#mErrAp').textContent = 'Escolha a empresa que fatura (Equiper ou EQP).'; return; }
-          $('#modal').classList.add('hidden'); ok(v ? { sel, dt, emp } : null); }; bt.appendChild(e); });
+          let apel = '', end = null;
+          if(v && nova){ const f = x => String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim(), val = i => ($('#' + i) ? $('#' + i).value.trim() : '');
+            apel = val('mApApel');
+            if(jaTem.length && !apel){ $('#mErrAp2').textContent = 'Dê um apelido para o local novo (ex.: Rio, Angra, Petrópolis).'; $('#mApApel').focus(); return; }
+            const igual = apel && jaTem.find(o => f(orcApelidoLocal(o, pCli, jaTem)) === f(apel));
+            if(igual){ $('#mErrAp2').textContent = `Este cliente já tem o local “${orcApelidoLocal(igual, pCli, jaTem)}”: cancele e escolha ele em Obra / local, ou use outro apelido.`; return; }
+            end = { cep: val('mApCep'), logradouro: val('mApLog'), numero: val('mApNum'), complemento: val('mApComp'), bairro: val('mApBai'), municipio: val('mApMun'), uf: val('mApUf') };
+            if(!Object.values(end).some(Boolean)) end = null; }
+          $('#modal').classList.add('hidden'); ok(v ? { sel, dt, emp, apel, end } : null); }; bt.appendChild(e); });
       $('#modal').classList.remove('hidden'); });
     if(!escolha) return; if(!escolha.sel.length) return aviso('Nada marcado', 'Marque o que o cliente aprovou.');
     if(escolha.emp){ const ue = await sb.from('orcamentos').update({ empresa: escolha.emp }).eq('id', id); if(ue.error) return aviso('Não foi possível aprovar', esc(erroBanco(ue.error))); O.empresa = escolha.emp; if($('#ocEmp')) $('#ocEmp').value = escolha.emp; }
-    const g0 = await sb.rpc('garantir_obra_orcamento', { p_id: id });
+    const g0 = await sb.rpc('garantir_obra_orcamento', { p_id: id, p_apelido: escolha.apel || null, p_end: escolha.end || null });
     if(g0.error) return aviso('Não foi possível aprovar', esc(erroBanco(g0.error)));
     const r = await sb.rpc('aprovar_orcamento', { p_id: id, p_grupos: escolha.sel.length === gs.length && O.etapa !== 'aprovado_parcial' ? null : escolha.sel, p_data: escolha.dt });
     if(r.error) return aviso('Não foi possível aprovar', esc(erroBanco(r.error)));
