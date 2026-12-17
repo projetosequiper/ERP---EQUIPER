@@ -1333,9 +1333,10 @@ table.r-t{width:100%;border-collapse:collapse;font-size:8.8pt;break-inside:auto}
             <label class="campo c2">Declividade da calha<span class="unid"><input id="pcx-cali" data-cxk="calI" type="number" min="0" step="0.1" inputmode="decimal"><b>%</b></span></label>
           </div>
           <div id="pcx-r-calha" class="fonte" style="margin-top:6px"></div></div></article>
-        <article class="etapa"><div class="num">3</div><div><div class="etapa-cab"><h3>Tubos da calha até a caixa</h3><span class="nbr">um trecho atrás do outro · tubos iguais lado a lado dividem a vazão · n = 0,011</span></div>
+        <article class="etapa"><div class="num">3</div><div><div class="etapa-cab"><h3>Tubos da calha até a caixa</h3><span class="nbr">sempre por gravidade · planilha "vazão condutores horizontais": lâmina 2/3, Manning n = 0,011</span></div>
           <div id="pcx-tubos"></div>
-          <button class="add" type="button" id="pcx-add">Adicionar trecho</button></div></article>
+          <button class="add" type="button" id="pcx-add">Adicionar trecho</button>
+          <p class="fonte" style="margin-top:8px">Cada trecho leva toda a vazão da bomba, um atrás do outro. Capacidade de cada tubo pela planilha "vazão condutores horizontais" (lâmina a 2/3 do diâmetro): Q = 60.000 × (A ÷ n) × RH<sup>2/3</sup> × i<sup>1/2</sup> (l/min). Tubos necessários = vazão ÷ capacidade de um tubo, arredondado para cima. Em branco, adota os necessários.</p></div></article>
         <article class="etapa"><div class="num">4</div><div><div class="etapa-cab"><h3>Outras parcelas</h3></div>
           <div class="grade">
             <label class="chave c2" style="align-self:end;padding-bottom:10px"><input id="pcx-retro" data-cxk="retro" type="checkbox"> A retrolavagem do filtro puxa água da caixa</label>
@@ -7195,12 +7196,13 @@ function calcFiltro(){
    Sem bicos, calha e outras parcelas, dá o mesmo que a regra das 11h. Aba própria (pcx), em S.pis.cx. */
 const CX_CAIXAS = [500, 1000, 1500, 2000, 3000, 5000, 7500, 10000, 15000, 20000];
 const CX_N_CALHA = 0.013, CX_N_TUBO = 0.011, CX_L_BANHISTA = 75;
-const cxNovo = () => ({area:"", lam:"calc", borda:"", ban:"", bicos:"", qBico:9, calL:"", calC:"", calI:0.5, tubos:[{d:100, l:"", i:1, q:1}], retro:false, retroQ:"", retroT:3, chuva:false, chuvaI:"", chuvaT:10, dobro:true, adot:""});
+const cxNovo = () => ({area:"", lam:"calc", borda:"", ban:"", bicos:"", qBico:9, calL:"", calC:"", calI:0.5, tubos:[{d:100, l:"", i:1, q:""}], retro:false, retroQ:"", retroT:3, chuva:false, chuvaI:"", chuvaT:10, dobro:true, adot:""});
 function cxDados(){ const P = S.pis; if(!P.cx && P.filtro && P.filtro.cx){ P.cx = P.filtro.cx; delete P.filtro.cx; }   // 1ª versão (17/12 11h) guardava em filtro.cx
   if(!P.cx) P.cx = cxNovo(); delete P.cx.tem; if(!Array.isArray(P.cx.tubos)) P.cx.tubos = []; return P.cx; }
 const cxAtual = () => S.pis.cx || (S.pis.filtro && S.pis.filtro.cx) || null;
 const cxLamModo = c => c.lam==="calc" ? "calc" : num(c.lam)===5 ? 5 : 3;     // obras das 11h: 3 ou 5 mm
 const cxDobro = c => c.dobro !== false;
+const cxTuboTab = d => TUBOS_PLU.find(x=>x.d===d) || null;
 const cxVal = (v, pad) => (v===undefined || v===null || String(v).trim()==="") ? pad : num(v);
 // calha retangular: profundidade da água (Manning) para a vazão Q (m³/s), largura b (m), declividade s (m/m)
 function cxCalha(Q, b, s){
@@ -7226,11 +7228,15 @@ function calcCx(){
   const cb = num(c.calL)/100, cl = num(c.calC), ci = cxVal(c.calI, 0.5)/100;
   const calha = cb>0 && cl>0 ? (()=>{ if(!(Qs>0) || !(ci>0)) return {b:cb, l:cl, i:ci, y:null, v:null, t:null, vol:0};
     const y = cxCalha(Qs, cb, ci), v = Qs/(cb*y); return {b:cb, l:cl, i:ci, y, v, t:cl/v, vol:cb*y*cl}; })() : null;
-  // tubos: trechos em série; q tubos iguais lado a lado em cada trecho
-  const tubos = (c.tubos || []).map((x, k)=>{ const d = num(x.d), l = num(x.l), q = Math.max(1, Math.round(cxVal(x.q, 1))), i = cxVal(x.i, 1)/100, D = d/1000, a = Math.PI*D*D/4;
-    const r = {i:k, d, l, q, s:i, a, v: a*l*q, vel:null, t:null, y:null, cheio:false};
-    if(Qs>0 && i>0 && D>0){ const m = cxTuboMolhado(Qs/q, D, i);
-      if(m){ r.vel = (Qs/q)/m.A; r.t = l/r.vel; r.y = m.y; } else { r.cheio = true; r.vel = (Qs/q)/a; r.t = l/r.vel; } }
+  // tubos: trechos em série, cada um com toda a vazão; SEMPRE por gravidade (17/12, Júlio). Capacidade de um tubo pela planilha
+  // "vazão condutores horizontais" (a mesma da água pluvial: lâmina 2/3, área e perímetro da tabela TUBOS_PLU, n = 0,011);
+  // tubos necessários = vazão ÷ capacidade, para cima; "adotados" em branco = os necessários.
+  const tubos = (c.tubos || []).map((x, k)=>{ const d = num(x.d), l = num(x.l), s = cxVal(x.i, 1)/100, D = d/1000, a = Math.PI*D*D/4;
+    const tb = cxTuboTab(d), cap = tb && s>0 ? 60000*(tb.A/CX_N_TUBO)*Math.pow(tb.A/tb.P, 2/3)*Math.sqrt(s) : 0;   // l/min por tubo
+    const Qlm = Qs*60000, nec = Qlm>0 && cap>0 ? Math.max(1, Math.ceil(Qlm/cap - 1e-9)) : null;
+    const qAd = num(x.q) > 0 ? Math.round(num(x.q)) : null, q = qAd || nec || 1, falta = !!(qAd && nec && qAd < nec);
+    const r = {i:k, d, l, s, a, cap, nec, qAd, q, falta, v: a*l*q, vel:null, t:null, y:null};
+    if(Qs>0 && s>0 && D>0){ const m = cxTuboMolhado(Qs/q, D, s); r.vel = m ? (Qs/q)/m.A : (Qs/q)/(tb ? tb.A : a); r.t = l/r.vel; r.y = m ? m.y : null; }
     return r; }).filter(x=>x.d>0 && x.l>0);
   const vTub = tubos.reduce((s, x)=>s + x.v, 0), vCal = calha ? calha.vol : 0;
   const tLam = Qs>0 && vLam>0 ? vLam/Qs : 0, tCal = calha && calha.t ? calha.t : 0, tTub = tubos.reduce((s, x)=>s + (x.t||0), 0), T = tLam + tCal + tTub;
@@ -7246,10 +7252,11 @@ function calcCx(){
   if(calha && !(Qs>0)) avisos.push("Calha: informe os bicos para calcular a água na calha.");
   if(calha && Qs>0 && !(ci>0)) avisos.push("Calha: informe a declividade.");
   if(calha && calha.y && calha.y > 0.8*cb) avisos.push(`Calha: a água ocupa ${fmt(calha.y*100,1)} cm de altura; confira se a calha comporta.`);
-  tubos.filter(x=>x.cheio).forEach(x=>avisos.push(`Tubo ø${fmt(x.d)} mm: não escoa ${fmt(Qh/x.q,1)} m³/h por gravidade com ${fmt(x.s*100,1)}%; aumente o diâmetro, a declividade ou o número de tubos.`));
+  tubos.filter(x=>!(x.s>0)).forEach(x=>avisos.push(`Tubo ø${fmt(x.d)} mm: informe a declividade (o tubo vai por gravidade).`));
+  tubos.filter(x=>x.falta).forEach(x=>avisos.push(`Tubo ø${fmt(x.d)} mm com ${fmt(x.s*100,1)}%: cada tubo leva até ${fmt(x.cap,0)} l/min por gravidade; a vazão de ${fmt(Qs*60000,0)} l/min pede ${x.nec} tubos (adotados ${x.qAd}).`));
   return {area, modo, lam, borda, bicos, qBico, Qh, Qs, vLam, calha, vCal, tubos, vTub, tLam, tCal, tTub, T, vPart, vVolta,
     ban: num(c.ban), vBan, retro: !!c.retro, retroQ, retroT, vRetro, chuva: !!c.chuva, chuvaI, chuvaT, vChuva, vUtil, dobro,
-    vt, L, min, sug, adot, usar, avisos, ok: !!usar && usar >= min && !tubos.some(x=>x.cheio),
+    vt, L, min, sug, adot, usar, avisos, ok: !!usar && usar >= min && !tubos.some(x=>x.falta || !(x.s>0)),
     erro: !(area>0) ? "Informe a área da piscina" : null};
 }
 const txtCx = r => !r || r.erro ? "" : r.usar ? `${fmt(r.usar)} L` : "consultar";
@@ -7257,10 +7264,10 @@ const cxTempo = s => !(s>0) ? "—" : s < 90 ? `${fmt(s,0)} s` : `${fmt(s/60,1)}
 function renderCxTubos(){
   const c = cxAtual() || cxNovo();
   $("pcx-tubos").innerHTML = (c.tubos || []).map((x, i)=>`<div class="trecho pcx-tubo" data-i="${i}">
-    <div class="el-cab" style="grid-template-columns:1fr 1fr 1fr 1fr 40px"><label class="campo">Diâmetro<span class="unid"><input data-cx="d" type="number" min="0" step="1" inputmode="decimal" value="${esc(x.d)}"><b>mm</b></span></label>
+    <div class="el-cab" style="grid-template-columns:1fr 1fr 1fr 1fr 40px"><label class="campo">Diâmetro<select data-cx="d">${TUBOS_PLU.map(tb=>`<option value="${tb.d}"${num(x.d)===tb.d?" selected":""}>ø${tb.d} mm</option>`).join("")}${x.d!=="" && !cxTuboTab(num(x.d)) ? `<option value="${esc(x.d)}" selected>ø${esc(x.d)} mm (fora da tabela)</option>` : ""}</select></label>
     <label class="campo">Comprimento<span class="unid"><input data-cx="l" type="number" min="0" step="0.1" inputmode="decimal" value="${esc(x.l)}"><b>m</b></span></label>
     <label class="campo">Declividade<span class="unid"><input data-cx="i" type="number" min="0" step="0.1" inputmode="decimal" value="${esc(x.i ?? 1)}"><b>%</b></span></label>
-    <label class="campo">Tubos iguais lado a lado<span class="unid"><input data-cx="q" type="number" min="1" step="1" inputmode="numeric" value="${esc(x.q ?? 1)}"><b>un.</b></span></label>
+    <label class="campo">Tubos adotados<span class="unid"><input data-cx="q" type="number" min="1" step="1" inputmode="numeric" value="${esc(x.q ?? "")}" placeholder="necessários"><b>un.</b></span></label>
     <button class="x" type="button" data-rm aria-label="Remover trecho">×</button></div>
     <div class="fonte" data-cxres style="padding:0 0 10px"></div></div>`).join("") || `<p class="vazio">Nenhum tubo.</p>`;
 }
@@ -7347,10 +7354,11 @@ function renderPis(){
     const x = calcCx();
     document.querySelectorAll("#pcx-tubos .pcx-tubo").forEach(el=>{ const t = x && x.tubos.find(y=>y.i===+el.dataset.i);
       el.querySelector("[data-cxres]").innerHTML = !t ? "informe diâmetro e comprimento"
-        : `${t.q>1?`${t.q} tubos · `:""}volume <b>${fmt(t.v*1000,0)} L</b>${t.vel ? ` · ${t.cheio ? `<span class="mc-aviso">não escoa por gravidade</span> · ` : `água a ${fmt(t.y/(t.d/1000)*100,0)}% do diâmetro · `}velocidade ${fmt(t.vel,2)} m/s · tempo <b>${cxTempo(t.t)}</b>` : ""}`; });
+        : !t.cap ? (cxTuboTab(t.d) ? "informe a declividade" : "diâmetro fora da tabela da planilha")
+        : `cada tubo leva até ${fmt(t.cap,0)} l/min (lâmina 2/3)${t.nec ? ` · necessários <b>${t.nec}</b>` : " · informe os bicos"}${t.falta ? ` · <span class="mc-aviso">adotados ${t.qAd}: não dá vazão por gravidade</span>` : t.qAd ? ` · adotados ${t.qAd}` : ""} · volume <b>${fmt(t.v*1000,0)} L</b>${t.vel ? ` · velocidade ${fmt(t.vel,2)} m/s · tempo <b>${cxTempo(t.t)}</b>` : ""}`; });
     $("pcx-r-bomba").innerHTML = !x ? "" : x.Qh>0 ? `Vazão da bomba = ${fmt(x.bicos)} × ${fmt(x.qBico,1)} = <b>${fmt(x.Qh,1)} m³/h</b>${x.modo==="calc" && x.borda>0 ? ` · lâmina sobre a borda de ${fmt(x.borda,1)} m: <b>${fmt(x.lam,1)} mm</b>` : ""}${(()=>{ try{ const f = calcFiltro(); return f && f.adot ? ` · filtração pede ${fmt(f.adot,1)} m³/h (${fmt(Math.ceil(f.adot/(x.qBico||9)))} bicos)` : ""; }catch(e){ return ""; } })()}` : "Informe os bicos para calcular a vazão, a lâmina e o tempo de retorno.";
     $("pcx-r-calha").innerHTML = !x || !x.calha ? "Sem calha (deixe em branco se a água cai direto nos tubos)." : x.calha.y ? `Água na calha: <b>${fmt(x.calha.y*100,1)} cm</b> de altura · velocidade ${fmt(x.calha.v,2)} m/s · tempo <b>${cxTempo(x.calha.t)}</b> · volume <b>${fmt(x.vCal*1000,0)} L</b>` : "Informe os bicos e a declividade.";
-    $("pcx-res").innerHTML = !x || x.erro ? `<p class="vazio">Informe a área da piscina.</p>` : `${x.avisos.length ? `<div class="dica" style="border-color:var(--vermelho,#c00)">${x.avisos.map(a=>`⚠ ${esc(a)}`).join("<br>")}</div>` : ""}<div class="pis-big">
+    $("pcx-res").innerHTML = !x || x.erro ? `<p class="vazio">Informe a área da piscina.</p>` : `${x.avisos.length ? `<div class="dica falha-dica" style="border-color:var(--vermelho,#c00)">${x.avisos.map(a=>`⚠ ${esc(a)}`).join("<br>")}</div>` : ""}<div class="pis-big">
       <div><small>Lâmina (${fmt(x.lam,1)} mm)</small><strong>${fmt(x.vLam*1000,0)}</strong><em>litros</em></div>
       <div><small>Calha</small><strong>${fmt(x.vCal*1000,0)}</strong><em>litros</em></div>
       <div><small>Tubos (cheios)</small><strong>${fmt(x.vTub*1000,0)}</strong><em>litros</em></div>
@@ -7409,7 +7417,8 @@ function memorialPis(part, A, B){
       <p class="mc-l">${x.modo==="calc" ? `Lâmina sobre a borda (Francis): h = [Q ÷ (1,838 × L)]<sup>2/3</sup> = [${fmt(x.Qs,4)} ÷ (1,838 × ${fmt(x.borda,2)})]<sup>2/3</sup> = <b>${fmt(x.lam,1)} mm</b>` : `Lâmina adotada: <b>${fmt(x.lam)} mm</b>`}</p>
       <p class="mc-l">Volume da lâmina = ${fmt(x.area,2)} m² × ${fmt(x.lam/1000,4)} m = <b>${L(x.vLam)}</b>${x.tLam>0?` · tempo para formar a lâmina = ${L(x.vLam)} ÷ ${fmt(x.Qh,1)} m³/h = ${cxTempo(x.tLam)}`:""}</p>
       ${x.calha ? (x.calha.y ? `<p class="mc-l">Calha ${fmt(x.calha.b*100,0)} cm × ${fmt(x.calha.l,2)} m, ${fmt(x.calha.i*100,1)}% (Manning, n = 0,013): altura da água ${fmt(x.calha.y*100,1)} cm · velocidade ${fmt(x.calha.v,2)} m/s · tempo ${cxTempo(x.calha.t)} · volume = ${fmt(x.calha.b,2)} × ${fmt(x.calha.y,3)} × ${fmt(x.calha.l,2)} = <b>${L(x.vCal)}</b></p>` : `<p class="mc-l">Calha ${fmt(x.calha.b*100,0)} cm × ${fmt(x.calha.l,2)} m: <span class="mc-aviso">informe os bicos e a declividade</span></p>`) : ""}
-      ${x.tubos.map(t=>`<p class="mc-l">Tubo${t.q>1?`s (${t.q} lado a lado)`:""} ø${fmt(t.d)} mm × ${fmt(t.l,2)} m: volume cheio = ${t.q>1?`${t.q} × `:""}π × ${fmt(t.d/1000,3)}² ÷ 4 × ${fmt(t.l,2)} = <b>${L(t.v)}</b>${t.vel?` · ${t.cheio?`<span class="mc-aviso">não escoa por gravidade com ${fmt(t.s*100,1)}%</span>`:`Manning (n = 0,011, ${fmt(t.s*100,1)}%): água a ${fmt(t.y/(t.d/1000)*100,0)}% do diâmetro`} · velocidade ${fmt(t.vel,2)} m/s · tempo ${cxTempo(t.t)}`:""}</p>`).join("") || `<p class="mc-l">Sem tubos informados.</p>`}
+      ${x.tubos.map(t=>{ const tb = cxTuboTab(t.d); return `<p class="mc-l">Trecho ø${fmt(t.d)} mm × ${fmt(t.l,2)} m, ${fmt(t.s*100,1)}%, por gravidade${tb && t.cap ? `: capacidade de um tubo (lâmina 2/3, A = ${fmt(tb.A,4)} m², P = ${fmt(tb.P,4)} m, n = 0,011) = 60.000 × (${fmt(tb.A,4)} ÷ 0,011) × (${fmt(tb.A/tb.P,4)})<sup>2/3</sup> × (${fmt(t.s,3)})<sup>1/2</sup> = <b>${fmt(t.cap,0)} l/min</b>${t.nec ? ` · necessários = ${fmt(x.Qs*60000,0)} ÷ ${fmt(t.cap,0)} → <b>${t.nec} tubo${t.nec>1?"s":""}</b>` : ""}${t.qAd ? ` · adotados <b>${t.qAd}</b>${t.falta?` <span class="mc-aviso">(menos que o necessário)</span>`:""}` : ""}` : ` <span class="mc-aviso">${tb ? "(informe a declividade)" : "(diâmetro fora da tabela da planilha)"}</span>`}</p>
+      <p class="mc-l">Volume cheio = ${t.q>1?`${t.q} × `:""}π × ${fmt(t.d/1000,3)}² ÷ 4 × ${fmt(t.l,2)} = <b>${L(t.v)}</b>${t.vel?` · velocidade ${fmt(t.vel,2)} m/s · tempo ${cxTempo(t.t)}`:""}</p>`; }).join("") || `<p class="mc-l">Sem tubos informados.</p>`}
       ${x.T>0 ? `<p class="mc-l">Tempo de retorno = ${[x.tLam, x.tCal, ...x.tubos.map(t=>t.t||0)].filter(v=>v>0).map(cxTempo).join(" + ")} = <b>${cxTempo(x.T)}</b> → sai da caixa na partida: ${fmt(x.Qs,4)} m³/s × ${fmt(x.T,0)} s = <b>${L(x.vPart)}</b></p>` : ""}
       <p class="mc-l">Volta para a caixa quando a bomba para = lâmina + calha + tubos = ${L(x.vLam)} + ${L(x.vCal)} + ${L(x.vTub)} = <b>${L(x.vVolta)}</b></p>
       ${x.ban ? `<p class="mc-l">Banhistas: ${fmt(x.ban)} × 75 L (DIN 19643) = <b>${L(x.vBan)}</b></p>` : ""}
@@ -7512,7 +7521,7 @@ function ligarPis(){
   });
   m.addEventListener("change", e=>{ if(e.target.type==="checkbox" && e.target.id==="pfi-aq"){ P().filtro.aquecida = e.target.checked; alt(); }
     else if(e.target.type==="checkbox" && e.target.dataset.cxk){ cxDados()[e.target.dataset.cxk] = e.target.checked; alt(); } });
-  $("pcx-add").addEventListener("click", ()=>{ const c = cxDados(), u = c.tubos[c.tubos.length-1]; c.tubos.push({d: u ? u.d : 100, l:"", i: u ? (u.i ?? 1) : 1, q:1}); renderCxTubos(); alt();
+  $("pcx-add").addEventListener("click", ()=>{ const c = cxDados(), u = c.tubos[c.tubos.length-1]; c.tubos.push({d: u ? u.d : 100, l:"", i: u ? (u.i ?? 1) : 1, q:""}); renderCxTubos(); alt();
     const ins = document.querySelectorAll('#pcx-tubos [data-cx="l"]'); ins[ins.length-1]?.focus(); });
   $("pcx-tubos").addEventListener("click", e=>{ if(!e.target.closest("[data-rm]")) return; cxDados().tubos.splice(+e.target.closest(".pcx-tubo").dataset.i, 1); renderCxTubos(); alt(); });
   // setas de modelo
@@ -7622,7 +7631,7 @@ function relPis(){
     if(x && !x.erro){ dados += td("Área da piscina", `${fmt(x.area,2)} m²`) + (x.Qh>0 ? td("Bomba", `${fmt(x.bicos)} bicos × ${fmt(x.qBico,1)} m³/h = ${fmt(x.Qh,1)} m³/h`) : "")
         + td("Lâmina sobre a borda", x.modo==="calc" ? `${fmt(x.lam,1)} mm (calculada · borda de ${fmt(x.borda,2)} m)` : `${fmt(x.lam)} mm`)
         + (x.calha ? td("Calha", `${fmt(x.calha.b*100,0)} cm × ${fmt(x.calha.l,2)} m · ${fmt(x.calha.i*100,1)}%`) : "")
-        + td("Tubos até a caixa", x.tubos.map(t=>`${t.q>1?`${t.q}× `:""}ø${fmt(t.d)} mm · ${fmt(t.l,2)} m · ${fmt(t.s*100,1)}%`).join("; ") || "—")
+        + td("Tubos até a caixa (por gravidade)", x.tubos.map(t=>`${t.q}× ø${fmt(t.d)} mm · ${fmt(t.l,2)} m · ${fmt(t.s*100,1)}%${t.nec?` (necessários ${t.nec}, até ${fmt(t.cap,0)} l/min cada)`:""}`).join("; ") || "—")
         + (x.ban ? td("Banhistas ao mesmo tempo", fmt(x.ban)) : "") + (x.retro ? td("Retrolavagem", `${fmt(x.retroQ,1)} m³/h × ${fmt(x.retroT,1)} min`) : "") + (x.chuva ? td("Chuva", `${fmt(x.chuvaI,0)} mm/h × ${fmt(x.chuvaT,0)} min`) : "");
       res = `<table class="r-t"><tbody>${td("Volume da lâmina", L(x.vLam))}${x.calha?td("Volume na calha", L(x.vCal)):""}${td("Volume dos tubos (cheios)", L(x.vTub))}${x.T>0?td("Tempo de retorno", `${cxTempo(x.T)} · sai da caixa na partida ${L(x.vPart)}`):""}${td("Volta para a caixa ao desligar", L(x.vVolta))}${x.ban?td("Banhistas", L(x.vBan)):""}${x.retro?td("Retrolavagem", L(x.vRetro)):""}${x.chuva?td("Chuva", L(x.vChuva)):""}${td("Volume útil", `${fmt(x.L)} L`)}${td(x.dobro?"Mínimo (dobro do volume útil)":"Mínimo (volume útil)", `${fmt(x.min)} L`)}${td("Caixa de compensação", `<b>${txtCx(x)}</b>${x.adot && x.sug ? ` (sugerida ${fmt(x.sug)} L)` : ""}${x.ok?"":" · abaixo do mínimo"}`)}</tbody></table>${x.avisos.length?`<p style="font-size:8.5pt;color:#c00">${x.avisos.map(esc).join("<br>")}</p>`:""}`; }
     else res = `<p>Informe a área da piscina.</p>`; }
