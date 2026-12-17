@@ -4122,7 +4122,8 @@ body.erpEmb .page{padding-left:28px!important;padding-bottom:20px!important}
    "Financeiro de Serviços" = o Financeiro do app de Serviços (ordens de serviço, obras e pedidos, pedidos de manutenção);
    "Financeiro de Projetos" = tudo do Financeiro do app de Projetos. O menu é o do ERP; as abas do aplicativo viram abas do ERP. */
 const FIN_APP = {
-  fin_servicos: { arquivo: 'app_servicos', titulo: 'Financeiro de Serviços', abas: [['OS', 'Ordens de serviço', 'app_sv_f_os'], ['Obras', 'Obras e pedidos', 'app_sv_f_obras'], ['Manut', 'Pedidos de manutenção', 'app_sv_f_manut']] },
+  fin_servicos: { arquivo: 'app_servicos', titulo: 'Financeiro de Serviços', abas: [['Painel', 'Painel', 'app_sv_f_painel'], ['OS', 'Ordens de serviço', 'app_sv_f_os'], ['Obras', 'Obras e pedidos', 'app_sv_f_obras'], ['Manut', 'Pedidos de manutenção', 'app_sv_f_manut'],
+    ['Prev', 'Manutenções preventivas', 'app_sv_f_prev'], ['PrevPag', 'Previsões de pagamento', 'app_sv_f_prevpag']] },   /* 17/12 (Júlio: "está faltando a manutenção preventiva"): o financeiro do app tem 6 abas; só 3 tinham sido ligadas aqui (script 153 cria as chaves de acesso) */
   fin_projetos: { arquivo: 'app_projetos', titulo: 'Financeiro de Projetos', abas: [['clientes', 'Clientes', 'app_pj_f_clientes'], ['art', 'ART', 'app_pj_f_art'], ['calendario', 'Calendário', 'app_pj_f_calendario'],
     ['resumo', 'Resumo geral', 'app_pj_f_resumo'], ['fechamentos', 'Fechamentos por mês', 'app_pj_f_fechamentos'], ['recebido', 'Valor recebido', 'app_pj_f_recebido'], ['graficos', 'Gráficos', 'app_pj_f_graficos'],
     ['comissao', 'Comissão', 'app_pj_f_comissao'], ['chat', 'Chat', 'app_pj_f_chat']] }
