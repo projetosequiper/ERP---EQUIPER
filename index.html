@@ -7659,6 +7659,241 @@ function pnLigaDicas(){
   });
 }
 
+/* ================== Serviços → Localização dos técnicos (script 159, 17/12/2026 — pedido do Júlio) ==================
+   "nossos 5 técnicos externos têm um celular da empresa… queria que o ERP monitorasse esses celulares a cada 5 minutos".
+   Cada celular (Android) tem o app gratuito "Traccar Client", que manda a posição para gps_receber (sem login; o
+   identificador do aparelho é a senha dele). Só a diretoria vê (acesso sv_gps). Registro das 6h às 17h (gps_config):
+   fora do horário a posição é descartada no banco. Posições com mais de 90 dias são apagadas sozinhas.
+   Mapa: Leaflet + OpenStreetMap, carregados da internet só quando esta tela abre. Sem o mapa, a lista continua valendo. */
+IC.sv_gps = '<path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.4"/>';
+(() => { const g = MENU.find(x => x.area === 'Administração');
+  if(g && !g.itens.some(i => i[0] === 'sv_gps')) g.itens.push(['sv_gps', '📍', 'Localização dos técnicos', 'D']); })();
+ST.gps = { ap: '', dia: '' };
+const GPS_LF = { js: ['https://unpkg.com/leaflet@1.9.4/dist/leaflet.js', 'sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo='],
+                 css: ['https://unpkg.com/leaflet@1.9.4/dist/leaflet.css', 'sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY='] };
+const GPS_COR = { ok: '#1f8a4c', atraso: '#d97706', sem: '#d0151b', cinza: '#9aa0a6' };
+const GPS_DIAS = ['', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb', 'dom'];
+let GPS = { A: [], C: null, mapa: null, camada: null, timer: 0, enquadrou: false };
+
+const gpsUrl = () => SUPABASE_URL + '/rest/v1/rpc/gps_receber?apikey=' + SUPABASE_KEY;
+const gpsHora = t => new Date(t).toTimeString().slice(0, 5);
+const gpsHa = t => { if(!t) return 'nunca'; const m = Math.max(0, Math.round((Date.now() - new Date(t)) / 60000));
+  return m < 1 ? 'agora' : m < 60 ? `há ${m} min` : m < 24 * 60 ? `há ${Math.floor(m / 60)} h${m % 60 ? ' ' + (m % 60) + ' min' : ''}` : dtHoraBR(t); };
+const gpsDiasTxt = d => { d = (d || []).map(Number).sort(); return d.length === 7 ? 'todos os dias' : d.join() === '1,2,3,4,5' ? 'segunda a sexta' : d.join() === '1,2,3,4,5,6' ? 'segunda a sábado' : d.map(x => GPS_DIAS[x]).join(', '); };
+function gpsNoHorario(C, d = new Date()){
+  if(!C) return true;
+  const dia = d.getDay() || 7, min = d.getHours() * 60 + d.getMinutes();
+  return (C.dias || []).map(Number).includes(dia) && min >= C.hora_ini * 60 && min <= C.hora_fim * 60;
+}
+function gpsSit(a){
+  if(!a.ativo) return ['desligado no ERP', GPS_COR.cinza];
+  if(!a.ultimo_em) return ['nunca mandou', GPS_COR.cinza];
+  const m = (Date.now() - new Date(a.ultimo_em)) / 60000;
+  if(m <= 15) return ['mandando', GPS_COR.ok];
+  if(!gpsNoHorario(GPS.C)) return ['fora do horário', GPS_COR.cinza];
+  return m <= 60 ? ['atrasado', GPS_COR.atraso] : ['sem sinal', GPS_COR.sem];
+}
+const gpsKm = P => { let s = 0; for(let i = 1; i < P.length; i++){ const [a, b] = [P[i - 1], P[i]], r = Math.PI / 180,
+  x = Math.sin((b.lat - a.lat) * r / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin((b.lon - a.lon) * r / 2) ** 2; s += 12742 * Math.asin(Math.sqrt(x)); } return s; };
+
+function gpsLeaflet(){
+  if(window.L && window.L.map) return Promise.resolve(true);
+  return (gpsLeaflet._p ||= new Promise(ok => {
+    if(!document.getElementById('gpsLfCss')){ const c = document.createElement('link'); c.id = 'gpsLfCss'; c.rel = 'stylesheet'; c.href = GPS_LF.css[0]; c.integrity = GPS_LF.css[1]; c.crossOrigin = 'anonymous'; document.head.appendChild(c); }
+    const s = document.createElement('script'); s.src = GPS_LF.js[0]; s.integrity = GPS_LF.js[1]; s.crossOrigin = 'anonymous';
+    s.onload = () => ok(!!(window.L && window.L.map)); s.onerror = () => { gpsLeaflet._p = null; s.remove(); ok(false); };
+    document.head.appendChild(s);
+  }));
+}
+
+async function gpsLer(){
+  const [ra, rc] = await Promise.all([sb.from('gps_aparelhos').select('*').order('nome'), sb.from('gps_config').select('*').maybeSingle()]);
+  if(ra.error) throw ra.error;
+  GPS.A = ra.data || []; GPS.C = rc.data || { hora_ini: 6, hora_fim: 17, dias: [1, 2, 3, 4, 5, 6, 7], guardar_dias: 90 };
+}
+
+async function telaGps(){
+  carregandoTela();
+  const seq = ST._gpsSeq = (ST._gpsSeq || 0) + 1;
+  try{ await gpsLer(); }catch(e){
+    if(seq !== ST._gpsSeq) return;
+    return $('#conteudo').innerHTML = `<div class="card"><h2>Localização dos técnicos</h2><div class="vazio">Falta rodar o script <b>159_gps_tecnicos.sql</b>. <span class="muted">${esc(erroBanco(e))}</span></div></div>`;
+  }
+  if(seq !== ST._gpsSeq || ST.aba !== 'sv_gps') return;
+  const C = GPS.C, pode = nivelTela('sv_gps') >= 3;
+  ST.gps.dia ||= hojeISO();
+  if(ST.gps.ap && !GPS.A.some(a => String(a.id) === String(ST.gps.ap))) ST.gps.ap = '';
+  $('#conteudo').innerHTML = `
+    <div class="card"><h2>Localização dos técnicos <span class="muted" style="font-weight:400">· celulares da empresa</span></h2>
+      <p class="muted" style="margin:0 0 10px;font-size:13px">Cada celular manda a posição a cada 5 minutos, das <b>${C.hora_ini}h às ${C.hora_fim}h</b> (${esc(gpsDiasTxt(C.dias))}). Fora desse horário nada é guardado.
+        As posições ficam ${C.guardar_dias} dias e depois são apagadas. Esta tela se atualiza sozinha a cada minuto.</p>
+      <div class="barra" style="flex-wrap:wrap;gap:8px;align-items:center">
+        <select id="gpsAp" style="min-width:230px"><option value="">Onde está cada um agora</option>${GPS.A.map(a => `<option value="${a.id}" ${String(ST.gps.ap) === String(a.id) ? 'selected' : ''}>Caminho do dia · ${esc(a.nome)}</option>`).join('')}</select>
+        <input type="date" id="gpsDia" value="${ST.gps.dia}" ${ST.gps.ap ? '' : 'hidden'}>
+        <button class="btn" id="gpsAtualiza">↻ Atualizar</button>
+        ${pode ? '<button class="btn" id="gpsHorario">⚙️ Horário</button><button class="btn pri" id="gpsNovo">＋ Cadastrar celular</button>' : ''}
+      </div>
+      <div id="gpsResumo" class="muted" style="margin-top:8px;font-size:13px"></div></div>
+    <div class="card" style="padding:0;overflow:hidden"><div id="gpsMapa" style="position:relative;z-index:0;isolation:isolate;height:min(60vh,520px);min-height:300px;background:#e9eef3"></div></div>
+    <div class="card"><h2>Celulares</h2><div id="gpsLista"></div></div>`;
+  $('#gpsAp').onchange = () => { ST.gps.ap = $('#gpsAp').value; $('#gpsDia').hidden = !ST.gps.ap; GPS.enquadrou = false; gpsCamadas(); };
+  $('#gpsDia').onchange = () => { ST.gps.dia = $('#gpsDia').value || hojeISO(); GPS.enquadrou = false; gpsCamadas(); };
+  $('#gpsAtualiza').onclick = () => gpsAtualizar(true);
+  if(pode){ $('#gpsNovo').onclick = gpsNovo; $('#gpsHorario').onclick = gpsHorario; }
+  gpsLista();
+  GPS.enquadrou = false;
+  await gpsMapa();
+  clearInterval(GPS.timer);
+  GPS.timer = setInterval(() => { if(ST.aba !== 'sv_gps' || !$('#gpsMapa')){ clearInterval(GPS.timer); return; } if(!document.hidden) gpsAtualizar(false); }, 60000);
+}
+
+async function gpsAtualizar(avisa){
+  try{ await gpsLer(); }catch(e){ if(avisa) toast('Não consegui atualizar: ' + erroBanco(e)); return; }
+  if(ST.aba !== 'sv_gps' || !$('#gpsLista')) return;
+  gpsLista(); await gpsCamadas();
+  if(avisa) toast('Atualizado');
+}
+
+function gpsLista(){
+  const pode = nivelTela('sv_gps') >= 3;
+  if(!GPS.A.length){
+    $('#gpsLista').innerHTML = `<div class="vazio">Nenhum celular cadastrado.${pode ? ' Toque em <b>＋ Cadastrar celular</b> para gerar o identificador e ver como configurar o aparelho.' : ''}</div>`; return; }
+  $('#gpsLista').innerHTML = `<div style="overflow:auto"><table class="reg" id="gpsTab"><thead><tr><th>Técnico</th><th>Situação</th><th>Última posição</th><th style="text-align:right">Bateria</th><th style="text-align:right">Precisão</th><th></th></tr></thead><tbody>
+    ${GPS.A.map(a => { const [s, cor] = gpsSit(a), tem = a.ultima_lat != null;
+      return `<tr>
+        <td><b>${esc(a.nome)}</b>${a.obs ? `<div class="muted" style="font-size:12px">${esc(a.obs)}</div>` : ''}</td>
+        <td><span class="tag" style="background:${cor}1f;color:${cor};white-space:nowrap">● ${s}</span></td>
+        <td style="white-space:nowrap">${a.ultimo_em ? `${gpsHa(a.ultimo_em)}<div class="muted" style="font-size:12px">${dtHoraBR(a.ultimo_em)}${a.ultima_velocidade_kmh > 3 ? ' · ' + Math.round(a.ultima_velocidade_kmh) + ' km/h' : ''}</div>` : '<span class="muted">—</span>'}</td>
+        <td style="text-align:right;white-space:nowrap">${a.ultima_bateria != null ? Math.round(a.ultima_bateria) + '%' + (a.carregando ? ' 🔌' : '') : '<span class="muted">—</span>'}</td>
+        <td style="text-align:right;white-space:nowrap">${a.ultima_precisao != null ? '± ' + Math.round(a.ultima_precisao) + ' m' : '<span class="muted">—</span>'}</td>
+        <td style="white-space:nowrap;text-align:right">
+          ${tem ? `<button class="btn peq" data-gpsver="${a.id}">Caminho do dia</button> <a class="btn peq" href="https://www.google.com/maps?q=${a.ultima_lat},${a.ultima_lon}" target="_blank" rel="noopener">Google Maps</a>` : ''}
+          ${pode ? `<button class="btn peq" data-gpscfg="${a.id}">Configurar</button>` : ''}</td></tr>`; }).join('')}
+    </tbody></table></div>`;
+  document.querySelectorAll('[data-gpsver]').forEach(b => b.onclick = () => { ST.gps.ap = b.dataset.gpsver; ST.gps.dia = hojeISO();
+    $('#gpsAp').value = ST.gps.ap; $('#gpsDia').value = ST.gps.dia; $('#gpsDia').hidden = false; GPS.enquadrou = false; gpsCamadas(); $('#gpsMapa').scrollIntoView({ behavior: 'smooth', block: 'center' }); });
+  document.querySelectorAll('[data-gpscfg]').forEach(b => b.onclick = () => gpsConfigurar(GPS.A.find(a => String(a.id) === b.dataset.gpscfg)));
+}
+
+async function gpsMapa(){
+  const box = $('#gpsMapa'); if(!box) return;
+  const ok = await gpsLeaflet();
+  if(!document.body.contains(box)) return;
+  if(!ok){ box.style.height = 'auto'; box.style.minHeight = '0';
+    box.innerHTML = '<div class="vazio" style="padding:24px">Não consegui carregar o mapa (precisa de internet). A lista abaixo continua valendo, com o link para o Google Maps.</div>'; return; }
+  const Lf = window.L;
+  if(GPS.mapa){ try{ GPS.mapa.remove(); }catch(e){} }
+  GPS.mapa = Lf.map(box, { zoomControl: true, attributionControl: true }).setView([-22.45, -43.0], 9);
+  Lf.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(GPS.mapa);
+  GPS.camada = Lf.layerGroup().addTo(GPS.mapa);
+  await gpsCamadas();
+}
+
+async function gpsCamadas(){
+  const Lf = window.L, m = GPS.mapa, cam = GPS.camada, res = $('#gpsResumo');
+  const pts = [];
+  if(m && cam) cam.clearLayers();
+  if(ST.gps.ap){
+    const a = GPS.A.find(x => String(x.id) === String(ST.gps.ap)); if(!a) return;
+    const ini = new Date(ST.gps.dia + 'T00:00:00'), fim = new Date(ini.getTime() + 864e5);
+    const seq = GPS._cseq = (GPS._cseq || 0) + 1;
+    const r = await sb.from('gps_posicoes').select('em,lat,lon,precisao,velocidade_kmh,bateria').eq('aparelho_id', a.id).gte('em', ini.toISOString()).lt('em', fim.toISOString()).order('em').limit(2000);
+    if(seq !== GPS._cseq || !$('#gpsResumo')) return;
+    const P = r.data || [];
+    if(res) res.innerHTML = r.error ? esc(erroBanco(r.error)) : !P.length ? `Nenhuma posição de <b>${esc(a.nome)}</b> em ${dataBR(ST.gps.dia)}.`
+      : `<b>${esc(a.nome)}</b> em ${dataBR(ST.gps.dia)}: ${P.length} posições, das ${gpsHora(P[0].em)} às ${gpsHora(P[P.length - 1].em)} · cerca de ${gpsKm(P).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} km.`;
+    if(m && cam && P.length){
+      const ll = P.map(p => [p.lat, p.lon]);
+      Lf.polyline(ll, { color: '#d0151b', weight: 4, opacity: .7 }).addTo(cam);
+      P.forEach((p, i) => { const ult = i === P.length - 1, pri = i === 0;
+        Lf.circleMarker([p.lat, p.lon], { radius: ult || pri ? 8 : 4, color: '#d0151b', weight: 2, fillColor: ult ? '#d0151b' : '#fff', fillOpacity: 1 })
+          .bindTooltip(`${pri ? 'Início · ' : ult ? 'Última · ' : ''}${gpsHora(p.em)}${p.velocidade_kmh > 3 ? ' · ' + Math.round(p.velocidade_kmh) + ' km/h' : ''}${p.bateria != null ? ' · bateria ' + Math.round(p.bateria) + '%' : ''}`, ult ? { permanent: true, direction: 'top', offset: [0, -8] } : {}).addTo(cam); });
+      pts.push(...ll);
+    }
+  } else {
+    const V = GPS.A.filter(a => a.ativo && a.ultima_lat != null);
+    if(res) res.innerHTML = !GPS.A.length ? '' : `${V.length} de ${GPS.A.filter(a => a.ativo).length} celular(es) com posição.${gpsNoHorario(GPS.C) ? '' : ' Agora está <b>fora do horário</b> de registro: o mapa mostra a última posição de cada um.'}`;
+    if(m && cam) V.forEach(a => { const [s, cor] = gpsSit(a);
+      if(a.ultima_precisao > 40) Lf.circle([a.ultima_lat, a.ultima_lon], { radius: a.ultima_precisao, color: cor, weight: 1, fillOpacity: .08 }).addTo(cam);
+      Lf.circleMarker([a.ultima_lat, a.ultima_lon], { radius: 9, color: '#fff', weight: 2, fillColor: cor, fillOpacity: 1 })
+        .bindTooltip(`<b>${esc(a.nome)}</b> · ${gpsHa(a.ultimo_em)}`, { permanent: true, direction: 'top', offset: [0, -9] })
+        .bindPopup(`<b>${esc(a.nome)}</b><br>${s} · ${dtHoraBR(a.ultimo_em)}${a.ultima_bateria != null ? '<br>Bateria ' + Math.round(a.ultima_bateria) + '%' : ''}<br><a href="https://www.google.com/maps?q=${a.ultima_lat},${a.ultima_lon}" target="_blank" rel="noopener">Abrir no Google Maps</a>`)
+        .addTo(cam);
+      pts.push([a.ultima_lat, a.ultima_lon]); });
+  }
+  if(m && pts.length && !GPS.enquadrou){ GPS.enquadrou = true; if(pts.length === 1) m.setView(pts[0], 15); else m.fitBounds(pts, { padding: [50, 50], maxZoom: 16 }); }
+}
+
+/* ---------- cadastro e configuração dos celulares (nível Alterar ou Completo) ---------- */
+async function gpsNovo(){
+  const ok = await modal('Cadastrar celular', `<p style="margin-top:0">Nome do técnico que usa o celular (aparece no mapa).</p><input id="gpsNome" style="width:100%" maxlength="60" placeholder="Ex.: João · celular da empresa">`, [['Cancelar', false], ['Cadastrar', true, 'pri']]);
+  const nome = ok ? ($('#gpsNome')?.value || '').trim() : '';
+  if(!ok) return;
+  if(!nome) return aviso('Falta o nome', 'Escreva o nome do técnico para cadastrar o celular.');
+  const r = await exec(sb.from('gps_aparelhos').insert({ nome }).select().single(), 'Celular cadastrado');
+  await gpsAtualizar(false);
+  gpsConfigurar(r);
+}
+
+function gpsConfigurar(a){
+  if(!a) return;
+  const url = gpsUrl(), C = GPS.C || { hora_ini: 6, hora_fim: 17 };
+  const copia = (v, id) => `<div style="display:flex;gap:6px;align-items:center;margin:4px 0 10px"><code id="${id}" style="flex:1;word-break:break-all;background:var(--fundo2,#f2f2f5);padding:6px 8px;border-radius:6px;font-size:13px">${esc(v)}</code><button class="btn peq" data-gpscopia="${id}">Copiar</button></div>`;
+  abrirPainel(`<div class="cab"><h2>Configurar o celular · ${esc(a.nome)}</h2><button class="btn peq" style="margin-left:auto" data-fechar>Fechar</button></div>
+    <div class="card">
+      <h3 style="margin-top:0">No celular (Android)</h3>
+      <ol style="padding-left:20px;line-height:1.55;margin:0">
+        <li>Na <b>Play Store</b>, instale o app gratuito <b>Traccar Client</b> (do Traccar).</li>
+        <li>Abra o app, toque em <b>Configurações</b> e preencha:
+          <div style="margin-top:6px">Identificador do dispositivo:</div>${copia(a.identificador, 'gpsCpId')}
+          <div>URL do servidor:</div>${copia(url, 'gpsCpUrl')}
+          <div>Precisão: <b>alta</b> · Intervalo (frequência): <b>300</b> segundos · Distância: <b>0</b> · Ângulo: <b>0</b> · Guardar sem internet (buffer): <b>ligado</b>.</div></li>
+        <li style="margin-top:8px">Ligue o <b>rastreamento</b> na tela inicial do app. Aparece um aviso fixo na barra do celular dizendo que a localização está sendo enviada.</li>
+        <li>Nas configurações do Android, no app Traccar Client: <b>Localização → Permitir o tempo todo</b> e <b>Bateria → Sem restrição</b> (senão o celular para de mandar com a tela apagada).</li>
+        <li>Pronto: em até 5 minutos o técnico aparece no mapa (das ${C.hora_ini}h às ${C.hora_fim}h).</li>
+      </ol>
+      <p class="muted" style="font-size:12px;margin:10px 0 0">Os nomes dos botões podem mudar um pouco conforme a versão do app. O identificador funciona como a senha deste celular: não mande para fora da empresa.
+        Se o celular for perdido ou trocado, use <b>Trocar identificador</b> abaixo (o antigo deixa de valer na hora).</p>
+    </div>
+    <div class="card">
+      <h3 style="margin-top:0">Cadastro</h3>
+      <label>Técnico<input id="gpsCfNome" value="${esc(a.nome)}" maxlength="60" style="width:100%"></label>
+      <label style="display:block;margin-top:8px">Observação<input id="gpsCfObs" value="${esc(a.obs || '')}" maxlength="120" style="width:100%" placeholder="Ex.: Samsung A15, chip da empresa"></label>
+      <label style="display:flex;gap:8px;align-items:center;margin-top:10px"><input type="checkbox" id="gpsCfAtivo" ${a.ativo ? 'checked' : ''}> Celular ativo (desligado: o ERP não aceita mais as posições dele)</label>
+      <div class="barra" style="margin-top:12px;gap:8px;flex-wrap:wrap"><button class="btn pri" id="gpsCfSalvar">Salvar</button><button class="btn verm" id="gpsCfTroca">Trocar identificador</button></div>
+    </div>`);
+  document.querySelectorAll('[data-gpscopia]').forEach(b => b.onclick = async () => {
+    const t = $('#' + b.dataset.gpscopia).textContent;
+    try{ await navigator.clipboard.writeText(t); toast('Copiado'); }catch(e){ toast('Não consegui copiar: selecione o texto e copie à mão'); } });
+  $('#gpsCfSalvar').onclick = async () => {
+    const nome = $('#gpsCfNome').value.trim(); if(!nome) return aviso('Falta o nome', 'Escreva o nome do técnico.');
+    await exec(sb.from('gps_aparelhos').update({ nome, obs: $('#gpsCfObs').value.trim() || null, ativo: $('#gpsCfAtivo').checked }).eq('id', a.id), 'Salvo');
+    fecharPainel(); gpsAtualizar(false); };
+  $('#gpsCfTroca').onclick = async () => {
+    if(!await confirmaDuplo('Trocar identificador', `O celular de <b>${esc(a.nome)}</b> para de ser aceito até alguém pôr o identificador novo no app Traccar Client dele. Use se o celular foi perdido, roubado ou trocado.`, 'Trocar identificador')) return;
+    const novo = 'eqp-' + crypto.randomUUID().replace(/-/g, '').slice(0, 16);
+    const r = await exec(sb.from('gps_aparelhos').update({ identificador: novo }).eq('id', a.id).select().single(), 'Identificador trocado');
+    await gpsAtualizar(false); gpsConfigurar(r); };
+}
+
+async function gpsHorario(){
+  const C = GPS.C, h = (id, v) => `<select id="${id}">${Array.from({ length: 25 }, (_, i) => `<option value="${i}" ${+v === i ? 'selected' : ''}>${i}h</option>`).join('')}</select>`;
+  const ok = await modal('Horário de registro', `<p style="margin-top:0">Fora deste horário o ERP descarta a posição que o celular mandar (não guarda nada).</p>
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">Das ${h('gpsHi', C.hora_ini)} às ${h('gpsHf', C.hora_fim)}</div>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:10px">${[1, 2, 3, 4, 5, 6, 7].map(d => `<label style="display:flex;gap:4px;align-items:center"><input type="checkbox" data-gpsdia="${d}" ${(C.dias || []).map(Number).includes(d) ? 'checked' : ''}>${GPS_DIAS[d]}</label>`).join('')}</div>
+    <div style="margin-top:10px">Guardar as posições por <input id="gpsGuarda" type="number" min="1" max="3650" value="${C.guardar_dias}" style="width:80px"> dias</div>`,
+    [['Cancelar', false], ['Salvar', true, 'pri']]);
+  if(!ok) return;
+  const hi = +$('#gpsHi').value, hf = +$('#gpsHf').value, dias = [...document.querySelectorAll('[data-gpsdia]')].filter(x => x.checked).map(x => +x.dataset.gpsdia), g = Math.round(+$('#gpsGuarda').value);
+  if(hf <= hi) return aviso('Horário inválido', 'A hora do fim tem que ser depois da hora do início.');
+  if(!dias.length) return aviso('Sem dias', 'Marque pelo menos um dia da semana.');
+  if(!(g >= 1 && g <= 3650)) return aviso('Prazo inválido', 'O prazo para guardar vai de 1 a 3.650 dias.');
+  await exec(sb.from('gps_config').update({ hora_ini: hi, hora_fim: hf, dias, guardar_dias: g, alterado_em: new Date().toISOString() }).eq('id', 1), 'Horário salvo');
+  desenhar();
+}
+
+Object.assign(TELAS, { sv_gps: telaGps });
+
 /* ================== Orçamentos (script 14) ==================
    Catálogo de produtos + importação da planilha do CIGAM
    Orçamentos de projeto, equipamento e serviço · PDF no padrão Equiper · aprovação que distribui */
@@ -8188,11 +8423,20 @@ async function formOrc(id, pre){
     s.options[0].textContent = 'Nome' + (p ? ': ' + p.nome : ''); s.options[1].textContent = 'Apelido' + (p ? ': ' + (p.apelido || '(sem apelido — usa o nome)') : '');
     ex.textContent = p ? 'Arquivo: ' + orcNomeArquivo([{ numero: O.numero || 0, tipo: T, referencia: '' }], [], orcNomeCli({ pdf_nome: s.value }, p)) + '…' : ''; }
   if($('#ocPdfNome')) $('#ocPdfNome').onchange = pdfNomeEx;
+  /* 17/12 (Júlio: "apelido do Local Nazareth? tem que ser Rio, Angra, Petrópolis"): na lista aparece o apelido do local —
+     o que vem depois do " – " no nome ("Marcella Evaristo – Angra" → Angra) ou, se o local tem o nome do próprio cliente, a cidade */
+  function orcApelidoLocal(o, p, todas){
+    const f = x => String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+    const um = x => { const n = String(x.nome || '').trim(), m = /\s[–-]\s(.+)$/.exec(n); if(m && m[1].trim()) return m[1].trim();
+      if(p && (!n || f(n) === f(p.apelido) || f(n) === f(p.nome))) return (f(x.municipio) === 'rio de janeiro' ? 'Rio' : String(x.municipio || '').trim()) || String(x.bairro || '').trim() || n;
+      return n; };
+    const r = um(o); return (todas || []).filter(x => x.id !== o.id && f(um(x)) === f(r)).length && o.bairro && f(o.bairro) !== f(r) ? r + ' · ' + o.bairro : r;
+  }
   function desenhaObras(alvo){
     const sel = $('#ocObra'), minhas = obrasDoCli(), p = pessoa(cliId);
     let h = !p ? '<option value="">— escolha o cliente —</option>'
-      : (minhas.length > 1 ? '<option value="">Escolha a obra…</option>' : '') + minhas.map(o => `<option value="${o.id}">${esc(o.nome)}</option>`).join('')
-        + `<option value="__nova">+ Nova obra: “${esc(p.apelido || p.nome)}” (criada ao aprovar)</option>`;
+      : (minhas.length > 1 ? '<option value="">Escolha a obra…</option>' : '') + minhas.map(o => `<option value="${o.id}" title="${esc(o.nome)}">${esc(orcApelidoLocal(o, p, minhas))}</option>`).join('')
+        + `<option value="__nova">+ Novo local deste cliente (criado ao aprovar)</option>`;
     /* 01/12 (Júlio): só os locais cadastrados do cliente — nada de lista com todas as obras. Exceção: a obra já gravada neste orçamento / vinda da obra ou da solicitação, para não sumir */
     const extra = alvo && alvo !== '__nova' && !minhas.some(o => o.id === alvo) ? obra(alvo) : null;
     if(extra) h += `<option value="${extra.id}">${esc(extra.nome)}${p ? ' (de outro cliente)' : ''}</option>`;
@@ -17138,7 +17382,7 @@ window.MENU_GUARDADAS = {};
     ['Cadastros', ['pessoas', 'produtos']],
     ['Vendas', ['orc', 'vd_express', 'pv_precos', 'vd_express_cfg', 'vd_aux_cfg']],   // 04/12 (Júlio): Configuração do orçamento auxiliado
     ['Compras', ['cp_compras', 'cp_controle', 'cp_contatos', 'cp_precos', 'es_mov_cigam']],
-    ['Serviços', ['os_cigam', 'sv_rel_os', 'sv_orc_sol']],   // 16/12 (Júlio): Relatórios de ordens de serviço e Orçamentos Solicitados (abas do app de Serviços) também aqui   // 25/11 (Júlio): nada de "Histórico do CIGAM" à parte — as telas fazem parte do ERP
+    ['Serviços', ['os_cigam', 'sv_rel_os', 'sv_orc_sol', 'sv_gps']],   // 17/12 (Júlio): Localização dos técnicos (script 159, só a diretoria)   // 16/12 (Júlio): Relatórios de ordens de serviço e Orçamentos Solicitados (abas do app de Serviços) também aqui   // 25/11 (Júlio): nada de "Histórico do CIGAM" à parte — as telas fazem parte do ERP
     ['Financeiro', ['fn_receber', 'fn_pedidos', 'fn_pagar', 'fn_fluxo', 'fn_caixa', 'fn_recibos', 'fn_pendencias', 'fin_servicos', 'fin_projetos']],
     ['Fiscal', ['fn_notas_entrada', 'fn_contabil',   // 01/12 (Júlio): um lugar só para nota fiscal — as outras telas viraram abas (NOTAS_ABAS, no fim deste arquivo)
        'adm_fiscal', 'adm_cert', 'adm_regras']],

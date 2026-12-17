@@ -10226,7 +10226,10 @@ function upsertClient(name, address){
     if(cleanAddress && cleanAddress !== existing.address){
       /* ERP 17/12 (Júlio: "se for um endereço completamente diferente, criar um novo com apelido"): endereço bem diferente do cadastrado
          não troca mais sozinho o endereço do cliente (e do local dele no ERP) — pergunta se é outro local ou correção. */
-      if(typeof erpSb === 'function' && erpSb() && existing.address && erpEnderecoOutroLugar(existing.address, cleanAddress)){ erpPerguntaEndereco(existing, cleanAddress); return; }
+      // 17/12 (Júlio: "se eu digitar um novo endereço salva no crm e me pergunta qual será o apelido do local"): cliente ainda sem endereço
+      // no app compara com o do cadastro do ERP (local dele ou principal)
+      const baseEnd = typeof erpSb === 'function' && erpSb() ? (existing.address || erpEndBase(existing)) : '';
+      if(baseEnd && erpEnderecoOutroLugar(baseEnd, cleanAddress)){ erpPerguntaEndereco(existing, cleanAddress); return; }
       existing.address = cleanAddress;
       // Propaga o endereço corrigido pras outras atividades desse cliente ainda não concluídas
       let touched = false;
@@ -12073,7 +12076,32 @@ document.getElementById('addMaintenanceBtn').addEventListener('click', async () 
    Cada cliente do app ligado a uma empresa do cadastro (Administração → Vínculos) mostra a razão social e o código do CIGAM;
    a busca acha pelo nome do app, pelo nome fantasia, pela razão social ou pelo código. A tela Clientes agrupa os locais de cada
    empresa ("Paulo Fernando – Rio", "– Angra"…). "+ Adicionar cliente" procura primeiro no cadastro do ERP e já deixa ligado. */
-const ERP_CAD = { porCli: {}, pes: {}, carregado: false, carregando: null };
+const ERP_CAD = { porCli: {}, pes: {}, locs: {}, princ: {}, carregado: false, carregando: null };
+/* ERP 17/12 (Júlio: "tem que usar o CRM do ERP"): os LOCAIS de cada empresa vêm do cadastro do ERP — Empresas → Outros endereços
+   (obras ligadas à empresa) — mais o endereço principal. locs[pessoa] = [{ id, nome, bairro, municipio, end, temRua }], princ[pessoa] = texto. */
+function erpEndFmt(logr, num, comp, bairro, mun, uf){ const t = x => String(x || '').trim();
+  return [[t(logr), t(num)].filter(Boolean).join(' '), t(comp), t(bairro), [t(mun), t(uf)].filter(Boolean).join('/')].filter(Boolean).join(', '); }
+async function erpLocaisCarregar(ids, locs, princ){
+  const sb = erpSb(); if(!sb || !ids.length) return;
+  const pag = [];
+  for(let i = 0; i < ids.length; i += 150){ const r = await sb.from('obra_pagadores').select('obra_id,pessoa_id').in('pessoa_id', ids.slice(i, i + 150)); if(r.error) return; pag.push(...(r.data || [])); }
+  const oids = [...new Set(pag.map(g => g.obra_id))], ob = {}, en = {};
+  for(let i = 0; i < oids.length; i += 150){ const r = await sb.from('obras').select('id,nome,bairro,municipio,uf,status').in('id', oids.slice(i, i + 150)); (r.data || []).forEach(o => { ob[o.id] = o; }); }
+  try{ for(let i = 0; i < oids.length; i += 150){ const r = await sb.schema('privado').from('obras_endereco').select('obra_id,logradouro,numero,complemento').in('obra_id', oids.slice(i, i + 150)); if(r.error) break; (r.data || []).forEach(e => { en[e.obra_id] = e; }); } }catch(e){}
+  ids.forEach(id => { locs[id] = locs[id] || []; });
+  pag.forEach(g => { const o = ob[g.obra_id]; if(!o || o.status === 'inativo' || locs[g.pessoa_id].some(x => x.id === o.id)) return; const e = en[o.id] || {};
+    locs[g.pessoa_id].push({ id: o.id, nome: o.nome, bairro: o.bairro, municipio: o.municipio, end: erpEndFmt(e.logradouro, e.numero, e.complemento, o.bairro, o.municipio, o.uf), temRua: !!String(e.logradouro || '').trim() }); });
+  try{ for(let i = 0; i < ids.length; i += 150){ const r = await sb.schema('privado').from('pessoas_dados').select('pessoa_id,logradouro,numero,complemento,bairro,municipio,uf').in('pessoa_id', ids.slice(i, i + 150)); if(r.error) break;
+    (r.data || []).forEach(d => { const t = erpEndFmt(d.logradouro, d.numero, d.complemento, d.bairro, d.municipio, d.uf); if(t) princ[d.pessoa_id] = t; }); } }catch(e){}
+}
+// empresa que ainda não está no app (escolhida no CRM): busca os locais e o endereço principal dela
+async function erpLocaisDaPessoa(pid, p){
+  if(p && !ERP_CAD.pes[pid]) ERP_CAD.pes[pid] = p;
+  if(!ERP_CAD.pes[pid] && erpSb()){ try{ const r = await erpSb().from('pessoas_leve').select('id,nome,apelido,codigos_cigam').eq('id', pid).maybeSingle(); if(r.data) ERP_CAD.pes[pid] = r.data; }catch(e){} }
+  if(ERP_CAD.locs[pid]) return;
+  const l = {}, pr = {}; try{ await erpLocaisCarregar([pid], l, pr); }catch(e){ console.warn('[ERP] locais da empresa', e); }
+  ERP_CAD.locs[pid] = l[pid] || []; if(pr[pid]) ERP_CAD.princ[pid] = pr[pid];
+}
 function erpSb(){ try{ return window.top !== window && window.top.__erpSupabase ? window.top.__erpSupabase : null; }catch(e){ return null; } }
 function erpCadFold(t){ return String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim(); }
 async function erpCadCarregar(forcar){
@@ -12091,7 +12119,8 @@ async function erpCadCarregar(forcar){
       for(let i = 0; i < obIds.length; i += 150){ const r = await sb.from('obras').select('id,nome').in('id', obIds.slice(i, i + 150)); (r.data || []).forEach(o => { obras[o.id] = o; }); }
       const end = {};   // ERP 16/12 (Júlio): busca de cliente também pelo endereço do cadastro (só quem pode ver dados privados; técnico sem acesso fica sem)
       try{ for(let i = 0; i < ids.length; i += 150){ const r = await sb.schema('privado').from('pessoas_dados').select('pessoa_id,logradouro,numero,complemento,bairro,municipio,cep').in('pessoa_id', ids.slice(i, i + 150)); if(r.error) break; (r.data || []).forEach(x => { end[x.pessoa_id] = erpEndTexto(x); }); } }catch(e){}
-      ERP_CAD.porCli = por; ERP_CAD.pes = pes; ERP_CAD.obras = obras; ERP_CAD.end = end; ERP_CAD.nomeCache = {}; ERP_CAD.carregado = true;
+      const locs = {}, princ = {}; try{ await erpLocaisCarregar(ids, locs, princ); }catch(e){ console.warn('[ERP] locais', e); }
+      ERP_CAD.porCli = por; ERP_CAD.pes = Object.assign({}, ERP_CAD.pes, pes); ERP_CAD.obras = obras; ERP_CAD.end = end; ERP_CAD.locs = Object.assign({}, ERP_CAD.locs, locs); ERP_CAD.princ = Object.assign({}, ERP_CAD.princ, princ); ERP_CAD.nomeCache = {}; ERP_CAD.carregado = true;
       try{ if(typeof renderAll === 'function' && typeof currentRole !== 'undefined' && currentRole) renderAll(); }catch(e){}   /* os cartões passam a mostrar o nome do cadastro */
       try{ if(typeof renderClientes === 'function' && document.getElementById('clientesList') && document.getElementById('clientesList').offsetParent) renderClientes(); }catch(e){}
     }catch(e){ console.warn('[ERP] cadastro de clientes', e); }
@@ -12171,13 +12200,23 @@ function erpEndTokens(t){
     apto: 1, apt: 1, ap: 1, apartamento: 1, casa: 1, cs: 1, lote: 1, lt: 1, quadra: 1, qd: 1, bloco: 1, bl: 1, cond: 1, condominio: 1, edificio: 1, edif: 1, ed: 1, andar: 1, sala: 1, km: 1, rj: 1, brasil: 1, cep: 1, numero: 1, n: 1, no: 1, bairro: 1 };
   return erpCadFold(t).replace(/[^a-z0-9]+/g, ' ').split(' ').filter(x => x && !fora[x]);
 }
+/* 17/12: o nome da cidade ("Rio de Janeiro") não conta — antes dois endereços do Rio pareciam o mesmo lugar. Os dois com número:
+   mesmo lugar só com o mesmo número (e a mesma rua). Um sem número ("Angra", "Leblon"): mesmo lugar se as palavras dele estão no outro. */
+const ERP_END_CIDADE = { rio: 1, janeiro: 1, sao: 1, paulo: 1, rj: 1, sp: 1, brasil: 1 };
 function erpEnderecoOutroLugar(a, b){
-  const ta = erpEndTokens(a), tb = erpEndTokens(b); if(!ta.length || !tb.length) return false;
-  const sB = new Set(tb), com = ta.filter(x => sB.has(x));
-  if(com.some(x => /^\d{2,}$/.test(x)) || com.filter(x => !/^\d+$/.test(x) && x.length >= 3).length >= 2) return false;
+  const ta = erpEndTokens(a).filter(x => !ERP_END_CIDADE[x]), tb = erpEndTokens(b).filter(x => !ERP_END_CIDADE[x]); if(!ta.length || !tb.length) return false;
+  const num = x => /^\d{2,}$/.test(x), pal = x => !/^\d+$/.test(x) && x.length >= 3;
+  const na = ta.filter(num), nb = tb.filter(num), wa = ta.filter(pal), wb = tb.filter(pal);
+  if(na.length && nb.length){ if(!na.some(x => nb.includes(x))) return true; return !(!wa.length || !wb.length || wa.some(x => wb.includes(x))); }
   const menor = ta.length <= tb.length ? ta : tb, maior = new Set(ta.length <= tb.length ? tb : ta);
-  if(menor.length <= 2 && menor.every(x => maior.has(x))) return false;
-  return true;
+  if(menor.filter(x => !/^\d+$/.test(x)).every(x => maior.has(x))) return false;
+  return wa.filter(x => wb.includes(x)).length < 2;
+}
+// endereço do cadastro do ERP para um cliente do app: o do local dele, senão o principal da empresa
+function erpEndBase(c){
+  const e = erpCadDe(c); if(!e) return '';
+  const pr = ERP_CAD.princ[e.pessoaId] || '', o = e.obraId && (ERP_CAD.locs[e.pessoaId] || []).find(x => x.id === e.obraId);
+  return o ? (o.temRua || !pr || erpEnderecoOutroLugar(o.end, pr) ? o.end : pr) : pr;
 }
 const _erpEndFila = [];
 function erpPerguntaEndereco(cli, novoEnd){
@@ -12190,7 +12229,7 @@ function erpPerguntaEndereco(cli, novoEnd){
     if(typeof renderAll === 'function') try{ renderAll(); }catch(x){}
   };
   const ov = erpJanelaLocal('Endereço diferente do cadastro', `<p class="sub" style="margin:0 0 10px">O endereço digitado para <b>${escapeHtml(erpNomeCliente(cli.name))}</b> é bem diferente do que está no cadastro.</p>
-    <div style="font-size:13px;line-height:1.45;margin:0 0 12px"><div><span style="opacity:.6">No cadastro:</span> ${escapeHtml(cli.address)}</div><div><span style="opacity:.6">Digitado agora:</span> ${escapeHtml(novoEnd)}</div></div>
+    <div style="font-size:13px;line-height:1.45;margin:0 0 12px"><div><span style="opacity:.6">No cadastro:</span> ${escapeHtml(cli.address || erpEndBase(cli))}</div><div><span style="opacity:.6">Digitado agora:</span> ${escapeHtml(novoEnd)}</div></div>
     <div style="display:flex;flex-direction:column;gap:8px">${e && e.pessoaId ? '<button type="button" class="btn-ghost" data-erpend="novo" style="text-align:left">É outro local deste cliente<small style="display:block;opacity:.65">cadastra o local novo, com um apelido (Rio, Angra, Itaipava…)</small></button>' : ''}
     <button type="button" class="btn-ghost" data-erpend="corrigir" style="text-align:left">É o mesmo local<small style="display:block;opacity:.65">corrige o endereço do cadastro</small></button></div>
     <p class="sub" style="margin:10px 0 0">Cancelar: o endereço novo fica só nesta atividade; o cadastro não muda.</p>`, '', () => {});
@@ -12212,12 +12251,13 @@ function erpPerguntaEndereco(cli, novoEnd){
 }
 function erpNovoLocal(pessoaId, depois){
   const e = ERP_CAD.pes[pessoaId] || {}, base = erpTitulo(e.apelido || e.nome || ''), ja = erpLocaisDe(pessoaId);
-  erpJanelaLocal('Novo local de ' + escapeHtml(base), `<p class="sub" style="margin:0 0 8px">${escapeHtml(e.nome || '')}${ja.length ? ' · locais já cadastrados: ' + escapeHtml(ja.map(c => erpLocalDe(c) || c.name).join(', ')) : ''}</p>
+  const jaNomes = erpOpcoesLocal(pessoaId).map(x => x.titulo).filter(Boolean);   // 17/12: também os locais do cadastro do ERP
+  erpJanelaLocal('Novo local de ' + escapeHtml(base), `<p class="sub" style="margin:0 0 8px">${escapeHtml(e.nome || '')}${jaNomes.length ? ' · locais já cadastrados: ' + escapeHtml(jaNomes.join(', ')) : ''}</p>
     <div class="field"><label>Apelido do local *</label><input type="text" id="erpLocApelido" placeholder="Ex.: Rio, Angra, Itaipava" maxlength="30"></div>
     <div class="field"><label>Endereço</label><input type="text" id="erpLocEnd" placeholder="Rua, número, bairro, cidade"></div>`, 'Cadastrar local', async () => {
       const ap = document.getElementById('erpLocApelido').value.trim(), end = document.getElementById('erpLocEnd').value.trim();
       if(!ap) return 'Dê um apelido curto para o local.';
-      if(ja.some(c => erpCadFold(erpLocalDe(c)) === erpCadFold(ap))) return 'Esta empresa já tem um local chamado "' + ap + '".';
+      if(ja.some(c => erpCadFold(erpLocalDe(c)) === erpCadFold(ap)) || jaNomes.some(n => erpCadFold(n) === erpCadFold(ap))) return 'Esta empresa já tem um local chamado "' + ap + '".';
       const nome = base + ' – ' + ap;
       if(clients.some(c => erpCadFold(c.name) === erpCadFold(nome))) return 'Já existe o cliente "' + nome + '" no app.';
       const ok = await createNewClient(nome, end, true); if(!ok) return 'Não foi possível criar o local.';
@@ -12236,13 +12276,72 @@ function erpNovoLocal(pessoaId, depois){
   setTimeout(() => { const i = document.getElementById('erpLocApelido'); if(i) i.focus(); }, 40);
 }
 // Escolha do local de uma empresa (quando o nome digitado é o da empresa, e não de um local)
-function erpEscolherLocal(pessoaId, depois){
-  const e = ERP_CAD.pes[pessoaId] || {}, ls = erpLocaisDe(pessoaId);
+function erpEscolherLocal(pessoaId, depois){ erpEscolherDaEmpresa(pessoaId, nome => depois(nome), true); }
+/* ERP 17/12 (Júlio: "quando eu abro uma atividade e escolho um cliente que tem mais de um endereço aparecem as opções de apelidos de
+   local"): os locais de uma empresa = clientes do app ligados a ela + endereços (obras) dela no cadastro do ERP que ainda não estão no
+   app + o endereço principal, quando é outro lugar. Um lugar só aparece uma vez. */
+// 17/12 (Júlio: "apelido do Local Nazareth? tem que ser Rio, Angra, Petrópolis"): local com o nome do próprio cliente mostra a cidade
+function erpCidadeCurta(m){ const f = erpCadFold(m); return !f ? '' : f === 'rio de janeiro' ? 'Rio' : String(m).trim(); }
+function erpApelidoObra(o, pid){
+  const e = ERP_CAD.pes[pid] || {}, n = String(o.nome || '').trim(), m = /\s[–-]\s(.+)$/.exec(n);
+  if(m && m[1].trim()) return m[1].trim();
+  if(!n || erpCadFold(n) === erpCadFold(e.apelido) || erpCadFold(n) === erpCadFold(e.nome) || erpCadFold(n) === erpCadFold(erpTitulo(e.apelido || e.nome))) return erpCidadeCurta(o.municipio) || o.bairro || n;
+  return n;
+}
+function erpOpcoesLocal(pid){
+  const out = [], usadas = new Set(), pr = ERP_CAD.princ[pid] || '', locs = ERP_CAD.locs[pid] || [];
+  const prTit = erpCidadeCurta((pr.split(',').pop() || '').split('/')[0]) || 'Endereço principal';   // o principal também leva a cidade
+  erpLocaisDe(pid).forEach(c => { const v = ERP_CAD.porCli[String(c.id)] || {}; if(v.obra_id) usadas.add(v.obra_id);
+    const o = v.obra_id && locs.find(x => x.id === v.obra_id);
+    const endO = o ? (o.temRua || !pr || erpEnderecoOutroLugar(o.end, pr) ? o.end : pr) : pr, endC = (c.address || '').trim();
+    // endereço curto no app ("Angra") e o local do ERP completo no mesmo lugar: vale o do ERP
+    const end = endC && o && o.temRua && endO.length > endC.length && !erpEnderecoOutroLugar(endC, endO) ? endO : endC || endO;
+    const ap = erpLocalDe(c) || (o ? erpApelidoObra(o, pid) : '');
+    out.push({ tipo: 'cli', cli: c, titulo: ap || (pr && end && !erpEnderecoOutroLugar(end, pr) ? prTit : erpNomeCliente(c.name)), end }); });
+  locs.forEach(o => { if(usadas.has(o.id)) return;
+    const end = o.temRua || !pr || erpEnderecoOutroLugar(o.end, pr) ? o.end : pr;
+    if(out.some(y => end && y.end && !erpEnderecoOutroLugar(end, y.end))) return;   // o mesmo lugar já está na lista
+    out.push({ tipo: 'obra', obra: o, titulo: erpApelidoObra(o, pid), end }); });
+  if(pr && !out.some(x => x.end && !erpEnderecoOutroLugar(x.end, pr))) out.push({ tipo: 'princ', titulo: prTit, end: pr });
+  // dois locais com o mesmo apelido (dois apartamentos no Rio): junta o bairro ou a rua para diferenciar
+  out.forEach(x => { if(out.filter(y => erpCadFold(y.titulo) === erpCadFold(x.titulo)).length > 1){ const b = x.obra && x.obra.bairro || String(x.end || '').split(',')[0]; if(b) x.titulo += ' · ' + b; } });
+  return out;
+}
+// cria (uma vez só) o cliente do app para um local do cadastro e liga os dois
+const _erpCriando = {};
+function erpCriaClienteLocal(pid, apelido, end, obraId){
+  const k = pid + '|' + (obraId || (apelido ? 'a:' + erpCadFold(apelido) : 'principal'));
+  if(_erpCriando[k]) return _erpCriando[k];
+  return _erpCriando[k] = (async () => {
+    try{
+      const e = ERP_CAD.pes[pid] || {}, base = erpTitulo(e.apelido || e.nome || '').trim() || 'Cliente', temOutro = erpLocaisDe(pid).length > 0;
+      let nome = !temOutro && clients.every(c => erpCadFold(c.name) !== erpCadFold(base)) ? base : base + ' – ' + (apelido || 'Principal');
+      for(let i = 2; clients.some(c => erpCadFold(c.name) === erpCadFold(nome)); i++) nome = base + ' – ' + (apelido || 'Principal') + ' ' + i;
+      clients.push({ id: Date.now() + Math.floor(Math.random() * 1000000) + (nextClientIdCounter++), name: nome, address: end || '' }); await saveClients();
+      const c = clients.find(x => x.name === nome), sb = erpSb();
+      if(c && sb){ const r = await sb.from('vinculos_apps').insert({ app: 'servicos', colecao: 'clients', id_app: String(c.id), nome_no_app: nome, pessoa_id: pid, obra_id: obraId || null, situacao: 'confirmado', confianca: 1,
+          motivo: obraId ? 'local do cadastro do ERP escolhido na atividade' : 'endereço principal do cadastro do ERP escolhido na atividade' });
+        if(r.error) console.warn('[ERP] ligação do local', r.error); await erpCadCarregar(true); }
+      return nome;
+    } finally { setTimeout(() => { delete _erpCriando[k]; }, 3000); }
+  })();
+}
+async function erpUsaOpcao(pid, op){
+  if(op.tipo === 'cli'){ const c = op.cli; if(!(c.address || '').trim() && op.end){ c.address = op.end; try{ await saveClients(true); }catch(e){} } return c.name; }
+  if(op.tipo === 'obra') return erpCriaClienteLocal(pid, op.titulo, op.end, op.obra.id);
+  return erpCriaClienteLocal(pid, null, op.end, null);
+}
+// escolher a empresa → um local só: usa direto; mais de um: janela com os apelidos; nenhum: cria o cliente sem endereço
+async function erpEscolherDaEmpresa(pid, aoEscolher, sempreJanela){
+  await erpLocaisDaPessoa(pid);
+  const ops = erpOpcoesLocal(pid), e = ERP_CAD.pes[pid] || {};
+  if(!ops.length){ const nome = await erpCriaClienteLocal(pid, null, '', null); return aoEscolher(nome, ''); }
+  if(ops.length === 1 && !sempreJanela) return aoEscolher(await erpUsaOpcao(pid, ops[0]), ops[0].end);
   const ov = erpJanelaLocal('Qual local de ' + escapeHtml(erpTitulo(e.apelido || e.nome || '')) + '?', `<p class="sub" style="margin:0 0 8px">${escapeHtml(e.nome || '')}</p>
-    <div style="display:flex;flex-direction:column;gap:8px">${ls.map((c, i) => `<button type="button" class="btn-ghost" data-erploc="${i}" style="text-align:left">${escapeHtml(erpNomeCliente(c.name))}<small style="display:block;opacity:.65">${escapeHtml([erpCadFold(c.name) !== erpCadFold(erpNomeCliente(c.name)) ? 'no app: ' + c.name : '', c.address || 'sem endereço'].filter(Boolean).join(' · '))}</small></button>`).join('')}
-    <button type="button" class="btn-ghost" data-erplocnovo style="text-align:left;color:var(--accent,#d0151b)">+ Novo local</button></div>`, '', () => {});
-  ov.querySelectorAll('[data-erploc]').forEach(b => b.onclick = () => { ov.remove(); depois(ls[+b.dataset.erploc].name); });
-  ov.querySelector('[data-erplocnovo]').onclick = () => { ov.remove(); erpNovoLocal(pessoaId, depois); };
+    <div style="display:flex;flex-direction:column;gap:8px">${ops.map((o, i) => `<button type="button" class="btn-ghost" data-erploc="${i}" style="text-align:left"><b>${escapeHtml(o.titulo)}</b><small style="display:block;opacity:.65">${escapeHtml(o.end || 'sem endereço')}</small></button>`).join('')}
+    <button type="button" class="btn-ghost" data-erplocnovo style="text-align:left;color:var(--accent,#d0151b)">+ Novo local (outro endereço)</button></div>`, '', () => {});
+  ov.querySelectorAll('[data-erploc]').forEach(b => b.onclick = async () => { ov.remove(); const op = ops[+b.dataset.erploc]; aoEscolher(await erpUsaOpcao(pid, op), op.end); });
+  ov.querySelector('[data-erplocnovo]').onclick = () => { ov.remove(); erpNovoLocal(pid, nome => { const c = clients.find(x => x.name === nome); aoEscolher(nome, c ? c.address || '' : ''); }); };
 }
 // o nome digitado é de uma empresa do cadastro (fantasia ou razão social) e não de um cliente do app: devolve a empresa
 function erpEmpresaDigitada(nome){
@@ -12285,10 +12384,16 @@ async function erpBuscaCRM(q){
 function erpCrmItemHtml(p, i){ const sub = [erpMostraRazao() && p.apelido && erpCadFold(p.apelido) !== erpCadFold(p.nome) ? p.nome : '', p.codigos_cigam && p.codigos_cigam.length ? p.codigos_cigam[0] : '', p.endereco || ''].filter(Boolean).join(' · ');
   return `<div class="autocomplete-item app-sug-item" data-crm="${i}">${escapeHtml(erpTitulo(p.apelido || p.nome))}${sub ? `<small style="display:block;opacity:.65;font-size:11px;margin-top:1px">${escapeHtml(sub)}</small>` : ''}</div>`; }
 const ERP_CRM_TITULO = '<div style="padding:6px 10px;font-size:11px;opacity:.6;border-top:1px solid var(--line,#ddd)">Do cadastro (CRM) — cria o cliente aqui já ligado</div>';
-async function erpClienteDoCRM(p){
+const _erpDoCRM = {};
+function erpClienteDoCRM(p){   // 17/12: uma vez só por empresa (o clique duplo gravava a ligação duas vezes) e já com o endereço do cadastro
+  if(_erpDoCRM[p.id]) return _erpDoCRM[p.id];
+  const pr = _erpClienteDoCRM(p); _erpDoCRM[p.id] = pr; pr.finally(() => setTimeout(() => { delete _erpDoCRM[p.id]; }, 3000)); return pr;
+}
+async function _erpClienteDoCRM(p){
   const nome = erpTitulo(p.apelido || p.nome).trim();
   let c = clients.find(x => x.name.toLowerCase() === nome.toLowerCase());
-  if(!c){ clients.push({ id: Date.now() + Math.floor(Math.random() * 1000000) + (nextClientIdCounter++), name: nome, address: '' }); await saveClients(); c = clients.find(x => x.name === nome); }
+  if(!c){ await erpLocaisDaPessoa(p.id, p); const ops = erpOpcoesLocal(p.id), end = ops.length === 1 ? ops[0].end || '' : (ERP_CAD.princ[p.id] || '');
+    clients.push({ id: Date.now() + Math.floor(Math.random() * 1000000) + (nextClientIdCounter++), name: nome, address: end }); await saveClients(); c = clients.find(x => x.name === nome); }
   if(c && !ERP_CAD.porCli[String(c.id)] && erpSb()){
     try{ const r = await erpSb().from('vinculos_apps').insert({ app: 'servicos', colecao: 'clients', id_app: String(c.id), nome_no_app: c.name, pessoa_id: p.id, situacao: 'confirmado', confianca: 1, motivo: 'escolhido do cadastro (CRM) na busca de cliente' });
       if(r.error) console.warn('[ERP] ligação do cliente do CRM', r.error); else await erpCadCarregar(true); }catch(e){ console.warn('[ERP] ligação do cliente do CRM', e); }
@@ -12309,12 +12414,18 @@ function getClientSuggestions(query){
 }
 
 function attachClientAutocomplete(inputEl, listEl, onSelect){
+  /* ERP 17/12 (Júlio): na atividade nova a lista mostra a EMPRESA (uma linha só); escolhida a empresa, os locais dela vêm do cadastro do
+     ERP — um local só já entra com o endereço; mais de um abre a janela com os apelidos (Rio, Angra…). */
+  const escolheuLocal = (nome, end) => { inputEl.value = nome; const a = document.getElementById('f-addr'); if(a && end) a.value = end; if(onSelect) onSelect(nome); };
+  let porEmpresa = false;
   function renderList(){
+    porEmpresa = inputEl.id === 'f-client' && !!erpSb() && ERP_CAD.carregado && erpMostraRazao();
     const matches = getClientSuggestions(inputEl.value);
     const q0 = inputEl.value, mySeq = inputEl._crmSeq = (inputEl._crmSeq || 0) + 1;
     erpBuscaCRM(q0).then(l => { if(inputEl._crmSeq !== mySeq || !l.length || document.activeElement !== inputEl) return;
       listEl.insertAdjacentHTML('beforeend', ERP_CRM_TITULO + l.map(erpCrmItemHtml).join('')); listEl.style.display = 'block';
       listEl.querySelectorAll('[data-crm]').forEach(it => it.addEventListener('mousedown', async ev => { ev.preventDefault(); listEl.style.display = 'none';
+        if(porEmpresa){ const p = l[+it.dataset.crm]; await erpLocaisDaPessoa(p.id, p); return erpEscolherDaEmpresa(p.id, escolheuLocal); }   // 17/12: locais do CRM
         const nome = await erpClienteDoCRM(l[+it.dataset.crm]); inputEl.value = nome; if(onSelect) onSelect(nome); })); }).catch(() => {});
     if(matches.length === 0){
       listEl.style.display = 'none';
@@ -12324,6 +12435,19 @@ function attachClientAutocomplete(inputEl, listEl, onSelect){
     /* ERP: cada local aparece separado ("Paulo Fernando — Rio", "— Angra"); o valor escolhido é o nome do cliente do app, que é a
        ligação com a empresa do cadastro. Para empresa do cadastro na lista, "+ Novo local" cadastra outro endereço dela. */
     const empresas = [];
+    if(porEmpresa){
+      const vistas = new Set(), itens = [];
+      matches.forEach(c => { const e = erpCadDe(c); if(!e){ itens.push({ c }); return; } if(vistas.has(e.pessoaId)) return; vistas.add(e.pessoaId); itens.push({ e }); });
+      listEl.innerHTML = itens.map(x => { if(x.c) return `<div class="autocomplete-item" data-name="${escapeHtml(x.c.name)}">${escapeHtml(x.c.name)}</div>`;
+        const e = x.e, ops = erpOpcoesLocal(e.pessoaId);
+        const sub = [e.nome && erpCadFold(e.nome) !== erpCadFold(erpTitulo(e.apelido || e.nome)) ? e.nome : '', e.codigos_cigam && e.codigos_cigam.length ? 'CIGAM ' + e.codigos_cigam[0] : '',
+          ops.length > 1 ? ops.length + ' locais: ' + ops.map(o => o.titulo).join(', ') : (ops[0] && ops[0].end) || ''].filter(Boolean).join(' · ');
+        return `<div class="autocomplete-item" data-pes="${escapeHtml(e.pessoaId)}">${escapeHtml(erpTitulo(e.apelido || e.nome))}${sub ? `<small style="display:block;opacity:.65;font-size:11px;margin-top:1px">${escapeHtml(sub)}</small>` : ''}</div>`; }).join('');
+      listEl.querySelectorAll('[data-pes]').forEach(it => it.addEventListener('mousedown', ev => { ev.preventDefault(); listEl.style.display = 'none'; erpEscolherDaEmpresa(it.dataset.pes, escolheuLocal); }));
+      listEl.querySelectorAll('.autocomplete-item[data-name]').forEach(it => it.addEventListener('mousedown', ev => { ev.preventDefault(); inputEl.value = it.dataset.name; listEl.style.display = 'none'; if(onSelect) onSelect(it.dataset.name); }));
+      listEl.style.display = 'block';
+      return;
+    }
     listEl.innerHTML = matches.map(c => { const e = erpCadDe(c); if(e && !empresas.some(x => x.pessoaId === e.pessoaId)) empresas.push(e);
       const sub = !erpMostraRazao() ? '' : [e && e.nome && erpCadFold(e.nome) !== erpCadFold(erpNomeCliente(c.name)) ? e.nome : '', e && e.codigos_cigam && e.codigos_cigam.length ? 'CIGAM ' + e.codigos_cigam[0] : '', e && erpCadFold(c.name) !== erpCadFold(erpNomeCliente(c.name)) ? 'no app: ' + c.name : ''].filter(Boolean).join(' · ');
       return `<div class="autocomplete-item" data-name="${escapeHtml(c.name)}">${escapeHtml(erpNomeCliente(c.name))}${sub ? `<small style="display:block;opacity:.65;font-size:11px;margin-top:1px">${escapeHtml(sub)}</small>` : ''}</div>`; }).join('')
@@ -16382,9 +16506,11 @@ document.getElementById('submitAddBtn').addEventListener('click', (e) => {
     const description = document.getElementById('f-desc').value.trim();
     let address = document.getElementById('f-addr').value.trim();
     { const emp = erpEmpresaDigitada(client);   /* ERP: digitou o nome da empresa do cadastro → escolher o local (ou cadastrar um), sem criar outro cliente */
-      if(emp){ const ls = erpLocaisDe(emp);
-        const usa = nome => { client = nome; document.getElementById('f-client').value = nome; const a = document.getElementById('f-addr'); if(a && !a.value.trim()){ const f = findClientAddress(nome); if(f){ a.value = f; address = f; } } };
-        if(ls.length === 1){ usa(ls[0].name); } else { erpEscolherLocal(emp, usa); return; } } }
+      if(emp){   // 17/12: os locais vêm do cadastro do ERP (um só: entra direto e salva; mais de um: escolhe e confere antes de salvar)
+        const ops = erpOpcoesLocal(emp);
+        erpEscolherDaEmpresa(emp, (nome, end) => { document.getElementById('f-client').value = nome; const a = document.getElementById('f-addr'); if(a && !a.value.trim() && end) a.value = end;
+          if(ops.length <= 1) document.getElementById('submitAddBtn').click(); });
+        return; } }
     /* ERP 16/12 (Júlio): só agenda para cliente do cadastro do ERP (o técnico continua podendo anotar um lembrete com o nome que souber) */
     if(client && currentRole !== 'tech' && erpSb() && ERP_CAD.carregado && !erpClientePorNome(stripPreventivaPrefix(client))){ alert(ERP_MSG_CLI); const fc = document.getElementById('f-client'); if(fc) fc.focus(); return; }
     if((!date && !modalLembrete) || !client || !description){
