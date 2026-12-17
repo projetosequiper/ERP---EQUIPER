@@ -9015,7 +9015,8 @@ async function rvPisConferir(){ if(!REV_CHAVE || !rvApi() || document.hidden) re
 async function rvDiagrama(d){ const sec = $("mod-pis"); if(!sec) return; let el = $("pis-revit-diag");
   if(!d || !d.caminho){ if(el) el.remove(); return; }
   if(!el){ el = document.createElement("section"); el.id = "pis-revit-diag"; el.className = "bloco-dados"; el.style.marginTop = "12px";
-    const na = sec.querySelector(".mod-na"); (na || sec.querySelector("h1")).after(el);
+    const pls = sec.querySelector('[data-parte="pls"]'), na = sec.querySelector(".mod-na");   // 17/12 (Júlio): só na lista de equipamentos da piscina
+    if(pls) pls.prepend(el); else (na || sec.querySelector("h1")).after(el);
     const est = document.createElement("style"); est.textContent = "@media print{#pis-revit-diag{display:none!important}}"; document.head.appendChild(est); }
   if(el.dataset.id === d.id) return; el.dataset.id = d.id;
   el.innerHTML = `<h2>Diagrama da piscina · veio do Revit</h2><p class="fonte">Enviado${d.enviadoPor ? " por " + esc(d.enviadoPor) : ""}${d.enviadoEm ? " em " + rvDH(d.enviadoEm) : ""}${d.arquivo ? " · " + esc(d.arquivo) : ""}. O mais novo substitui o anterior.</p><div id="pis-revit-img" class="fonte">carregando a imagem…</div>`;
