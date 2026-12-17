@@ -1371,7 +1371,7 @@ table.r-t{width:100%;border-collapse:collapse;font-size:8.8pt;break-inside:auto}
     <div class="params p4" id="rs-params"></div>
     <section class="etapas">
       <article class="etapa"><div class="num">1</div><div><div class="etapa-cab"><h3>Volumes</h3><span class="nbr">clique para escolher o adotado</span></div><div id="rs-res"></div></div></article>
-      <article class="etapa"><div class="num">2</div><div><div class="etapa-cab"><h3>Memorial de cálculo</h3></div><div id="rs-memorial"></div></div></article>
+      <article class="etapa"><div class="num">2</div><div><div class="etapa-cab"><h3>Memorial de cálculo</h3></div><label class="chave" style="margin:0 0 10px"><input type="checkbox" id="rs-so-ad"> Mostrar só a reserva adotada no memorial e no relatório (sem as outras opções de dias)</label><div id="rs-memorial"></div></div></article>
     </section>
     <section class="bloco-dados" style="margin-top:28px">
       <h2>Documento</h2>
@@ -2296,7 +2296,7 @@ function estadoNovo(){
     cmx:{tensao:127, curva:"C", metodo:"B1", agrup:1, capac:true, smin:1.5, circs:[{nome:"C1", tipo:"mn", tensao:"", disj:"", curva:"", comp:""}], respId:"", resp:"", crea:"", doc:"", rev:"00", obs:""},
     dem:{conc:"", tipo:"res", fp:0.7, loc:1, gerador:false, gerQ:"", gerKva:"", gerDjRede:"", gerDjGer:"", gerMin:"", gerMax:"", gerObs:"", fv:false, fvKwp:"", fvLig:"entrada", hib:false, hibQ:"", hibPlacas:true, hibKw:"", hibKwh:"", hibKwp:"", quadros:[{id:"qdg", nome:"QDG", pai:"", area:"", ilum:"", aq:[], ar:[], mo:[]}], respId:"", resp:"", crea:"", doc:"", rev:"00", obs:""},
     cgl:{itens:[], uso:"", base:"", vap:"pratica", cil2:"", qtd2:"", vao2:"", fil2:"", reserva2:"", cil:"", qtdUso:"", reserva:true, vao:"", fil:"", alt:"", respId:"", resp:"", crea:"", doc:"", rev:"00", obs:""},
-    res:{linhas:[{tipo:"res50m", qtd:""}], cisterna:true, superior:true, adotado:3, respId:"", resp:"", crea:"", doc:"", rev:"00", obs:""},
+    res:{linhas:[{tipo:"res50m", qtd:""}], cisterna:true, superior:true, adotado:3, soAdotado:false, respId:"", resp:"", crea:"", doc:"", rev:"00", obs:""},
     pis:{pool:{vol:"", temp:30}, spa:{vol:"", temp:35}, construcao:1, capa:2, vento:3, tar:15, uso:2, periodo:1, freq:2, desclas:2, escala:2, dT:0, hMaxPool:24, hMaxSpa:4, poolspa:false, bcPS:"", alvo:3, fator24:0.2,
       custos:{ele:1.2, glp:8.46, gn:9.5, diesel:6.71}, filtro:{corpo:"pool", tempo:6, aquecida:true, bc:"", nbc:1, inst:"paralelo"}, cloro:{corpo:"pool", margem:10, linha:"pro"},
       hidro:{vazBico:5, ralo:"lat50", conjuntos:[{nome:"Conjunto 1", bicos:""}]}, respId:"", resp:"", crea:"", doc:"", rev:"00", obs:""},
@@ -7627,6 +7627,9 @@ function renderResSoma(R){
       <p class="rs-soma-tot">Consumo desta edificação <b>${fmt((R.proprio ?? R.diario),0)} L/dia</b> + edificações somadas <b>${fmt(R.diario - (R.proprio ?? R.diario),0)} L/dia</b> = <b>${fmt(R.diario,0)} L/dia</b></p>` : ""}
     <p class="fonte" style="margin-top:8px">O cálculo é o mesmo (consumo diário × dias de reserva), com o consumo somado de todas as edificações marcadas. Dica: para um reservatório separado, crie uma edificação “Reservatório geral” sem usuários próprios e marque todas aqui.</p>`;
 }
+/* 17/12 (Júlio, Linox): "chave com opção de mostrar somente a reserva adotada… adotamos 3 dias e não quero que mostre as demais opções no memorial".
+   S.res.soAdotado: memorial (tela e relatório) e tabela "Volumes de reservação" só com a opção adotada; sem adotada, vale a de 3 dias (norma). */
+function resOpcoesMemorial(R){ if(!S.res.soAdotado) return R.opcoes; const o = R.opcoes.find(x=>x.d===num(S.res.adotado)) || R.opcoes[0]; return o ? [o] : []; }
 function memorialRes(R){
   if(R.erro) return "";
   const proprias = R.linhas.filter(x=>x.q>0), nItens = proprias.length + (R.outras||[]).reduce((t,o)=>t + o.linhas.filter(x=>x.q>0).length, 0);
@@ -7634,13 +7637,14 @@ function memorialRes(R){
   return `<div class="mc-bloco"><h4>Consumo diário</h4>${somado}${proprias.map(x=>`<p class="mc-l">${resLinhaTxt(x)}</p>`).join("")}
     ${(R.outras||[]).map(o=>`<p class="mc-l"><b>${esc(o.nome)}</b>: ${o.linhas.filter(x=>x.q>0).length ? "" : "sem consumo informado"}</p>${o.linhas.filter(x=>x.q>0).map(x=>`<p class="mc-l">${resLinhaTxt(x)}</p>`).join("")}`).join("")}
     ${nItens>1?`<p class="mc-l">Total${(R.outras||[]).length ? ` (${(R.outras||[]).length + 1} edificações)` : ""} = <b>${fmt(R.diario,0)} L/dia</b></p>`:""}</div>
-    <div class="mc-bloco"><h4>Volume de reservação</h4>${R.opcoes.map(o=>`<p class="mc-l">${o.d} dias: V = ${fmt(R.diario,0)} × ${o.d} = <b>${fmt(o.V,0)} L</b>${R.cist&&R.sup?` → caixa superior 2/5 = ${fmt(o.sup,0)} L · cisterna 3/5 = ${fmt(o.cist,0)} L`:R.sup?" (todo na caixa superior)":" (todo na cisterna)"}</p>`).join("")}</div>`;
+    <div class="mc-bloco"><h4>Volume de reservação</h4>${resOpcoesMemorial(R).map(o=>`<p class="mc-l">${S.res.soAdotado ? "Reserva adotada de " : ""}${o.d} dias: V = ${fmt(R.diario,0)} × ${o.d} = <b>${fmt(o.V,0)} L</b>${R.cist&&R.sup?` → caixa superior 2/5 = ${fmt(o.sup,0)} L · cisterna 3/5 = ${fmt(o.cist,0)} L`:R.sup?" (todo na caixa superior)":" (todo na cisterna)"}</p>`).join("")}</div>`;
 }
-function preencherRes(){ const R = S.res; $("rs-cist").checked = !!R.cisterna; $("rs-sup").checked = !!R.superior; $("r-doc").value = R.doc; $("r-rev").value = R.rev; $("r-obs").value = R.obs; renderResLista(); }
+function preencherRes(){ const R = S.res; $("rs-so-ad").checked = !!R.soAdotado; $("rs-cist").checked = !!R.cisterna; $("rs-sup").checked = !!R.superior; $("r-doc").value = R.doc; $("r-rev").value = R.rev; $("r-obs").value = R.obs; renderResLista(); }
 function ligarRes(){
   const R = () => S.res, alt = () => { renderRes(); resumo(); salvar(); };
   $("rs-cist").addEventListener("change", e=>{ R().cisterna = e.target.checked; alt(); });
   $("rs-sup").addEventListener("change", e=>{ R().superior = e.target.checked; alt(); });
+  $("rs-so-ad").addEventListener("change", e=>{ R().soAdotado = e.target.checked; alt(); });
   for(const k of ["doc","rev","obs"]) $("r-"+k).addEventListener("input", e=>{ R()[k] = e.target.value; salvar(); });
   $("rs-lista").addEventListener("input", async e=>{ const i = +e.target.closest(".rs-lin").dataset.i, f = e.target.dataset.rf; if(!f) return; const L = R().linhas[i];
     if(f==="por"){
@@ -7693,8 +7697,8 @@ function relRes(){
       ${(R.outras||[]).length ? td("Edificações atendidas", esc([resInstInfo() ? instNomeAtivo("res") : "", ...(R.outras||[]).map(o=>o.nome)].filter(Boolean).join(", "))) : ""}
       ${resSomadaEm().length ? td("Observação", "Esta edificação também está somada no reservatório único de " + esc(resSomadaEm().map(x=>x.nome).join(", ")) + ".") : ""}
       ${td("Consumo diário total", `<b>${fmt(R.diario,0)} L/dia</b>`)}${td("Reservatórios", [R.sup?"caixa d'água superior":null, R.cist?"cisterna":null].filter(Boolean).join(" e ")+(R.cist&&R.sup?" (2/5 e 3/5 do volume)":""))}</tbody></table>`)}
-    ${sec("Volumes de reservação", `<div class="r-resumo"><table class="r-t"><thead><tr><th>Reserva</th><th class="n">Volume total</th>${R.sup?`<th class="n">Caixa superior</th>`:""}${R.cist?`<th class="n">Cisterna</th>`:""}<th class="c">Adotado</th></tr></thead><tbody>
-      ${R.opcoes.map(o=>`<tr ${o.d===ad?'style="font-weight:700"':""}><td>${o.d} dias</td><td class="n">${fmt(o.V,0)} L</td>${R.sup?`<td class="n">${fmt(o.sup,0)} L</td>`:""}${R.cist?`<td class="n">${fmt(o.cist,0)} L</td>`:""}<td class="c">${o.d===ad?"✓":""}</td></tr>`).join("")}</tbody></table></div>`)}
+    ${sec("Volumes de reservação", `<div class="r-resumo"><table class="r-t"><thead><tr><th>${S.res.soAdotado ? "Reserva adotada" : "Reserva"}</th><th class="n">Volume total</th>${R.sup?`<th class="n">Caixa superior</th>`:""}${R.cist?`<th class="n">Cisterna</th>`:""}${S.res.soAdotado ? "" : `<th class="c">Adotado</th>`}</tr></thead><tbody>
+      ${resOpcoesMemorial(R).map(o=>`<tr ${o.d===ad&&!S.res.soAdotado?'style="font-weight:700"':""}><td>${o.d} dias</td><td class="n">${fmt(o.V,0)} L</td>${R.sup?`<td class="n">${fmt(o.sup,0)} L</td>`:""}${R.cist?`<td class="n">${fmt(o.cist,0)} L</td>`:""}${S.res.soAdotado ? "" : `<td class="c">${o.d===ad?"✓":""}</td>`}</tr>`).join("")}</tbody></table></div>`)}
     ${sec("Memorial de cálculo", memorialRes(R))}
     ${linhasObs(S.res.obs).length ? sec("Observações", `<ol class="r-obs">${linhasObs(S.res.obs).map(o=>`<li>${esc(o)}</li>`).join("")}</ol>`) : ""}
     ${relAssinatura(MREL)}</div>`;
