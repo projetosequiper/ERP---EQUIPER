@@ -27792,8 +27792,26 @@ if(!window._osComLigado){
 }
 // ---------- relatório de comissão: período livre e técnico; soma só as comissões ativas (data = dia da atividade) ----------
 const comF = { de: '', ate: '', tec: '' };
+// 17/12 (Júlio): também entram as comissões lançadas na tela Ordens de serviço do ERP (OS criadas lá ou do CIGAM). As linhas que vieram
+// daqui (app_ref) já estão nas OS do app e não contam duas vezes. Técnico do CIGAM em maiúsculas ("PAULO") vira o nome usado aqui ("Paulo").
+let comErp = [];
+function comSemAc(t){ return String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim(); }
+function comNomeTec(t, nomes){ const k = comSemAc(t); const n = (nomes || []).find(x => comSemAc(x) === k); return n || String(t || '').toLowerCase().replace(/(^|\s)\S/g, m => m.toUpperCase()); }
+async function comCarregarErp(){
+  const sb = typeof erpSb === 'function' ? erpSb() : null; if(!sb) return;
+  try{
+    const r = await sb.from('os_cigam_servicos').select('os_numero,item,atividade,tecnico,inicio,comissao_valor').eq('comissao_ativa', true).is('app_ref', null).gt('comissao_valor', 0);
+    const sv = (r && r.data) || []; if(!sv.length){ comErp = []; return; }
+    const nums = [...new Set(sv.map(x => x.os_numero))];
+    const [o, it] = await Promise.all([sb.from('os_cigam').select('numero,cliente_nome,data').in('numero', nums), sb.from('os_cigam_itens').select('os_numero,item,descricao,reclamado').in('os_numero', nums)]);
+    const os = {}; ((o && o.data) || []).forEach(x => { os[x.numero] = x; }); const its = {}; ((it && it.data) || []).forEach(x => { its[x.os_numero + '|' + x.item] = x; });
+    const nomes = [...new Set(todas().flatMap(z => itensDe(z).flatMap(l => (l.tecnicos || []).concat(comLista(l).map(c => c.tecnico)))))].filter(Boolean);
+    comErp = sv.filter(x => x.tecnico).map(x => { const h = os[x.os_numero] || {}, i = its[x.os_numero + '|' + x.item] || {};
+      return { data: String(x.inicio || h.data || '').slice(0, 10), os: String(x.os_numero), cliente: h.cliente_nome || '', servico: [x.atividade, i.descricao].filter(Boolean).join(' · '), tecnico: comNomeTec(x.tecnico, nomes), valor: Number(x.comissao_valor) }; });
+  }catch(e){ console.error('comissão: OS do ERP', e); }
+}
 function comLinhas(){
-  const r = [];
+  const r = comErp.filter(x => (!comF.de || x.data >= comF.de) && (!comF.ate || x.data <= comF.ate) && (!comF.tec || x.tecnico === comF.tec)).map(x => Object.assign({}, x));
   todas().forEach(o => itensDe(o).forEach(l => comLista(l).forEach(c => { if(!c.ativo || !(Number(c.valor) > 0)) return; const d = String(l.data || '').slice(0, 10);
     if(comF.de && d < comF.de) return; if(comF.ate && d > comF.ate) return; if(comF.tec && c.tecnico !== comF.tec) return;
     r.push({ data: d, os: o.numero, cliente: l.cliente || o.cliente || '', servico: l.descricao || '', tecnico: c.tecnico, valor: Number(c.valor) }); })));
@@ -27801,12 +27819,12 @@ function comLinhas(){
 }
 function comRender(ov){
   const brl = (x) => Number(x).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
-  const tecs = [...new Set(todas().flatMap(o => itensDe(o).flatMap(l => (l.tecnicos || []).concat(comLista(l).map(c => c.tecnico)))))].filter(Boolean).sort((a, b) => a.localeCompare(b, 'pt-BR'));
+  const tecs = [...new Set(todas().flatMap(o => itensDe(o).flatMap(l => (l.tecnicos || []).concat(comLista(l).map(c => c.tecnico)))).concat(comErp.map(x => x.tecnico)))].filter(Boolean).sort((a, b) => a.localeCompare(b, 'pt-BR'));
   const ls = comLinhas(); const porTec = {}; ls.forEach(x => { porTec[x.tecnico] = (porTec[x.tecnico] || 0) + x.valor; }); const total = ls.reduce((n, x) => n + x.valor, 0);
   ov.querySelector('[data-com-corpo]').innerHTML = `<div class="fin-filtros" style="padding:0 0 12px;"><label>De <input type="date" id="comDe" value="${esc(comF.de)}"></label><label>até <input type="date" id="comAte" value="${esc(comF.ate)}"></label>
       <select id="comTec"><option value="">Todos os técnicos</option>${tecs.map(t => `<option value="${esc(t)}" ${comF.tec === t ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select><button type="button" class="btn-ghost" id="comCsv">⤓ Excel (CSV)</button></div>
     ${Object.keys(porTec).length ? `<table class="os-linhas" id="comTotais"><tbody>${Object.keys(porTec).sort((a, b) => a.localeCompare(b, 'pt-BR')).map(t => `<tr><td><b>${esc(t)}</b></td><td class="mono" style="text-align:right;"><b>${esc(brl(porTec[t]))}</b></td></tr>`).join('')}<tr><td>Total do período</td><td class="mono" style="text-align:right;"><b>${esc(brl(total))}</b></td></tr></tbody></table>` : ''}
-    ${ls.length ? `<div class="com-rolar"><table class="os-linhas com-t" id="comDetalhe" style="margin-top:12px;"><thead><tr><th>Data</th><th>OS</th><th>Cliente</th><th>Serviço</th><th>Técnico</th><th style="text-align:right;">Comissão</th></tr></thead><tbody>${ls.map(x => `<tr><td class="mono">${esc(fmtD(x.data) || '—')}</td><td class="mono">${esc(x.os)}</td><td>${esc(x.cliente)}</td><td>${esc(String(x.servico).slice(0, 90))}</td><td>${esc(x.tecnico)}</td><td class="mono" style="text-align:right;">${esc(brl(x.valor))}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty-state">Nenhuma comissão ativa neste período. A comissão é lançada em Cadastros e OS, dentro da ordem de serviço.</div>'}`;
+    ${ls.length ? `<div class="com-rolar"><table class="os-linhas com-t" id="comDetalhe" style="margin-top:12px;"><thead><tr><th>Data</th><th>OS</th><th>Cliente</th><th>Serviço</th><th>Técnico</th><th style="text-align:right;">Comissão</th></tr></thead><tbody>${ls.map(x => `<tr><td class="mono">${esc(fmtD(x.data) || '—')}</td><td class="mono">${esc(x.os)}</td><td>${esc(x.cliente)}</td><td>${esc(String(x.servico).slice(0, 90))}</td><td>${esc(x.tecnico)}</td><td class="mono" style="text-align:right;">${esc(brl(x.valor))}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty-state">Nenhuma comissão ativa neste período. A comissão é lançada em Cadastros e OS (ao gerar a OS) ou na tela Ordens de serviço.</div>'}`;
 }
 function comCsv(){
   const linhas = [['Data', 'OS', 'Cliente', 'Servico', 'Tecnico', 'Comissao']].concat(comLinhas().map(x => [fmtD(x.data), x.os, x.cliente, x.servico, x.tecnico, x.valor.toFixed(2).replace('.', ',')]));
@@ -27819,6 +27837,7 @@ async function abrirComissao(){
   const ov = document.createElement('div'); ov.className = 'overlay open'; ov.id = 'comOverlay'; ov.style.zIndex = 100000;
   ov.innerHTML = '<div class="modal" style="max-width:920px; width:96%; max-height:90vh; overflow:auto;"><div style="display:flex; justify-content:space-between; align-items:center; gap:12px; margin-bottom:10px;"><h3 style="margin:0;">Relatório de comissão</h3><button type="button" class="btn-ghost" data-com-fechar>✕ Fechar</button></div><div data-com-corpo></div></div>';
   document.body.appendChild(ov); comRender(ov);
+  comCarregarErp().then(() => { if(ov.isConnected) comRender(ov); });
   ov.addEventListener('change', (e) => { const m = { comDe: 'de', comAte: 'ate', comTec: 'tec' }; if(m[e.target.id]){ comF[m[e.target.id]] = e.target.value; comRender(ov); } });
   ov.addEventListener('click', (e) => { if(e.target === ov || e.target.closest('[data-com-fechar]')) ov.remove(); else if(e.target.id === 'comCsv') comCsv(); });
 }
