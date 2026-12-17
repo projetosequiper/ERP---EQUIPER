@@ -3751,11 +3751,13 @@ function expPorBotoes(){
   const tem = $('#expBar');
   const carregando = [...c.children].filter(x => x.id !== 'expBar').length === 1 && /Carregando/.test(c.textContent) && c.textContent.trim().length < 40;
   if(!expTemLista() || carregando){ if(tem) tem.remove(); return; }
-  if(tem && tem.parentElement === c && c.firstElementChild === tem) return;
+  // 17/12: o botão "Voltar" (mod/07_setores.js) fica em primeiro; os dois brigavam pelo 1º lugar e a tela não parava de pular
+  const volta = c.firstElementChild && c.firstElementChild.id === 'voltaApp' ? c.firstElementChild : null;
+  if(tem && tem.parentElement === c && (volta ? volta.nextElementSibling : c.firstElementChild) === tem) return;
   if(tem) tem.remove();
   const b = document.createElement('div'); b.id = 'expBar'; b.setAttribute('data-exp-ignorar', '');
   b.innerHTML = `<button class="btn peq" id="expPdf" title="Relatório em PDF do que está na tela (com os filtros)">📄 Relatório</button><button class="btn peq" id="expXls" title="Planilha Excel do que está na tela (com os filtros)">📊 Excel</button>`;
-  c.prepend(b);
+  if(volta) volta.after(b); else c.prepend(b);
   b.querySelector('#expPdf').onclick = () => exportarTela('pdf');
   b.querySelector('#expXls').onclick = () => exportarTela('xlsx');
 }
@@ -3952,9 +3954,38 @@ function setorUnico(){ const l = setoresDisponiveis(); return l.length === 1 ? l
    A tela é a mesma do Administrativo (mesmos dados); aqui ela abre sem o menu do ERP, com um botão para voltar ao aplicativo. */
 const setorEmTelaExtra = () => !!(ST.setor && SETORES[ST.setor] && SETORES[ST.setor].app && (SETORES[ST.setor].extras || []).includes(ST.aba));
 window.__erpAbrirTela = k => { ST.aba = k; ST.busca = ''; fecharPainel(); carregarSeVelho().then(() => desenhar()); };
+/* 17/12 (Júlio): no computador, a tela do ERP aberta dentro do aplicativo fica com o MENU LATERAL do próprio aplicativo ao lado
+   (o quadro do app continua aberto, só a faixa do menu aparece). No celular continua o botão "Voltar". */
+const APP_BTN_TELA = { os_cigam: 'sidebarBtnOSGeral' };
+function appMenuLado(){
+  const quer = setorEmTelaExtra() && innerWidth > 860, w = document.getElementById('appWrap');
+  let f = null, d = null, lado = null;
+  const S = SETORES[ST.setor];
+  if(w && S && S.app) f = [...w.querySelectorAll('iframe')].find(x => String(x.dataset.app || '').endsWith(String(S.app)) && x.dataset.perfil === (S.perfilApp || x.dataset.perfil) && x.dataset.pronto === '1') || null;
+  try{ d = f && f.contentDocument; lado = d && d.getElementById('appSidebar'); }catch(e){}
+  const ok = !!(quer && lado);
+  document.body.classList.toggle('appMenuLado', ok);
+  if(d){
+    const nav = d.getElementById('sidebarNav'), meu = d.getElementById(APP_BTN_TELA[ST.aba] || '');
+    if(nav && !nav.__erpTela){ nav.__erpTela = 1;
+      nav.addEventListener('click', ev => { const b = ev.target.closest && ev.target.closest('.sidebar-nav-btn'); if(!b || !setorEmTelaExtra() || b.id === APP_BTN_TELA[ST.aba]) return;
+        ST.aba = abaDoSetor(ST.setor); ST.busca = ''; desenhar(); }, true); }
+    if(ok && nav && meu){
+      if(!meu.classList.contains('active')){ const at = nav.querySelector('.sidebar-nav-btn.active'); nav.__erpAntes = at ? at.id : (nav.__erpAntes || ''); if(at) at.classList.remove('active'); meu.classList.add('active'); }
+      f.classList.remove('hidden');
+      const r = lado.getBoundingClientRect(); if(r.width > 40) document.documentElement.style.setProperty('--appMenuW', Math.round(r.right + 10) + 'px');
+    } else if(nav && nav.__erpAntes !== undefined && !setorEmTelaExtra()){
+      Object.values(APP_BTN_TELA).forEach(id => { const b = d.getElementById(id); if(b) b.classList.remove('active'); });
+      if(!nav.querySelector('.sidebar-nav-btn.active') && nav.__erpAntes){ const b = d.getElementById(nav.__erpAntes); if(b) b.classList.add('active'); }
+      delete nav.__erpAntes;
+    }
+  }
+  return ok;
+}
 function voltaAppPoe(){
   const c = document.getElementById('conteudo'), velho = document.getElementById('voltaApp');
-  if(!c || !setorEmTelaExtra()){ if(velho) velho.remove(); return; }
+  let lado = false; try{ lado = appMenuLado(); }catch(e){ console.error(e); }
+  if(!c || !setorEmTelaExtra() || lado){ if(velho) velho.remove(); return; }
   if(velho && velho.parentNode === c && c.firstElementChild === velho) return;
   if(velho) velho.remove();
   const d = document.createElement('div'); d.id = 'voltaApp'; d.style.cssText = 'margin:0 0 12px';
@@ -3962,6 +3993,11 @@ function voltaAppPoe(){
   c.prepend(d); d.firstElementChild.onclick = () => { ST.aba = abaDoSetor(ST.setor); ST.busca = ''; desenhar(); };
 }
 setInterval(voltaAppPoe, 400);
+(function(){ const st = document.createElement('style'); st.textContent =
+  'body.appMenuLado #appWrap,body.appMenuLado #appWrap.hidden{display:block!important;left:0!important;right:auto!important;width:var(--appMenuW,270px)!important;overflow:hidden!important}' +
+  'body.appMenuLado #appWrap iframe{width:100vw!important;height:100%!important}body.appMenuLado #appAbas,body.appMenuLado #appCapa{display:none!important}' +
+  'body.modoAppTela.appMenuLado main{margin-left:var(--appMenuW,270px)!important}';
+  document.head.appendChild(st); })();
 (function(){ const st = document.createElement('style'); st.textContent =
   'body.modoAppTela #menu,body.modoAppTela #btnMenu,body.modoAppTela #btnVoltar,body.modoAppTela #btnInicio,body.modoAppTela #btnBusca,body.modoAppTela #btnChat,body.modoAppTela #btnSino,body.modoAppTela .topo h1,body.modoAppTela .topo .amb,body.modoAppTela .hd-dir .hd-sep{display:none!important}' +
   'body.modoAppTela main{margin-left:0!important}body.modoAppTela .setorChip span{display:inline!important}body.modoAppTela .topo .marca{display:flex!important}';
