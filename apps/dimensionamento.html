@@ -868,6 +868,7 @@ table.r-t{width:100%;border-collapse:collapse;font-size:8.8pt;break-inside:auto}
       <div class="nav-sub">
         <button class="nav-it nsub" type="button" data-mod="paq">Aquecimento</button>
         <button class="nav-it nsub" type="button" data-mod="pfi">Filtração</button>
+        <button class="nav-it nsub" type="button" data-mod="pcx">Caixa de compensação</button>
         <button class="nav-it nsub" type="button" data-mod="pcl">Gerador de cloro</button>
         <button class="nav-it nsub" type="button" data-mod="phi">Hidromassagem</button>
         <button class="nav-it nsub" type="button" data-mod="pls">Lista de equipamentos</button>
@@ -1190,7 +1191,7 @@ table.r-t{width:100%;border-collapse:collapse;font-size:8.8pt;break-inside:auto}
       <label class="chave pis-na" data-na="phi"><input type="checkbox" data-na="phi"> Esta obra não terá hidromassagem</label>
       <p class="mod-na-msg">Marcado como <b>não se aplica</b> nesta obra. Esta parte não entra no relatório e aparece como “não se aplica” na área de clientes. Desmarque para voltar a dimensionar.</p></div>
 
-    <section class="bloco-dados">
+    <section class="bloco-dados" id="pis-vols">
       <h2>Piscina e spa</h2>
       <div class="grade">
         <label class="campo c2">Volume da piscina<span class="unid"><input id="pis-vp" type="number" min="0" step="0.01" inputmode="decimal"><b>m³</b></span></label>
@@ -1257,21 +1258,7 @@ table.r-t{width:100%;border-collapse:collapse;font-size:8.8pt;break-inside:auto}
           <label class="campo c2">Instalação das bombas<select id="pfi-inst"><option value="paralelo">Paralelo</option><option value="serie">Série</option></select></label>
         </div>
       </section>
-      <section class="etapas"><article class="etapa"><div class="num">1</div><div><div class="etapa-cab"><h3>Filtro e bomba</h3><span class="nbr">tabela de filtros</span></div><div id="pfi-res"></div></div></article>
-        <article class="etapa"><div class="num">2</div><div><div class="etapa-cab"><h3>Caixa de compensação</h3><span class="nbr">lâmina sobre a área + volume dos tubos</span></div>
-          <label class="chave"><input type="checkbox" id="pcx-tem"> Esta piscina tem caixa de compensação (borda infinita ou transbordo)</label>
-          <div id="pcx-campos" hidden style="margin-top:10px">
-            <div class="grade">
-              <label class="campo c2">Área da piscina<span class="unid"><input id="pcx-area" type="number" min="0" step="0.01" inputmode="decimal"><b>m²</b></span></label>
-              <label class="campo c2">Lâmina de água sobre a área<select id="pcx-lam"><option value="3">3 mm</option><option value="5">5 mm</option></select></label>
-              <label class="campo c2">Caixa adotada<span class="unid"><input id="pcx-adot" type="number" min="0" step="100" inputmode="numeric" placeholder="sugerida"><b>L</b></span></label>
-            </div>
-            <p class="pis-sub" style="margin-top:12px">Tubos até a caixa de compensação</p>
-            <div id="pcx-tubos"></div>
-            <button class="add" type="button" id="pcx-add">Adicionar tubo</button>
-            <div id="pcx-res" style="margin-top:12px"></div>
-            <p class="fonte" style="margin-top:8px">V<sub>total</sub> = área da piscina × lâmina + soma do volume dos tubos. A caixa deve ter no mínimo o dobro desse volume; a sugerida é a primeira caixa comercial que atende. Em branco, a caixa adotada é a sugerida.</p>
-          </div></div></article></section>
+      <section class="etapas"><article class="etapa"><div class="num">1</div><div><div class="etapa-cab"><h3>Filtro e bomba</h3><span class="nbr">tabela de filtros</span></div><div id="pfi-res"></div></div></article></section>
       <details class="catalogo" id="cf-cat">
         <summary>Filtros · adicionar, remover e editar</summary>
         <p class="fonte">O filtro escolhido é o primeiro, em ordem de vazão, cuja vazão máxima é maior que a vazão adotada.</p>
@@ -1279,6 +1266,27 @@ table.r-t{width:100%;border-collapse:collapse;font-size:8.8pt;break-inside:auto}
         <button class="add" type="button" id="cf-add">Adicionar</button>
         <p class="dica"><button class="lnk" type="button" id="cf-reset">Restaurar tabela original</button></p>
       </details>
+    </div>
+
+    <!-- CAIXA DE COMPENSAÇÃO (17/12) -->
+    <div data-parte="pcx">
+      <section class="bloco-dados" style="margin-top:12px">
+        <h2>Dados da caixa de compensação</h2>
+        <div class="grade">
+          <label class="campo c2">Área da piscina<span class="unid"><input id="pcx-area" type="number" min="0" step="0.01" inputmode="decimal"><b>m²</b></span></label>
+          <label class="campo c2">Lâmina de água sobre a área<select id="pcx-lam"><option value="3">3 mm</option><option value="5">5 mm</option></select></label>
+          <label class="campo c2">Caixa adotada<span class="unid"><input id="pcx-adot" type="number" min="0" step="100" inputmode="numeric" placeholder="sugerida"><b>L</b></span></label>
+        </div>
+        <p class="fonte" style="margin-top:8px">Para piscina com borda infinita ou transbordo. Em branco, a caixa adotada é a sugerida. Sem a área preenchida, a caixa não entra na obra.</p>
+      </section>
+      <section class="etapas">
+        <article class="etapa"><div class="num">1</div><div><div class="etapa-cab"><h3>Tubos até a caixa</h3><span class="nbr">volume = π × d² ÷ 4 × comprimento</span></div>
+          <div id="pcx-tubos"></div>
+          <button class="add" type="button" id="pcx-add">Adicionar tubo</button></div></article>
+        <article class="etapa"><div class="num">2</div><div><div class="etapa-cab"><h3>Volume e caixa</h3><span class="nbr">lâmina sobre a área + volume dos tubos</span></div>
+          <div id="pcx-res"></div>
+          <p class="fonte" style="margin-top:8px">V<sub>total</sub> = área da piscina × lâmina + soma do volume dos tubos. A caixa deve ter no mínimo o dobro desse volume; a sugerida é a primeira caixa comercial que atende.</p></div></article>
+      </section>
     </div>
 
     <!-- GERADOR DE CLORO -->
@@ -2339,7 +2347,7 @@ function migrar(o){
     e.usado = campos.some(k=>e[k]!==undefined && String(e[k])!==String(d[k])) || !!(e.cg&&e.cg.on);
   }
   const r = {
-    v:2, id: o.id || uid(), modulo: ["gas","cgl","plu","hid","res","est","ele","cmx","dem","ali","icc","rsk","elv","paq","pfi","pcl","phi","pls","prs","aqc","rcl","drn","sau","leq"].includes(o.modulo) ? o.modulo : "esgoto",
+    v:2, id: o.id || uid(), modulo: ["gas","cgl","plu","hid","res","est","ele","cmx","dem","ali","icc","rsk","elv","paq","pfi","pcx","pcl","phi","pls","prs","aqc","rcl","drn","sau","leq"].includes(o.modulo) ? o.modulo : "esgoto",
     naoAplica: {...b.naoAplica, ...(o.naoAplica||{})},
     inst: (o.inst && typeof o.inst==="object") ? o.inst : {},
     plu:{...b.plu, ...lim(o.plu)},
@@ -2395,7 +2403,7 @@ const relDeBase = m => HX_MOD[m] ? relHx(m) : m==="leq" ? relLeq() : m==="gas" ?
 const relDe = m => relComAprov(m, relDeBase(m));
 // todas as memórias da obra num PDF só (cada dimensionamento e cada edificação começa numa página)
 function htmlObraInteira(){
-  const ordem = ["hid","res","prs","aqc","rcl","drn","sau","esgoto","est","elv","gas","cgl","plu","rsk","dem","ali","icc","cmx","ele","paq","pfi","pcl","phi","pls","leq"];
+  const ordem = ["hid","res","prs","aqc","rcl","drn","sau","esgoto","est","elv","gas","cgl","plu","rsk","dem","ali","icc","cmx","ele","paq","pfi","pcx","pcl","phi","pls","leq"];
   const itens = resumoObra(S).filter(r=>!S.naoAplica?.[r.mod]).sort((a,b)=>ordem.indexOf(a.mod)-ordem.indexOf(b.mod));
   // lista de equipamentos da piscina: uma por piscina que tenha alguma parte dimensionada
   const pis = itens.filter(r=>HIST_CHAVE[r.mod]==="pis"); const vistos = new Set();
@@ -3773,7 +3781,7 @@ function resumo(){
 }
 function aplicarNA(){
   gasNormalizar(S);                                   // 14/12: os "não se aplica" do gás seguem o tipo (GN / GLP / sem gás)
-  ["esgoto","est","gas","cgl","plu","hid","res","ele","cmx","dem","ali","icc","rsk","elv","paq","pfi","pcl","phi","pls","prs","aqc","rcl","drn","sau"].forEach(m=>{
+  ["esgoto","est","gas","cgl","plu","hid","res","ele","cmx","dem","ali","icc","rsk","elv","paq","pfi","pcx","pcl","phi","pls","prs","aqc","rcl","drn","sau"].forEach(m=>{
     const na = !!S.naoAplica?.[m];
     if(PIS_PARTES[m]){ if(S.modulo===m) $("mod-pis").classList.toggle("na", na); }
     else if(HX_MOD[m]){ if(S.modulo===m){ $("mod-hx").classList.toggle("na", na); const c = $("hx-na"); c.dataset.na = m; c.checked = na; } document.querySelectorAll(`.nav-it[data-mod="${m}"]`).forEach(b=>b.classList.toggle("nav-na", na)); return; }
@@ -3814,7 +3822,7 @@ function abrirVisaoObra(){
   let ov = $("visao-obra");
   if(!ov){ ov = document.createElement("div"); ov.id = "visao-obra"; ov.className = "vo-ov"; document.body.appendChild(ov);
     ov.addEventListener("click", e=>{ if(e.target===ov) ov.hidden = true; }); }
-  const ordem = ["hid","res","prs","aqc","rcl","drn","sau","esgoto","est","elv","gas","cgl","plu","rsk","dem","ali","icc","cmx","ele","paq","pfi","pcl","phi"];
+  const ordem = ["hid","res","prs","aqc","rcl","drn","sau","esgoto","est","elv","gas","cgl","plu","rsk","dem","ali","icc","cmx","ele","paq","pfi","pcx","pcl","phi"];
   let st = {}; try{ st = statusObra(S); }catch(e){}
   const na = S.naoAplica || {};
   const dois = n => String(n).padStart(2,"0");
@@ -3903,7 +3911,7 @@ function ligar(){
   for(const k of ["cliente","endereco"]) $(k).addEventListener("input", e=>{ S.obra[k]=e.target.value; salvar(); });
   $("local").addEventListener("input", e=>{ try{ localStorage.setItem("equiper-local-emissao", e.target.value); }catch(err){} });
 
-  addEventListener("hashchange", ()=>{ const m = location.hash.slice(1); if(["gas","cgl","esgoto","plu","hid","res","est","ele","cmx","dem","ali","icc","rsk","elv","paq","pfi","pcl","phi","pls","prs","aqc","rcl","drn","sau","leq"].includes(m)){ fecharClientes(); trocarModulo(m); } else if(m==="clientes") abrirClientes(); else if(m==="tecnicos") abrirTecnicos(); else if(m==="conferencia"){ abrirTecnicos(); renderConferencia(true); $("conf")?.scrollIntoView(); } });
+  addEventListener("hashchange", ()=>{ const m = location.hash.slice(1); if(["gas","cgl","esgoto","plu","hid","res","est","ele","cmx","dem","ali","icc","rsk","elv","paq","pfi","pcx","pcl","phi","pls","prs","aqc","rcl","drn","sau","leq"].includes(m)){ fecharClientes(); trocarModulo(m); } else if(m==="clientes") abrirClientes(); else if(m==="tecnicos") abrirTecnicos(); else if(m==="conferencia"){ abrirTecnicos(); renderConferencia(true); $("conf")?.scrollIntoView(); } });
 
   // Esgoto
   const E = () => S.esg;
@@ -4109,9 +4117,9 @@ function ligar(){
    CLIENTES: cadastro de clientes e obras (com todos os dimensionamentos)
    ===================================================================== */
 const CHAVE_BIB = "equiper-clientes-v1";
-const ABREV = {hid:"HID", res:"HID", prs:"HID", aqc:"HID", rcl:"HID", drn:"HID", sau:"HID", esgoto:"ESG", est:"ESG", elv:"ESG", gas:"GÁS", cgl:"GÁS", plu:"PLU", ele:"ELE", cmx:"ELE", dem:"ELE", ali:"ELE", icc:"ELE", rsk:"ELE", paq:"PIS", pfi:"PIS", pcl:"PIS", phi:"PIS"};
-const NOME_MOD = {hid:"Hidráulica · água fria", res:"Hidráulica · reservatórios", prs:"Hidráulica · pressurização", aqc:"Hidráulica · aquecimento", rcl:"Hidráulica · recalque", drn:"Hidráulica · drenagem", sau:"Hidráulica · sauna", leq:"Lista geral de equipamentos", esgoto:"Esgoto · tratamento", est:"Esgoto · tubulação", elv:"Esgoto · elevatória", gas:"Tubulação de gás - RIP", cgl:"Gás · casa de gás (GLP)", plu:"Água pluvial", ele:"Elétrica · eletrodutos", cmx:"Elétrica · comprimento de circuitos", dem:"Elétrica · cálculo de demanda", ali:"Elétrica · alimentadores", icc:"Elétrica · Icc presumida", rsk:"Elétrica · análise de risco (SPDA)", paq:"Piscina · aquecimento", pfi:"Piscina · filtração", pcl:"Piscina · gerador de cloro", phi:"Piscina · hidromassagem", pls:"Piscina · lista de equipamentos"};
-const DISC = [{s:"HID", n:"Hidráulica", m:["hid","res"]}, {s:"ESG", n:"Esgoto sanitário", m:["esgoto","est","elv"]}, {s:"GÁS", n:"Gás", m:["gas","cgl"]}, {s:"PLU", n:"Água pluvial", m:["plu"]}, {s:"ELE", n:"Elétrica", m:["dem","ali","icc","rsk","ele","cmx"]}, {s:"PIS", n:"Piscina", m:["paq","pfi","pcl","phi"]}];
+const ABREV = {hid:"HID", res:"HID", prs:"HID", aqc:"HID", rcl:"HID", drn:"HID", sau:"HID", esgoto:"ESG", est:"ESG", elv:"ESG", gas:"GÁS", cgl:"GÁS", plu:"PLU", ele:"ELE", cmx:"ELE", dem:"ELE", ali:"ELE", icc:"ELE", rsk:"ELE", paq:"PIS", pfi:"PIS", pcx:"PIS", pcl:"PIS", phi:"PIS"};
+const NOME_MOD = {hid:"Hidráulica · água fria", res:"Hidráulica · reservatórios", prs:"Hidráulica · pressurização", aqc:"Hidráulica · aquecimento", rcl:"Hidráulica · recalque", drn:"Hidráulica · drenagem", sau:"Hidráulica · sauna", leq:"Lista geral de equipamentos", esgoto:"Esgoto · tratamento", est:"Esgoto · tubulação", elv:"Esgoto · elevatória", gas:"Tubulação de gás - RIP", cgl:"Gás · casa de gás (GLP)", plu:"Água pluvial", ele:"Elétrica · eletrodutos", cmx:"Elétrica · comprimento de circuitos", dem:"Elétrica · cálculo de demanda", ali:"Elétrica · alimentadores", icc:"Elétrica · Icc presumida", rsk:"Elétrica · análise de risco (SPDA)", paq:"Piscina · aquecimento", pfi:"Piscina · filtração", pcx:"Piscina · caixa de compensação", pcl:"Piscina · gerador de cloro", phi:"Piscina · hidromassagem", pls:"Piscina · lista de equipamentos"};
+const DISC = [{s:"HID", n:"Hidráulica", m:["hid","res"]}, {s:"ESG", n:"Esgoto sanitário", m:["esgoto","est","elv"]}, {s:"GÁS", n:"Gás", m:["gas","cgl"]}, {s:"PLU", n:"Água pluvial", m:["plu"]}, {s:"ELE", n:"Elétrica", m:["dem","ali","icc","rsk","ele","cmx"]}, {s:"PIS", n:"Piscina", m:["paq","pfi","pcx","pcl","phi"]}];
 function juntarSt(sts){ if(sts.every(v=>v==="na")) return "na"; const r = sts.filter(v=>v!=="na"); return r.includes("rev") ? "rev" : r.every(v=>v==="ok") ? "ok" : "pend"; }
 const chaveCliente = n => String(n||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").trim().toLowerCase().replace(/\s+/g," ");
 function bibLer(){
@@ -4184,7 +4192,7 @@ function resumoObraBase(dados){
     { const r = resumoRskParte(); if(r) out.push({mod:"rsk", det:r.det, ok:r.ok}); }
     { const r = resumoElvParte(); if(r) out.push({mod:"elv", det:r.det, ok:r.ok}); }
     { const r = resumoCmxParte(); if(r) out.push({mod:"cmx", det:r.det.replace(/<[^>]+>/g,""), ok:r.ok}); }
-    ["paq","pfi","pcl","phi"].forEach(pt=>{ const r = resumoPisParte(pt); if(r) out.push({mod:pt, det:r.det.replace(/<[^>]+>/g,""), ok:r.ok}); });
+    ["paq","pfi","pcx","pcl","phi"].forEach(pt=>{ const r = resumoPisParte(pt); if(r) out.push({mod:pt, det:r.det.replace(/<[^>]+>/g,""), ok:r.ok}); });
     if(S.ele.alims.length){
       const R = S.ele.alims.map(calcAlim);
       out.push({mod:"ele", det:`${R.length} alimentador(es) · maior ${(()=>{ const m = R.filter(r=>r.rig?.ok).sort((a,b)=>b.rig.maxP-a.rig.maxP)[0]; return m?`rígido ${m.rig.txt}`:"—"; })()}`, ok: R.every(r=>!r.erro && r.rig?.ok && r.kan?.ok)});
@@ -4210,7 +4218,7 @@ function statusObra(dados){
   const mods = resumoObra(dados), na = {...(dados.naoAplica || {}), ...gasNA(dados)}, out = {};   // 14/12: casa de gás só em obra GLP
   Object.keys(ABREV).forEach(m=>{
     const rs = mods.filter(x=>x.mod===m);
-    out[m] = na[m] ? {st:"na"} : rs.length ? {st: rs.every(r=>r.ok)?"ok":"rev", det: rs.map(r=>r.instNome ? `${r.instNome}: ${r.det}` : r.det).join("\n"), n: rs.length, itens: rs} : {st:"pend"};
+    out[m] = na[m] ? {st:"na"} : rs.length ? {st: rs.every(r=>r.ok)?"ok":"rev", det: rs.map(r=>r.instNome ? `${r.instNome}: ${r.det}` : r.det).join("\n"), n: rs.length, itens: rs} : m==="pcx" ? {st:"na"} : {st:"pend"};   // 17/12: caixa de compensação é opcional
   });
   return out;
 }
@@ -6990,7 +6998,7 @@ function relEle(){
 /* =====================================================================
    PISCINA (planilha "Dimensionamento de Bomba de Calor"): aquecimento, filtração, gerador de cloro e hidromassagem
    ===================================================================== */
-const PIS_PARTES = {paq:"Aquecimento", pfi:"Filtração", pcl:"Gerador de cloro", phi:"Hidromassagem", pls:"Lista de equipamentos"};
+const PIS_PARTES = {paq:"Aquecimento", pfi:"Filtração", pcx:"Caixa de compensação", pcl:"Gerador de cloro", phi:"Hidromassagem", pls:"Lista de equipamentos"};
 // Fatores (abas Plan2, Plan3 e Fórmulas)
 const F_AGUA = {20:0.1,21:0.15,22:0.2,23:0.25,24:0.2,25:0.3,26:0.4,27:0.5,28:0.6,29:0.7,30:0.8,31:0.9,32:1,33:1.1,34:1.2,35:1.3,36:1.4,37:1.5,38:1.6,39:1.7,40:1.8};
 const fAgua = T => { const t = Math.max(20, Math.min(40, Math.floor(num(T)))); return t===24 && num(S.pis.fator24)>0 ? num(S.pis.fator24) : F_AGUA[t]; };
@@ -7104,12 +7112,14 @@ function calcFiltro(){
   return {corpo, V, taxa, esc, auto, vmin, vAq, adot, fil, erro: !(V>0) ? "Informe o volume" : !fil ? "Vazão acima de 3x D750 — consultar" : null};
 }
 /* Caixa de compensação (17/12, regra do Júlio): Vtotal = área × lâmina (3 ou 5 mm) + soma do volume dos tubos; caixa com no mínimo o dobro.
-   Fica em S.pis.filtro.cx, criado só quando alguém mexe (obras antigas não mudam). */
+   Aba própria da piscina (pcx). Fica em S.pis.cx, criado só quando alguém mexe (obras antigas não mudam). */
 const CX_CAIXAS = [500, 1000, 1500, 2000, 3000, 5000, 7500, 10000, 15000, 20000];
-const cxNovo = () => ({tem:false, area:"", lam:3, tubos:[{d:100, l:""}], adot:""});
-function cxDados(){ const F = S.pis.filtro; if(!F.cx) F.cx = cxNovo(); if(!Array.isArray(F.cx.tubos)) F.cx.tubos = []; return F.cx; }
+const cxNovo = () => ({area:"", lam:3, tubos:[{d:100, l:""}], adot:""});
+function cxDados(){ const P = S.pis; if(!P.cx && P.filtro && P.filtro.cx){ P.cx = P.filtro.cx; delete P.filtro.cx; }   // 1ª versão (17/12 11h) guardava em filtro.cx
+  if(!P.cx) P.cx = cxNovo(); delete P.cx.tem; if(!Array.isArray(P.cx.tubos)) P.cx.tubos = []; return P.cx; }
+const cxAtual = () => S.pis.cx || (S.pis.filtro && S.pis.filtro.cx) || null;
 function calcCx(){
-  const c = S.pis.filtro && S.pis.filtro.cx; if(!c || !c.tem) return null;
+  const c = cxAtual(); if(!c) return null;
   const area = num(c.area), lam = num(c.lam)===5 ? 5 : 3;
   const tubos = (c.tubos || []).map((x, i)=>{ const d = num(x.d), l = num(x.l), a = Math.PI*Math.pow(d/1000, 2)/4; return {i, d, l, a, v: a*l}; }).filter(x=>x.d>0 && x.l>0);
   const vLam = area*lam/1000, vTub = tubos.reduce((s, x)=>s + x.v, 0), vt = vLam + vTub, L = Math.round(vt*1000), min = 2*L;
@@ -7118,7 +7128,7 @@ function calcCx(){
 }
 const txtCx = r => !r || r.erro ? "" : r.usar ? `${fmt(r.usar)} L` : "consultar";
 function renderCxTubos(){
-  const c = (S.pis.filtro && S.pis.filtro.cx) || cxNovo();
+  const c = cxAtual() || cxNovo();
   $("pcx-tubos").innerHTML = (c.tubos || []).map((x, i)=>`<div class="trecho pcx-tubo" data-i="${i}">
     <div class="el-cab" style="grid-template-columns:1fr 1fr 1.4fr 40px"><label class="campo">Diâmetro<span class="unid"><input data-cx="d" type="number" min="0" step="1" inputmode="decimal" value="${esc(x.d)}"><b>mm</b></span></label>
     <label class="campo">Comprimento<span class="unid"><input data-cx="l" type="number" min="0" step="0.1" inputmode="decimal" value="${esc(x.l)}"><b>m</b></span></label>
@@ -7167,6 +7177,7 @@ function renderPis(){
   $("pis-titulo").textContent = `Piscina · ${PIS_PARTES[part].toLowerCase()}`;
   document.querySelectorAll("#mod-pis .pis-na").forEach(el=>el.hidden = el.dataset.na!==part);
   document.querySelector("#mod-pis .pis-memo").hidden = part==="pls";
+  $("pis-vols").hidden = part==="pcx";                       // a caixa de compensação usa a área, não os volumes
   { const v = document.querySelector(`#mod-pis [data-parte="${part}"]`), n = v ? v.querySelectorAll(".etapa > .num").length : 0;   // memorial numerado depois das etapas da parte aberta
     document.querySelector("#mod-pis .pis-memo .num").textContent = n + 1; }
   if(part==="pls") $("pls-res").innerHTML = htmlListaPis(listaEquipPis(), false);
@@ -7202,11 +7213,12 @@ function renderPis(){
       <div><small>Vazão do aquecimento</small><strong>${fmt(r.vAq,1)}</strong><em>m³/h</em></div>
       <div><small>Vazão adotada (+2)</small><strong>${fmt(r.adot,2)}</strong><em>m³/h</em></div>
       <div class="${r.fil?"":"falha"}"><small>Filtro</small><strong style="font-size:22px">${r.fil?r.fil[0].replace("Filtro Cantabric","Cantabric"):"consultar"}</strong><em>${r.fil?`bomba ${r.fil[2]}`:""}</em></div></div>`;
-    const c = F.cx, x = calcCx();
-    $("pcx-tem").checked = !!(c && c.tem); $("pcx-campos").hidden = !(c && c.tem);
+  }
+  if(part==="pcx"){
+    const x = calcCx();
     document.querySelectorAll("#pcx-tubos .pcx-tubo").forEach(el=>{ const t = x && x.tubos.find(y=>y.i===+el.dataset.i);
       el.querySelector("[data-cxres]").innerHTML = t ? `área ${fmt(t.a,5)} m² · volume <b>${fmt(t.v,4)} m³</b>` : "informe diâmetro e comprimento"; });
-    $("pcx-res").innerHTML = !x ? "" : x.erro ? `<p class="vazio">${x.erro}.</p>` : `<div class="pis-big">
+    $("pcx-res").innerHTML = !x || x.erro ? `<p class="vazio">Informe a área da piscina.</p>` : `<div class="pis-big">
       <div><small>Lâmina (${x.lam} mm)</small><strong>${fmt(x.vLam,3)}</strong><em>m³</em></div>
       <div><small>Tubos</small><strong>${fmt(x.vTub,4)}</strong><em>m³</em></div>
       <div><small>Volume total</small><strong>${fmt(x.L)}</strong><em>litros</em></div>
@@ -7247,18 +7259,18 @@ function memorialPis(part, A, B){
       ${r.bc?`<p class="mc-l fim">Tempo para elevar 1 ºC = Q ÷ capacidade × 4 = ${fmt(r.Q,0)} ÷ ${fmt(r.bc.cap,0)} × 4 = <b>${fmt(r.t1,2)} h</b>${r.hMax>0&&r.dT>0?` · elevar ${fmt(r.dT)} ºC = ${fmt(r.t1,2)} × ${fmt(r.dT)} = <b>${fmt(r.tAq,1)} h</b> ${r.tempoOk?`(máx. ${fmt(r.hMax,1)} h ✓)`:`<span class="mc-aviso">(acima do máximo de ${fmt(r.hMax,1)} h)</span>`}`:""}</p>`:""}</div>`;
     return bl(A, "Piscina") + bl(B, "Spa") + (A||B ? `<div class="mc-bloco"><h4>Consumo mensal</h4><p class="mc-l">Funcionamento (h/dia) = tempo para 1 ºC × perda média do mês (ºC/dia) · consumo (kWh/mês) = potência × h/dia × dias${String(P.freq)==="2"?" ÷ 3 (uso em fim de semana)":""} · custo = consumo × ${fmt(num(P.custos?.ele),2)} R$/kWh</p></div>` : "");
   }
-  if(part==="pfi"){ const r = calcFiltro(), x = calcCx();
-    const cx = !x || x.erro ? "" : `<div class="mc-bloco"><h4>Caixa de compensação<span>lâmina de ${x.lam} mm</span></h4>
+  if(part==="pfi"){ const r = calcFiltro(); if(!(r.V>0)) return "";
+    return `<div class="mc-bloco"><h4>Filtração · ${r.corpo==="spa"?"spa":"piscina"}</h4>
+      <p class="mc-l">Taxa de filtração = ${fmt(r.V,2)} m³ ÷ ${fmt(num(P.filtro.tempo),1)} h = <b>${fmt(r.taxa,2)} m³/h</b></p>
+      <p class="mc-l">Vazão do aquecimento = ${!P.filtro.aquecida||!r.esc ? "0 (sem aquecimento)" : `${fmt(r.vmin,1)} m³/h (vazão mínima ${r.esc.base})${P.filtro.inst==="serie"?" · bombas em série":` × ${r.esc.n} (paralelo)`}`} = <b>${fmt(r.vAq,1)} m³/h</b></p>
+      <p class="mc-l">Vazão adotada = maior valor + 2 = <b>${fmt(r.adot,2)} m³/h</b> → ${r.fil?`<b>${r.fil[0]}</b> (até ${r.fil[1]} m³/h) com bomba ${r.fil[2]}`:`<span class="mc-aviso">${r.erro}</span>`}</p></div>`; }
+  if(part==="pcx"){ const x = calcCx(); if(!x || x.erro) return "";
+    return `<div class="mc-bloco"><h4>Caixa de compensação<span>lâmina de ${x.lam} mm</span></h4>
       <p class="mc-l">V<sub>total</sub> = área da piscina × lâmina + soma do volume dos tubos</p>
       <p class="mc-l">Lâmina = ${fmt(x.area,2)} m² × ${fmt(x.lam/1000,3)} m = <b>${fmt(x.vLam,3)} m³</b></p>
       ${x.tubos.map(t=>`<p class="mc-l">Tubo ø${fmt(t.d)} mm: área = π × ${fmt(t.d/1000,3)}² ÷ 4 = ${fmt(t.a,5)} m² · volume = ${fmt(t.l,2)} m × ${fmt(t.a,5)} m² = <b>${fmt(t.v,4)} m³</b></p>`).join("") || `<p class="mc-l">Sem tubos informados.</p>`}
       <p class="mc-l">V<sub>total</sub> = ${fmt(x.vLam,3)}${x.tubos.map(t=>` + ${fmt(t.v,4)}`).join("")} = ${fmt(x.vt,3)} m³ = <b>${fmt(x.L)} L</b></p>
-      <p class="mc-l fim">Caixa com no mínimo o dobro do volume: 2 × ${fmt(x.L)} = <b>${fmt(x.min)} L</b> → ${x.sug?`sugerida ${fmt(x.sug)} L`:"acima de 20.000 L (consultar)"}${x.adot?` · adotada <b>${fmt(x.adot)} L</b>${x.ok?"":` <span class="mc-aviso">(abaixo do mínimo)</span>`}`:x.sug?` → <b>usar ${fmt(x.sug)} L</b>`:""}</p></div>`;
-    if(!(r.V>0)) return cx;
-    return `<div class="mc-bloco"><h4>Filtração · ${r.corpo==="spa"?"spa":"piscina"}</h4>
-      <p class="mc-l">Taxa de filtração = ${fmt(r.V,2)} m³ ÷ ${fmt(num(P.filtro.tempo),1)} h = <b>${fmt(r.taxa,2)} m³/h</b></p>
-      <p class="mc-l">Vazão do aquecimento = ${!P.filtro.aquecida||!r.esc ? "0 (sem aquecimento)" : `${fmt(r.vmin,1)} m³/h (vazão mínima ${r.esc.base})${P.filtro.inst==="serie"?" · bombas em série":` × ${r.esc.n} (paralelo)`}`} = <b>${fmt(r.vAq,1)} m³/h</b></p>
-      <p class="mc-l">Vazão adotada = maior valor + 2 = <b>${fmt(r.adot,2)} m³/h</b> → ${r.fil?`<b>${r.fil[0]}</b> (até ${r.fil[1]} m³/h) com bomba ${r.fil[2]}`:`<span class="mc-aviso">${r.erro}</span>`}</p></div>` + cx; }
+      <p class="mc-l fim">Caixa com no mínimo o dobro do volume: 2 × ${fmt(x.L)} = <b>${fmt(x.min)} L</b> → ${x.sug?`sugerida ${fmt(x.sug)} L`:"acima de 20.000 L (consultar)"}${x.adot?` · adotada <b>${fmt(x.adot)} L</b>${x.ok?"":` <span class="mc-aviso">(abaixo do mínimo)</span>`}`:x.sug?` → <b>usar ${fmt(x.sug)} L</b>`:""}</p></div>`; }
   if(part==="pcl"){ const r = calcCloro(); if(!(r.V>0)) return "";
     return `<div class="mc-bloco"><h4>Gerador de cloro · ${r.corpo==="spa"?"spa":"piscina"}</h4><p class="mc-l">Capacidade necessária = 2 × ${fmt(r.V,2)} = <b>${fmt(r.nec,1)} m³</b> · capacidade do gerador considerada com ${fmt(r.marg*100,0)}% de margem</p>
       <p class="mc-l fim">Adotado: ${r.g?`<b>${r.g.m}</b> (${fmt(r.g.v)} m³ + ${fmt(r.marg*100,0)}% = ${fmt(r.g.cap,1)} m³ ≥ ${fmt(r.nec,1)} m³)`:`<span class="mc-aviso">${r.erro}</span>`}</p></div>`; }
@@ -7317,7 +7329,7 @@ function preencherPis(){
   ENERGIAS.forEach(([k])=>{ $("pis-c-"+k).value = P.custos[k]; });
   $("pfi-corpo").value = P.filtro.corpo; $("pfi-tempo").value = P.filtro.tempo; $("pfi-aq").checked = !!P.filtro.aquecida;
   renderBCcat(); $("pfi-bc").value = P.filtro.bc; $("pfi-nbc").value = P.filtro.nbc; $("pfi-inst").value = P.filtro.inst;
-  { const c = P.filtro.cx || cxNovo(); $("pcx-area").value = c.area ?? ""; $("pcx-lam").value = num(c.lam)===5 ? "5" : "3"; $("pcx-adot").value = c.adot ?? ""; renderCxTubos(); }
+  { const c = cxAtual() || cxNovo(); $("pcx-area").value = c.area ?? ""; $("pcx-lam").value = num(c.lam)===5 ? "5" : "3"; $("pcx-adot").value = c.adot ?? ""; renderCxTubos(); }
   $("pcl-corpo").value = P.cloro.corpo; $("pcl-margem").value = P.cloro.margem; $("pcl-linha").value = P.cloro.linha==="adv" ? "adv" : "pro";
   $("phi-vaz").value = P.hidro.vazBico; $("phi-ralo").value = P.hidro.ralo;
   $("q-doc").value = P.doc; $("q-rev").value = P.rev; $("q-obs").value = P.obs;
@@ -7337,7 +7349,7 @@ function ligarPis(){
     else if(id==="pfi-corpo") P().filtro.corpo = t.value; else if(id==="pfi-tempo") P().filtro.tempo = t.value;
     else if(id==="pfi-aq") P().filtro.aquecida = t.checked; else if(id==="pfi-bc") P().filtro.bc = t.value;
     else if(id==="pfi-nbc") P().filtro.nbc = t.value; else if(id==="pfi-inst") P().filtro.inst = t.value;
-    else if(id==="pcx-tem") cxDados().tem = t.checked; else if(id==="pcx-area") cxDados().area = t.value;
+    else if(id==="pcx-area") cxDados().area = t.value;
     else if(id==="pcx-lam") cxDados().lam = num(t.value)===5 ? 5 : 3; else if(id==="pcx-adot") cxDados().adot = t.value;
     else if(t.dataset.cx){ const i = +t.closest(".pcx-tubo").dataset.i, c = cxDados(); if(c.tubos[i]) c.tubos[i][t.dataset.cx] = t.value; }
     else if(id==="pcl-corpo") P().cloro.corpo = t.value; else if(id==="pcl-margem") P().cloro.margem = t.value; else if(id==="pcl-linha") P().cloro.linha = t.value;
@@ -7347,8 +7359,7 @@ function ligarPis(){
     else return;
     alt();
   });
-  m.addEventListener("change", e=>{ if(e.target.type==="checkbox" && e.target.id==="pfi-aq"){ P().filtro.aquecida = e.target.checked; alt(); }
-    if(e.target.id==="pcx-tem" && cxDados().tem !== e.target.checked){ cxDados().tem = e.target.checked; alt(); } });
+  m.addEventListener("change", e=>{ if(e.target.type==="checkbox" && e.target.id==="pfi-aq"){ P().filtro.aquecida = e.target.checked; alt(); } });
   $("pcx-add").addEventListener("click", ()=>{ const c = cxDados(), u = c.tubos[c.tubos.length-1]; c.tubos.push({d: u ? u.d : 100, l:""}); renderCxTubos(); alt();
     const ins = document.querySelectorAll('#pcx-tubos [data-cx="l"]'); ins[ins.length-1]?.focus(); });
   $("pcx-tubos").addEventListener("click", e=>{ if(!e.target.closest("[data-rm]")) return; cxDados().tubos.splice(+e.target.closest(".pcx-tubo").dataset.i, 1); renderCxTubos(); alt(); });
@@ -7391,10 +7402,8 @@ function resumoPisParte(part){
     if(A && A.ps) return {det:`pool-spa ${A.bc?A.bc.m:"consultar"}`, ok};
     return {det:[A?`piscina ${A.bc?A.bc.m:"consultar"}`:null, B?`spa ${B.bc?B.bc.m:"consultar"}`:null].filter(Boolean).join(" · "), ok}; }
   if(part==="pls"){ const L = listaEquipPis(); if(!L.length) return null; return {det:`${L.reduce((a,g)=>a+g.itens.length,0)} item(ns) · ${L.map(g=>g.sis).join(", ")}`, ok:true}; }
-  if(part==="pfi"){ const r = calcFiltro(), x = calcCx(), cx = x && !x.erro ? {det:`caixa de compensação ${txtCx(x)}`, ok:x.ok} : null;
-    if(!(r.V>0)) return cx;
-    const f = {det: r.fil ? `${r.fil[0].replace("Filtro Cantabric","Cantabric")} · ${r.fil[2]}` : "consultar", ok: !!r.fil};
-    return cx ? {det:`${f.det} · ${cx.det}`, ok: f.ok && cx.ok} : f; }
+  if(part==="pfi"){ const r = calcFiltro(); if(!(r.V>0)) return null; return {det: r.fil ? `${r.fil[0].replace("Filtro Cantabric","Cantabric")} · ${r.fil[2]}` : "consultar", ok: !!r.fil}; }
+  if(part==="pcx"){ const x = calcCx(); if(!x || x.erro) return null; return {det:`caixa de compensação ${txtCx(x)}`, ok: x.ok}; }
   if(part==="pcl"){ const r = calcCloro(); if(!(r.V>0)) return null; return {det: r.g ? r.g.m : "consultar", ok: !!r.g}; }
   const R = calcHidro().filter(r=>r.b); if(!R.length) return null; return {det: R.map(r=>`${esc(r.cj.nome)}: ${txtCombo(r.menos)}`).join(" · "), ok: R.every(r=>r.menos)};
 }
@@ -7456,9 +7465,11 @@ function relPis(){
       <tr><td>kWh/mês</td>${cons.meses.map(m=>`<td class="n">${fmt(m.kwh,0)}</td>`).join("")}<td class="n"><b>${fmt(cons.med.kwh,0)}</b></td></tr>
       <tr><td>R$/mês</td>${cons.meses.map(m=>`<td class="n">${fmt(m.rs,0)}</td>`).join("")}<td class="n"><b>${fmt(cons.med.rs,0)}</b></td></tr></tbody></table>`;
   }
-  if(part==="pfi"){ const r = calcFiltro(), x = calcCx();
-    if(x && !x.erro) dados += td("Área da piscina", `${fmt(x.area,2)} m²`) + td("Lâmina de água (caixa de compensação)", `${x.lam} mm`) + td("Tubos até a caixa", x.tubos.map(t=>`ø${fmt(t.d)} mm · ${fmt(t.l,2)} m`).join("; ") || "—");
-    res = `<table class="r-t"><tbody>${td("Taxa de filtração", `${fmt(r.taxa,2)} m³/h`)}${td("Vazão do aquecimento", `${fmt(r.vAq,1)} m³/h`)}${td("Vazão adotada", `${fmt(r.adot,2)} m³/h`)}${td("Filtro", r.fil?`<b>${r.fil[0]}</b>`:"consultar")}${td("Bomba", r.fil?`<b>${r.fil[2]}</b>`:"—")}${x && !x.erro ? td("Caixa de compensação", `<b>${txtCx(x)}</b> · volume ${fmt(x.L)} L, mínimo ${fmt(x.min)} L${x.ok?"":" (abaixo do mínimo)"}`) : ""}</tbody></table>`; }
+  if(part==="pfi"){ const r = calcFiltro(); res = `<table class="r-t"><tbody>${td("Taxa de filtração", `${fmt(r.taxa,2)} m³/h`)}${td("Vazão do aquecimento", `${fmt(r.vAq,1)} m³/h`)}${td("Vazão adotada", `${fmt(r.adot,2)} m³/h`)}${td("Filtro", r.fil?`<b>${r.fil[0]}</b>`:"consultar")}${td("Bomba", r.fil?`<b>${r.fil[2]}</b>`:"—")}</tbody></table>`; }
+  if(part==="pcx"){ const x = calcCx();
+    if(x && !x.erro){ dados += td("Área da piscina", `${fmt(x.area,2)} m²`) + td("Lâmina de água sobre a área", `${x.lam} mm`) + td("Tubos até a caixa", x.tubos.map(t=>`ø${fmt(t.d)} mm · ${fmt(t.l,2)} m`).join("; ") || "—");
+      res = `<table class="r-t"><tbody>${td("Volume da lâmina", `${fmt(x.vLam,3)} m³`)}${td("Volume dos tubos", `${fmt(x.vTub,4)} m³`)}${td("Volume total", `${fmt(x.L)} L`)}${td("Mínimo (dobro do volume)", `${fmt(x.min)} L`)}${td("Caixa de compensação", `<b>${txtCx(x)}</b>${x.adot && x.sug ? ` (sugerida ${fmt(x.sug)} L)` : ""}${x.ok?"":" · abaixo do mínimo"}`)}</tbody></table>`; }
+    else res = `<p>Informe a área da piscina.</p>`; }
   if(part==="pcl"){ const r = calcCloro(); res = `<table class="r-t"><tbody>${td("Corpo d'água", r.corpo==="spa"?"Spa":"Piscina")}${td("Capacidade necessária", `${fmt(r.nec,1)} m³`)}${td("Gerador de cloro", r.g?`<b>${r.g.m}</b> · ${fmt(r.g.w)} W · ${fmt(r.g.q,1)} m³/h`:"consultar")}</tbody></table>`; }
   if(part==="phi"){ res = `<table class="r-t"><thead><tr><th>Conjunto</th><th class="n">Bicos</th><th>Bombas (menos bombas)</th><th>Bombas (mais barato)</th><th class="n">Vazão (m³/h)</th><th>Ralos</th></tr></thead><tbody>
       ${calcHidro().filter(r=>r.b).map(r=>`<tr><td>${esc(r.cj.nome)}</td><td class="n">${r.b}</td><td><b>${txtCombo(r.menos)}</b></td><td>${txtCombo(r.barata)}</td><td class="n">${fmt(r.vazao,0)}</td><td>${r.ralos}× ${r.ralo[1]}</td></tr>`).join("")}</tbody></table>`; }
@@ -12119,7 +12130,7 @@ function apvIniciar(){
    as outras "<assunto>#<id da edificação>" (script 138 separou as que estavam misturadas). REV guarda pelo nome do assunto.
    ===================================================================== */
 const REV_ASSUNTO = {dem:"demanda", ali:"alimentadores", icc:"icc", rsk:"spda", cmx:"circuitos", ele:"eletrodutos",
-  gas:"gas-rip", cgl:"casa-de-gas", paq:"piscina-aquecimento", pfi:"piscina-filtracao", pcl:"piscina-cloro", phi:"piscina-hidromassagem", pls:"piscina-equipamentos"};
+  gas:"gas-rip", cgl:"casa-de-gas", paq:"piscina-aquecimento", pfi:"piscina-filtracao", pcx:"piscina-caixa-compensacao", pcl:"piscina-cloro", phi:"piscina-hidromassagem", pls:"piscina-equipamentos"};
 const REV_NOM = {exec:"Em execução", agu:"Aguardando informações", pro:"Pronto para envio", apr:"Aprovado para execução", exi:"Com exigências"};
 let REV_CHAVE = null;
 const REV = {}, REV_UI = {form:null, erro:"", ocupado:false, motivo:""}, REV_LENDO = new Set();
@@ -12153,10 +12164,10 @@ function revChip(r){
 }
 // o que cada assunto trava (e o que "Voltar ao que foi travado" repõe): só os dados do próprio assunto.
 // Alimentadores, Icc e SPDA moram dentro de S.dem (os alimentadores também em cada quadro, q.al); as partes da piscina dividem S.pis.
-const REV_PIS_COMUM = ["pool", "spa", "respId", "resp", "crea", "doc", "rev", "obs"], REV_PIS_PARTE = {pfi:["filtro"], pcl:["cloro"], phi:["hidro"], pls:[]};
+const REV_PIS_COMUM = ["pool", "spa", "respId", "resp", "crea", "doc", "rev", "obs"], REV_PIS_PARTE = {pfi:["filtro"], pcx:["cx"], pcl:["cloro"], phi:["hidro"], pls:[]};
 function revPisChaves(m, P){
   if(REV_PIS_PARTE[m]) return [...REV_PIS_COMUM, ...REV_PIS_PARTE[m]];
-  const fora = new Set([...REV_PIS_COMUM, "filtro", "cloro", "hidro", "aprov"]);
+  const fora = new Set([...REV_PIS_COMUM, "filtro", "cx", "cloro", "hidro", "aprov"]);
   return [...REV_PIS_COMUM, ...Object.keys(P || {}).filter(x=>!fora.has(x))];      // aquecimento: o resto
 }
 function revSoDoAssunto(m, D){
@@ -13719,7 +13730,7 @@ function relLeq(){
 /* =====================================================================
    DESFAZER / REFAZER (Ctrl+Z / Ctrl+Y) por disciplina da obra aberta
    ===================================================================== */
-const HIST_CHAVE = {prs:"prs", aqc:"aqc", rcl:"rcl", drn:"drn", sau:"sau", esgoto:"esg", est:"est", elv:"est", gas:"gas", plu:"plu", hid:"hid", res:"res", ele:"ele", cmx:"cmx", dem:"dem", ali:"dem", icc:"dem", rsk:"dem", cgl:"cgl", paq:"pis", pfi:"pis", pcl:"pis", phi:"pis", pls:"pis"};
+const HIST_CHAVE = {prs:"prs", aqc:"aqc", rcl:"rcl", drn:"drn", sau:"sau", esgoto:"esg", est:"est", elv:"est", gas:"gas", plu:"plu", hid:"hid", res:"res", ele:"ele", cmx:"cmx", dem:"dem", ali:"dem", icc:"dem", rsk:"dem", cgl:"cgl", paq:"pis", pfi:"pis", pcx:"pis", pcl:"pis", phi:"pis", pls:"pis"};
 const HIST = {obra:null, ultimo:{}, desfazer:{}, refazer:{}, t:{}, restaurando:false};
 function histBase(){                                       // ponto de partida (abrir obra, obra nova)
   HIST.obra = S.id; HIST.ultimo = {}; HIST.desfazer = {}; HIST.refazer = {}; HIST.t = {};
@@ -14200,7 +14211,7 @@ document.addEventListener("click", async e=>{             // mesmo responsável 
 });
 ligarResp(); respPadrao(S.esg); respPadrao(S.gas); respPadrao(S.plu); respPadrao(S.hid); respPadrao(S.est); respPadrao(S.ele); respPadrao(S.pis); respPadrao(S.res); respPadrao(S.cmx); respPadrao(S.cgl); respPadrao(S.dem); renderResp();
 renderEsgoto();
-{ let h=""; try{ h = location.hash.slice(1); }catch(e){} trocarModulo(["gas","cgl","esgoto","plu","hid","res","est","ele","cmx","dem","ali","icc","rsk","elv","paq","pfi","pcl","phi","pls","prs","aqc","rcl","drn","sau","leq"].includes(h) ? h : S.modulo); if(h==="clientes") abrirClientes(); if(h==="tecnicos") abrirTecnicos(); if(h==="conferencia"){ abrirTecnicos(); renderConferencia(true); $("conf")?.scrollIntoView(); } renderLateralObra(); }
+{ let h=""; try{ h = location.hash.slice(1); }catch(e){} trocarModulo(["gas","cgl","esgoto","plu","hid","res","est","ele","cmx","dem","ali","icc","rsk","elv","paq","pfi","pcx","pcl","phi","pls","prs","aqc","rcl","drn","sau","leq"].includes(h) ? h : S.modulo); if(h==="clientes") abrirClientes(); if(h==="tecnicos") abrirTecnicos(); if(h==="conferencia"){ abrirTecnicos(); renderConferencia(true); $("conf")?.scrollIntoView(); } renderLateralObra(); }
 
 var EMBUTIDO = false;
 try{ EMBUTIDO = !!(window.parent && window.parent !== window && window.parent.EQUIPER_PAINEL_HOST); }catch(e){}
