@@ -3668,7 +3668,7 @@ function relGas(){
 function trocarModulo(m){
   if(m==="cgl" && gasTipo(S)!=="GLP") m = "gas";      // 14/12: casa de gás só em obra GLP
   S.modulo = m;
-  { const b = $("mem-dxf"); if(b) b.hidden = !(m==="esgoto" || m==="est"); }   // 16/12: memória em DXF (por enquanto só tratamento e tubulação de esgoto)
+  { const b = $("mem-dxf"); if(b) b.hidden = !MEM_DXF[m]; }   // 16/12: memória em DXF; 17/12: em todos os dimensionamentos
   if(typeof marcarNav==="function") marcarNav();
   $("mod-hx").hidden = !HX_MOD[m]; $("mod-leq").hidden = m!=="leq";
   $("mod-esgoto").hidden = m!=="esgoto"; $("mod-gas").hidden = m!=="gas"; $("mod-plu").hidden = m!=="plu"; $("mod-hid").hidden = m!=="hid"; $("mod-est").hidden = m!=="est"; $("mod-ele").hidden = m!=="ele"; $("mod-pis").hidden = !PIS_PARTES[m]; $("mod-res").hidden = m!=="res"; $("mod-cmx").hidden = m!=="cmx"; $("mod-dem").hidden = m!=="dem"; $("mod-ali").hidden = m!=="ali"; $("mod-rsk").hidden = m!=="rsk"; $("mod-icc").hidden = m!=="icc"; $("mod-elv").hidden = m!=="elv"; $("mod-cgl").hidden = m!=="cgl";
@@ -8394,7 +8394,7 @@ function svgParaDxf(svgTxt, titulo, sub){
 // apertada para ocupar o mesmo espaço), as bordas das tabelas viram linhas e os desenhos (SVG) passam pelo svgEmDxf.
 // O carimbo e a assinatura ficam de fora (a prancha tem os dela). Colunas de até 260 mm de altura, lado a lado, quebrando
 // só entre blocos (linha de tabela, parágrafo, item, desenho), nunca logo depois de um título.
-const MEM_DXF = {esgoto:"memória do tratamento de esgoto", est:"memória da tubulação de esgoto"};
+const MEM_DXF = Object.fromEntries(Object.entries(NOME_MOD).map(([k,v])=>[k, `memória · ${v}`]));   // 17/12: todos os dimensionamentos (antes: esgoto e pluvial)
 const MEM_PX = 25.4 / 96, MEM_COL_H = 260, MEM_COL_VAO = 15;
 async function memoriaDxf(m){
   const html = relDe(m); if(!html) return null;
