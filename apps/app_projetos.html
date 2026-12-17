@@ -8056,7 +8056,9 @@ function semAcento(t){ return String(t==null?'':t).normalize('NFD').replace(/[\u
       var igual = state.projetos.find(function(x){ return x !== p && chaveNomeCliente(x.cliente || x.nome) === k; });
       if(igual){ erro.textContent = 'Já existe um cliente com esse nome (' + igual.nome + ').'; erro.style.display = 'block'; return; }
       var campos = { apelido:'csApelido', motivo:'csMotivo', contato:'csContato', telefone:'csTelefone', email:'csEmail', endereco:'csEndereco', localidade:'csLocalidade', origem:'csOrigem', obsCliente:'csObs' };
-      if(erpPjSb() && !csPessoa && !csLigadoAntes && !confirm('Este cliente não foi escolhido no cadastro (CRM) do ERP, então fica sem ligação com o administrativo. Salvar assim mesmo?')) return;
+      /* ERP 16/12 (Júlio: "não pode ter cliente próprio em Projetos, tem que ser da base do ERP"): cliente novo, ou nome trocado, só escolhido do cadastro.
+         Cliente antigo que ainda está sem ligação continua podendo ser aberto e salvo sem trocar o nome (ninguém perde acesso aos dados). */
+      if(erpPjSb() && !csPessoa && !csLigadoAntes && !(p && !erpPjNome(p.id) && chaveNomeCliente(p.cliente || p.nome) === k)){ erro.textContent = 'Escolha o cliente na lista do cadastro (CRM), que aparece ao digitar o nome. Cliente novo é cadastrado antes no Administrativo → Telemarketing CRM.'; erro.style.display = 'block'; return; }
       var alvo = p;
       if(!alvo){ alvo = { id: uid('pj'), semProjeto: true, criadoPor: nomeLogado(), criadoEm: todayISO() }; state.projetos.push(alvo); }
       alvo.nome = nome; alvo.cliente = nome;
@@ -12146,7 +12148,7 @@ var caixaPerguntar = (msg, o) => caixaDialogo(Object.assign({titulo: "Informe", 
       var nome = document.getElementById('fnCliente').value.trim();
       var erro = document.getElementById('fnErro');
       if(!nome){ erro.textContent = 'Informe o nome do cliente.'; erro.style.display = 'block'; return; }
-      if(!fnPessoa && erpPjSb() && !confirm('Este cliente não foi escolhido no cadastro (CRM) e vai ficar sem ligação com a empresa. Criar assim mesmo?')) return;
+      if(!fnPessoa && erpPjSb()){ erro.textContent = 'Escolha o cliente na lista do cadastro (CRM), que aparece ao digitar o nome. Cliente novo é cadastrado antes no Administrativo → Telemarketing CRM.'; erro.style.display = 'block'; return; }   /* ERP 16/12 (Júlio): cliente fechado só do cadastro */
       var descontoDigitado = parseFloat(document.getElementById('fnDesconto').value) || 0;
       var valorPorDisciplinaBruto = {};
       painel.querySelectorAll('.fnvd').forEach(function(inp){
