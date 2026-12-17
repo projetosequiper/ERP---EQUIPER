@@ -2325,7 +2325,7 @@ function montaTopo(){
   $('#btnMenu').innerHTML = ico('menu');
   $('#btnSino').innerHTML = ico('sino') + '<span class="badge hidden" id="sinoN"></span>';
   $('#btnChat').innerHTML = ico('chat') + '<span class="badge hidden" id="chatN"></span>';
-  $('#btnChat').classList.toggle('hidden', nivelTela('chat') < 1);
+  $('#btnChat').classList.add('hidden');   // 16/12 (Júlio): o chat fica só no app de Projetos; o botão do Chat geral saiu do topo
   ajustaFundoTopo(); setTimeout(ajustaFundoTopo, 300);
   $('#btnChat').onclick = async () => { fecharPainel(); if(ST.aba === 'chat') return; ST.aba = 'chat'; ST.busca = ''; await carregarSeVelho(); desenhar(); };
   if(typeof montaCalc === 'function') montaCalc();
@@ -17097,7 +17097,7 @@ window.MENU_GUARDADAS = {};
   const ROTULO = { cp_precos: 'Tabela de preços de compra', fn_pagar: 'A pagar e lançamentos', ped_cigam: 'Pedidos', os_cigam: 'Ordens de serviço', fs_notas_cigam: 'Notas fiscais (entrada e saída)', fn_notas_entrada: 'Notas fiscais',
     es_mov_cigam: 'Estoque e movimentos', vinculos: 'Vínculos com os apps' };
   const GRUPOS = [
-    ['', ['inicio', 'chat']],
+    ['', ['inicio']],   // 16/12 (Júlio): "deixa o chat só em projetos" — o Chat geral do ERP (sem nenhuma mensagem) saiu do menu
     ['Cadastros', ['pessoas', 'produtos']],
     ['Vendas', ['orc', 'vd_express', 'pv_precos', 'vd_express_cfg', 'vd_aux_cfg']],   // 04/12 (Júlio): Configuração do orçamento auxiliado
     ['Compras', ['cp_compras', 'cp_controle', 'cp_contatos', 'cp_precos', 'es_mov_cigam']],
@@ -17111,7 +17111,7 @@ window.MENU_GUARDADAS = {};
   /* fora do menu: Contatos (vazia; o contato fica na ficha da empresa) · Cobrança e Posição do cliente (estão dentro de A receber:
      "Precisa de você" e "Por cliente"; a posição também abre pela ficha da empresa) · Status das ordens de compra (mesmos dados de
      Ordens de compra) · Estoque antigo do ERP (vazio; o estoque em uso é o do app de Serviços) */
-  const GUARDAR = ['contatos', 'fn_cobranca', 'fn_posicao', 'cp_status', 'sv_estoque', 'obras', 'fila', 'cp_requisicoes', 'fs_notas_cigam', 'ped_cigam', 'fn_notas_saida', 'fs_xml_cigam', 'fn_notas', 'fn_recebidas', 'fn_pendencias'];   // 01/12 (Júlio): Pendências de clientes (vazia) saiu do menu; abre pelo sino e pelos links   // 26/11 (Júlio): Pedidos saiu do menu — repetia Orçamentos (9.860 de 9.880 já são orçamentos); abre pela lupa e pelos links   // notas juntas: abre pela ficha da empresa; no menu ficam Notas de entrada e Notas de saída   // 25/11: Obras e Aprovação saíram do menu (abrem por link, sino e busca)
+  const GUARDAR = ['chat', 'contatos', 'fn_cobranca', 'fn_posicao', 'cp_status', 'sv_estoque', 'obras', 'fila', 'cp_requisicoes', 'fs_notas_cigam', 'ped_cigam', 'fn_notas_saida', 'fs_xml_cigam', 'fn_notas', 'fn_recebidas', 'fn_pendencias'];   // 01/12 (Júlio): Pendências de clientes (vazia) saiu do menu; abre pelo sino e pelos links   // 26/11 (Júlio): Pedidos saiu do menu — repetia Orçamentos (9.860 de 9.880 já são orçamentos); abre pela lupa e pelos links   // notas juntas: abre pela ficha da empresa; no menu ficam Notas de entrada e Notas de saída   // 25/11: Obras e Aprovação saíram do menu (abrem por link, sino e busca)
   const INTERNOS = ['Projetos', 'Serviços (apps)'];
   const item = new Map(MENU.flatMap(g => g.itens.map(i => [i[0], i])));
   Object.entries(ROTULO).forEach(([k, r]) => { if(item.has(k)) item.get(k)[2] = r; });

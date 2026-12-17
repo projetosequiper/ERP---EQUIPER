@@ -10200,10 +10200,11 @@ function serviceMatchesClient(svcClient, clientName){
   return a === b || a === ('preventiva – ' + b) || a === ('preventiva - ' + b);
 }
 
-async function createNewClient(name, address){
+async function createNewClient(name, address, doCadastro){
   name = (name || '').trim();
   address = (address || '').trim();
   if(!name){ alert('Digite o nome do cliente.'); return false; }
+  if(!doCadastro && typeof erpSb === 'function' && erpSb()){ alert(ERP_MSG_CLI); return false; }   // ERP 16/12 (Júlio): não existe mais cliente só do app
   if(clients.some(c => c.name.toLowerCase() === name.toLowerCase())){
     alert('Já existe um cliente com esse nome. Use a lista abaixo pra editar o endereço dele.');
     return false;
@@ -10233,6 +10234,7 @@ function upsertClient(name, address){
       if(touched) saveServices();
     }
   } else {
+    if(typeof erpSb === 'function' && erpSb()) return;   // ERP 16/12 (Júlio): nome que não é cliente do cadastro não vira cliente do app
     clients.push({ id: Date.now() + Math.floor(Math.random() * 1000000) + (nextClientIdCounter++), name: name, address: (address || '').trim() });
   }
   saveClients();
@@ -12167,7 +12169,7 @@ function erpNovoLocal(pessoaId, depois){
       if(ja.some(c => erpCadFold(erpLocalDe(c)) === erpCadFold(ap))) return 'Esta empresa já tem um local chamado "' + ap + '".';
       const nome = base + ' – ' + ap;
       if(clients.some(c => erpCadFold(c.name) === erpCadFold(nome))) return 'Já existe o cliente "' + nome + '" no app.';
-      const ok = await createNewClient(nome, end); if(!ok) return 'Não foi possível criar o local.';
+      const ok = await createNewClient(nome, end, true); if(!ok) return 'Não foi possível criar o local.';
       const novo = clients.find(c => c.name === nome), sb = erpSb();
       if(novo && sb){
         let obraId = null;
@@ -15362,6 +15364,7 @@ function renderOS(){
 let activeTab = 'agenda';
 
 function switchTab(tab){
+  if(tab === 'clientes') tab = (typeof activeTab !== 'undefined' && activeTab && activeTab !== 'clientes') ? activeTab : 'agenda';   // ERP 16/12: a aba Clientes saiu
   try{ if(window.MENU_ORDEM) MENU_ORDEM.aplicar(); }catch(e){}   // Fase 12: ordem do menu guardada no navegador
   if(tab === 'quadros'){ switchTab('oficinagestor'); oficinaGestorSwitchSubTab('quadros'); return; }
   // Etapa 4: proteção REAL de estado — Gestor comum não abre Acessos nem chamando switchTab
@@ -16330,6 +16333,8 @@ document.getElementById('submitAddBtn').addEventListener('click', (e) => {
       if(emp){ const ls = erpLocaisDe(emp);
         const usa = nome => { client = nome; document.getElementById('f-client').value = nome; const a = document.getElementById('f-addr'); if(a && !a.value.trim()){ const f = findClientAddress(nome); if(f){ a.value = f; address = f; } } };
         if(ls.length === 1){ usa(ls[0].name); } else { erpEscolherLocal(emp, usa); return; } } }
+    /* ERP 16/12 (Júlio): só agenda para cliente do cadastro do ERP (o técnico continua podendo anotar um lembrete com o nome que souber) */
+    if(client && currentRole !== 'tech' && erpSb() && ERP_CAD.carregado && !erpClientePorNome(stripPreventivaPrefix(client))){ alert(ERP_MSG_CLI); const fc = document.getElementById('f-client'); if(fc) fc.focus(); return; }
     if((!date && !modalLembrete) || !client || !description){
       alert(modalLembrete ? 'Preencha o cliente e o que precisa ser feito.' : (window.__obraAtiv && date && client ? 'Escreva o que o técnico vai fazer nesta visita (os pedidos da obra já vão junto, no selo).' : 'Preencha data, cliente e o que precisa ser feito.'));   // Fase 50
       if(window.__obraAtiv && !description){ const fd = document.getElementById('f-desc'); if(fd) fd.focus(); }
@@ -20205,12 +20210,12 @@ function erpNivelApp(t){ try{ return window.top !== window && window.top.__erpNi
 function erpVe(t, padrao){ var n = erpNivelApp(t); return n == null ? padrao : n >= 1; }
 const ERP_SV_PERFIL = { manager: 'app_sv_gerenciador', tech: 'app_sv_tecnico', financeiro: 'app_sv_financeiro', oficina: 'app_sv_oficina' };
 const ERP_SV_ABAS = { PGestor: 'app_sv_g_pgestor', PAlex: 'app_sv_g_palex', Agenda: 'app_sv_g_agenda', Orcamentos: 'app_sv_g_orcamentos', Obras: 'app_sv_g_obras',
-  Manutencoes: 'app_sv_g_manutencoes', OficinaGestor: 'app_sv_g_oficina', Tecnicos: 'app_sv_g_enviar', OS: 'app_sv_g_os', Clientes: 'app_sv_g_clientes',
+  Manutencoes: 'app_sv_g_manutencoes', OficinaGestor: 'app_sv_g_oficina', Tecnicos: 'app_sv_g_enviar', OS: 'app_sv_g_os',
   Painel: 'app_sv_g_estatisticas', Galeria: 'app_sv_g_galeria', Estoque: 'app_sv_g_estoque', Ordens: 'app_sv_g_ordens' };   /* 16/12: Ordens = Relatórios de ordens de serviço (script 151) */
 const ERP_SV_FIN = { OS: 'app_sv_f_os', Obras: 'app_sv_f_obras', Manut: 'app_sv_f_manut' };
 /* botão do menu → id da aba no app (ABAS_GESTOR) */
 const ERP_SV_ABA_ID = { PGestor: 'pgestor', PAlex: 'palex', Agenda: 'agenda', Orcamentos: 'orcamentos', Obras: 'obras', Manutencoes: 'manutencoes', OficinaGestor: 'oficinagestor',
-  Tecnicos: 'tecnicos', OS: 'os', Clientes: 'clientes', Painel: 'painel', Galeria: 'galeria', Estoque: 'estoque', Ordens: 'ordens' };
+  Tecnicos: 'tecnicos', OS: 'os', Painel: 'painel', Galeria: 'galeria', Estoque: 'estoque', Ordens: 'ordens' };
 /* ERP: esconde as abas que a pessoa não tem (menu lateral e barra do celular) e sai de aba escondida */
 function erpAplicarAbas(){
   if(!(window.__erpSSO && window.__erpSSO())) return;
@@ -20227,6 +20232,9 @@ function erpAplicarAbas(){
   ['appSidebar', 'finSidebar'].forEach(id => { const a = document.getElementById(id), v = a && a.closest('#managerView,#financeiroView'); if(!a || !v || getComputedStyle(v).display === 'none') return;   /* no celular o menu lateral fica escondido: vale a tela (gerenciador/financeiro) aberta */
     const at = a.querySelector('.sidebar-nav-btn.active'); if(at && at.style.display === 'none'){ const p = [...a.querySelectorAll('.sidebar-nav-btn')].find(b => b.style.display !== 'none' && b.id !== 'sidebarBtnOSGeral'); if(p) p.click(); } });
 }
+/* ERP 16/12 (Júlio): a aba Clientes saiu — os clientes são os do cadastro do ERP (Telemarketing CRM) */
+(function(){ const st = document.createElement('style'); st.textContent = '#tabBtnClientes,#sidebarBtnClientes,#bottomNavBtnClientes{display:none!important}'; document.head.appendChild(st); })();
+const ERP_MSG_CLI = "Este cliente não está no cadastro do ERP.\n\nDigite o nome e escolha na lista (os do cadastro aparecem em \"Do cadastro (CRM)\"). Cliente novo é cadastrado antes no Administrativo → Telemarketing CRM.";
 setInterval(erpAplicarAbas, 1000);
 ['sidebarBtnOSGeral', 'bottomNavBtnOSGeral'].forEach(id => { const b = document.getElementById(id); if(b) b.addEventListener('click', () => { try{ if(id.startsWith('bottom') && typeof toggleBottomNavSheet === 'function') toggleBottomNavSheet(false); window.top.__erpAbrirTela('os_cigam'); }catch(e){ console.error(e); } }); });
 /* ERP: o setor escolhido no ERP (Técnico, Oficina…) não está liberado para a pessoa aqui no app → aviso, sem abrir outro perfil */
@@ -22434,7 +22442,6 @@ const ABAS_GESTOR = [
   { id: 'manutencoes',   label: 'Manutenções',        botoes: ['tabBtnManutencoes', 'sidebarBtnManutencoes', 'bottomNavBtnManutencoes'] },
   { id: 'os',            label: 'Cadastros e OS',     botoes: ['tabBtnOS', 'sidebarBtnOS', 'bottomNavBtnOS'] },
   { id: 'ordens',        label: 'Relatórios de ordens de serviço',  botoes: ['sidebarBtnOrdens', 'bottomNavBtnOrdens'] },   // Fase 74
-  { id: 'clientes',      label: 'Clientes',           botoes: ['tabBtnClientes', 'sidebarBtnClientes', 'bottomNavBtnClientes'] },
   { id: 'oficinagestor', label: 'Oficina',            botoes: ['sidebarBtnOficinaGestor', 'bottomNavBtnOficinaGestor'] },
   { id: 'obras',         label: 'Obras e Pedidos',    botoes: ['sidebarBtnObras', 'bottomNavBtnObras'] },
   { id: 'orcamentos',    label: 'Orçamentos Solicitados',         botoes: ['sidebarBtnOrcamentos', 'bottomNavBtnOrcamentos'] },
@@ -30782,7 +30789,8 @@ function aprovarContratoManut(d, regs, cli, salvar, fechar){
       if(!regEx){ if(!v.empresa) return 'Escolha a empresa (Equiper ou Eqp).'; if(!(v.valor > 0)) return 'Informe a mensalidade.'; dia = parseInt(v.diaVenc, 10); if(!(dia >= 1 && dia <= 31)) return 'Dia do vencimento: de 1 a 31.'; if(!v.inicio) return 'Informe o primeiro vencimento.'; }
       if(!mcEx && !v.base) return 'Informe a data de partida das visitas.';
       const feito = [], falhou = []; const agora = new Date().toISOString(); let cl = cliEx;
-      try{ if(!cl){ clients.push({ id: Date.now() + Math.floor(Math.random() * 1000000), name: nome, address: d.endereco || '', contato: d.contato || '', fone: d.fone || '' }); await saveClients(true); cl = clientePorNome(nome); feito.push('cadastrado em Clientes'); }
+      try{ if(!cl && typeof erpSb === 'function' && erpSb()){ falhou.push('cliente (não está no cadastro do ERP: cadastre no Telemarketing CRM)'); }   // ERP 16/12 (Júlio): não existe mais cliente só do app
+        else if(!cl){ clients.push({ id: Date.now() + Math.floor(Math.random() * 1000000), name: nome, address: d.endereco || '', contato: d.contato || '', fone: d.fone || '' }); await saveClients(true); cl = clientePorNome(nome); feito.push('cadastrado em Clientes'); }
         else if(d.endereco && !cl.address){ cl.address = d.endereco; await saveClients(true); } }catch(e){ console.error('contrato aprovado: Clientes', e); falhou.push('Clientes'); }
       const nomeCad = cl ? cl.name : nome;
       try{ if(mcCort){ const atual = maintenanceContracts.find(x => String(x.id) === String(mcCort.id)); if(atual && atual.cortesia){ atual.cortesia = ordenarChaves(Object.assign({}, atual.cortesia, { decisao: 'aprovado', decididoEm: hojeStr(), decididoPor: quem() || undefined })); if(Number(v.visitas)) atual.intervalMonths = Number(v.visitas); await saveMaintenanceContracts(true); feito.push('cortesia pós-obra encerrada (cliente no controle de visitas)'); } } }catch(e){ console.error('contrato aprovado: cortesia', e); falhou.push('controle de visitas'); }   /* Fase 47 */
