@@ -2680,7 +2680,8 @@ window.__ponteCfg={sobDemanda:true,guardaNoAparelho:true,tabela:'app_servicos_no
   .os-ps{ display:flex; gap:6px; align-items:baseline; line-height:1.35; white-space:pre-line; } .os-ps + .os-ps{ margin-top:3px; }
   .os-ps-k{ flex:none; font-size:10.5px; font-weight:700; letter-spacing:.4px; text-transform:uppercase; color:var(--text-dim); min-width:60px; } .os-ps-vazio{ color:var(--text-dim); font-weight:400; }
   .os-origem{ font-size:11px; font-weight:700; padding:2px 8px; border-radius:999px; background:var(--panel-2); color:var(--text-dim); white-space:nowrap; }
-  @media (max-width:600px){ .os-linhas td:nth-child(4){ display:none; } }
+  @media (max-width:600px){ .os-linhas td:nth-child(4){ display:none; } .os-linhas.com-t td:nth-child(4){ display:table-cell; } }   /* ERP 17/12: nas tabelas de comissão a 4ª coluna não some */
+  .com-rolar{ overflow-x:auto; }
   .os-acoes{ display:flex; gap:8px; flex-wrap:wrap; margin-top:8px; }
   .os-linhas-click tr{ cursor:pointer; } .os-linhas-click tr:hover td{ background:var(--panel-2); }
   /* ===== Financeiro → Ordens de serviço ===== */
@@ -16142,6 +16143,7 @@ function ord77Ouvir(){
 function ord74Desenhar(){
   const box = document.getElementById('tabOrdens'); if(!box) return;
   if(box.dataset.ord74 !== '1') ord74Montar(box);
+  if(window.OS_API && OS_API.botaoComissao) OS_API.botaoComissao(box);   // ERP 17/12: relatório de comissão
   ord77Ouvir(); ord78CarregarQuadros();   // Fase 78
   if(!ord74.de && !ord74.ate && ord74.atalho === 'mes'){ const p = ord74Periodo('mes'); ord74.de = p.de; ord74.ate = p.ate; }
   const todas = ord77Todas();
@@ -27584,12 +27586,118 @@ function registrar(numero, item){
   os.itens[k] = linha; os.itens = Object.assign({}, os.itens);     // objeto novo: o diff por campo detecta a mudança
   return { os, aviso };
 }
+/* ===== ERP 17/12 (Júlio): a OS nasce no ERP. O número continua a numeração do CIGAM (função os_proximo_numero, script 156);
+   a atividade vira OS nova ou entra numa OS que já existe; comissão digitada à mão por técnico em cada linha da OS. ===== */
+function temErp(){ try{ return typeof erpSb === 'function' && !!erpSb(); }catch(e){ return false; } }
+function numErpHtml(){
+  if(!temErp()) return '';
+  return `<div class="os-dec-btns os-num-erp" style="margin:-4px 0 12px;"><button type="button" class="os-dec-b" data-os-gerar title="Cria uma ordem de serviço nova, com o próximo número do ERP">＋ Nova OS (gerar número)</button><button type="button" class="os-dec-b" data-os-juntar title="Coloca esta atividade numa ordem de serviço que já existe deste cliente">🔗 Juntar a uma OS existente</button></div><div class="os-num-lista" data-os-juntar-lista style="display:none; margin:-4px 0 12px;"></div>`;
+}
+function campoNumero(card){ return card ? card.querySelector('[data-osnumero],[data-qd-osnumero],[data-osof-numero]') : null; }
+function porNoCampo(card, numero){ const i = campoNumero(card); if(!i) return; i.value = String(numero); i.dispatchEvent(new Event('input', { bubbles: true })); i.dispatchEvent(new Event('change', { bubbles: true })); }
+async function gerarNumero(bt){
+  const card = bt.closest('.os-row'); const i = campoNumero(card); if(!i) return;
+  if(i.value.trim() && !confirm('Este cartão já tem o número ' + i.value.trim() + '. Gerar um número novo no lugar?')) return;
+  bt.disabled = true;
+  try{ const r = await erpSb().rpc('os_proximo_numero'); if(r.error) throw r.error; if(r.data == null) throw new Error('sem número'); porNoCampo(card, r.data); }
+  catch(e){ console.error('os: gerar número', e); alert('⚠️ Não foi possível gerar o número da OS: ' + ((e && e.message) || 'verifique sua internet') + '. Tente de novo.'); }
+  bt.disabled = false;
+}
+function abertasDoCliente(nome){
+  const k = typeof normalizedClientKey === 'function' ? normalizedClientKey(typeof stripPreventivaPrefix === 'function' ? stripPreventivaPrefix(nome || '') : (nome || '')) : String(nome || '').toLowerCase();
+  if(!k) return [];
+  return todas().filter(o => { const liq = o.status === 'cobrar' && o.fin && (o.fin.status === 'cobrada' || o.fin.status === 'agendado' || o.fin.status === 'recebida'); const ko = normalizedClientKey(o.cliente || ''); return !liq && ko && (ko === k || ko.includes(k) || k.includes(ko)); })
+    .sort((a, b) => String(b.criadoEm).localeCompare(String(a.criadoEm))).slice(0, 12);
+}
+async function mostrarJuntar(bt){
+  const card = bt.closest('.os-row'); const box = card && card.querySelector('[data-os-juntar-lista]'); if(!box) return;
+  if(box.style.display !== 'none'){ box.style.display = 'none'; return; }
+  await garantirCarregado();
+  const cli = card.querySelector('.os-client'); const l = abertasDoCliente(cli ? cli.textContent : '');
+  box.innerHTML = l.length ? '<div class="os-meta" style="margin-bottom:6px;">Ordens de serviço em aberto deste cliente (toque para usar o número):</div>' + l.map(o => `<button type="button" class="btn-ghost" data-os-usar="${esc(o.numero)}" style="display:block; width:100%; text-align:left; margin-bottom:6px;">OS ${esc(o.numero)} — ${esc(o.cliente)} · ${esc(ROT_STATUS[o.status] || o.status)} · ${itensDe(o).length} linha(s) · criada em ${esc(fmtD(String(o.criadoEm || '').slice(0, 10)))}</button>`).join('')
+    : '<div class="os-meta">Nenhuma ordem de serviço em aberto deste cliente. Use "Nova OS" ou digite o número.</div>';
+  box.style.display = '';
+}
+if(!window._osNumErpLigado){
+  window._osNumErpLigado = true;
+  document.addEventListener('click', (e) => {
+    const g = e.target.closest('[data-os-gerar]'); if(g){ gerarNumero(g); return; }
+    const j = e.target.closest('[data-os-juntar]'); if(j){ mostrarJuntar(j); return; }
+    const u = e.target.closest('[data-os-usar]'); if(u){ const card = u.closest('.os-row'); porNoCampo(card, u.dataset.osUsar); const b = u.closest('[data-os-juntar-lista]'); if(b) b.style.display = 'none'; }
+  });
+}
+// ---------- comissão: valor digitado à mão, por técnico, em cada linha da OS; só conta quando está ATIVA ----------
+function comLista(l){ return (Array.isArray(l && l.comissoes) ? l.comissoes : Object.values((l && l.comissoes) || {})).filter(Boolean); }
+function comHtml(os, linhas){
+  if(!temErp()) return '';
+  const ls = linhas.filter(l => (l.tecnicos || []).length); if(!ls.length) return '';
+  const tem = ls.some(l => comLista(l).length);
+  return `<details class="os-com" ${tem ? 'open' : ''} style="margin-top:10px;"><summary style="cursor:pointer; font-weight:600;">💰 Comissão dos técnicos</summary><div class="com-rolar"><table class="os-linhas com-t"><tbody>${ls.map(l => l.tecnicos.map(t => { const c = comLista(l).find(x => x.tecnico === t) || {}; const k = esc(os.id + '|' + l.origem + '_' + l.refId + '|' + t);
+    return `<tr><td class="mono">${esc(fmtD(l.data) || '—')}</td><td>${esc(t)}</td><td><input type="text" inputmode="decimal" data-com-valor="${k}" value="${c.valor != null && c.valor !== '' ? esc(Number(c.valor).toFixed(2).replace('.', ',')) : ''}" placeholder="R$ 0,00" autocomplete="off" style="max-width:130px;"></td><td><label style="display:inline-flex; align-items:center; gap:6px; white-space:nowrap;"><input type="checkbox" data-com-ativa="${k}" ${c.ativo ? 'checked' : ''}> Comissão ativa</label></td></tr>`; }).join('')).join('')}</tbody></table></div><div class="os-meta">Só as comissões marcadas como ativas entram no Relatório de comissão.</div></details>`;
+}
+async function comGravar(k, campos){
+  const p = String(k).split('|'); const os = store.items.find(o => o && o.id === p[0]); const lk = p[1], tec = p.slice(2).join('|');
+  if(!os || !os.itens || !os.itens[lk]) return;
+  const l = Object.assign({}, os.itens[lk]); const lista = comLista(l).map(c => Object.assign({}, c));
+  let c = lista.find(x => x.tecnico === tec); if(!c){ c = { tecnico: tec, valor: null, ativo: false }; lista.push(c); }
+  Object.assign(c, campos);
+  if(c.ativo && !(Number(c.valor) > 0)){ c.ativo = false; alert('Digite o valor da comissão antes de ativar.'); }
+  c.em = new Date().toISOString(); c.por = quem() || null;
+  l.comissoes = lista; os.itens = Object.assign({}, os.itens, { [lk]: l });
+  hist(os, 'Comissão de ' + tec + ': ' + (c.valor != null ? Number(c.valor).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }) : 'sem valor') + (c.ativo ? ' (ativa)' : ' (desligada)'));
+  try{ await store.save(true); }catch(e){ console.error('os: comissão', e); }
+  renderAba();
+}
+if(!window._osComLigado){
+  window._osComLigado = true;
+  document.addEventListener('change', (e) => { const t = e.target; if(!t || !t.dataset) return;
+    if(t.dataset.comValor !== undefined){ const v = valorNum(t.value); comGravar(t.dataset.comValor, { valor: v == null ? null : Math.round(v * 100) / 100 }); }
+    else if(t.dataset.comAtiva !== undefined) comGravar(t.dataset.comAtiva, { ativo: !!t.checked }); });
+}
+// ---------- relatório de comissão: período livre e técnico; soma só as comissões ativas (data = dia da atividade) ----------
+const comF = { de: '', ate: '', tec: '' };
+function comLinhas(){
+  const r = [];
+  todas().forEach(o => itensDe(o).forEach(l => comLista(l).forEach(c => { if(!c.ativo || !(Number(c.valor) > 0)) return; const d = String(l.data || '').slice(0, 10);
+    if(comF.de && d < comF.de) return; if(comF.ate && d > comF.ate) return; if(comF.tec && c.tecnico !== comF.tec) return;
+    r.push({ data: d, os: o.numero, cliente: l.cliente || o.cliente || '', servico: l.descricao || '', tecnico: c.tecnico, valor: Number(c.valor) }); })));
+  return r.sort((a, b) => a.tecnico.localeCompare(b.tecnico, 'pt-BR') || a.data.localeCompare(b.data));
+}
+function comRender(ov){
+  const brl = (x) => Number(x).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+  const tecs = [...new Set(todas().flatMap(o => itensDe(o).flatMap(l => (l.tecnicos || []).concat(comLista(l).map(c => c.tecnico)))))].filter(Boolean).sort((a, b) => a.localeCompare(b, 'pt-BR'));
+  const ls = comLinhas(); const porTec = {}; ls.forEach(x => { porTec[x.tecnico] = (porTec[x.tecnico] || 0) + x.valor; }); const total = ls.reduce((n, x) => n + x.valor, 0);
+  ov.querySelector('[data-com-corpo]').innerHTML = `<div class="fin-filtros" style="padding:0 0 12px;"><label>De <input type="date" id="comDe" value="${esc(comF.de)}"></label><label>até <input type="date" id="comAte" value="${esc(comF.ate)}"></label>
+      <select id="comTec"><option value="">Todos os técnicos</option>${tecs.map(t => `<option value="${esc(t)}" ${comF.tec === t ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select><button type="button" class="btn-ghost" id="comCsv">⤓ Excel (CSV)</button></div>
+    ${Object.keys(porTec).length ? `<table class="os-linhas" id="comTotais"><tbody>${Object.keys(porTec).sort((a, b) => a.localeCompare(b, 'pt-BR')).map(t => `<tr><td><b>${esc(t)}</b></td><td class="mono" style="text-align:right;"><b>${esc(brl(porTec[t]))}</b></td></tr>`).join('')}<tr><td>Total do período</td><td class="mono" style="text-align:right;"><b>${esc(brl(total))}</b></td></tr></tbody></table>` : ''}
+    ${ls.length ? `<div class="com-rolar"><table class="os-linhas com-t" id="comDetalhe" style="margin-top:12px;"><thead><tr><th>Data</th><th>OS</th><th>Cliente</th><th>Serviço</th><th>Técnico</th><th style="text-align:right;">Comissão</th></tr></thead><tbody>${ls.map(x => `<tr><td class="mono">${esc(fmtD(x.data) || '—')}</td><td class="mono">${esc(x.os)}</td><td>${esc(x.cliente)}</td><td>${esc(String(x.servico).slice(0, 90))}</td><td>${esc(x.tecnico)}</td><td class="mono" style="text-align:right;">${esc(brl(x.valor))}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty-state">Nenhuma comissão ativa neste período. A comissão é lançada em Cadastros e OS, dentro da ordem de serviço.</div>'}`;
+}
+function comCsv(){
+  const linhas = [['Data', 'OS', 'Cliente', 'Servico', 'Tecnico', 'Comissao']].concat(comLinhas().map(x => [fmtD(x.data), x.os, x.cliente, x.servico, x.tecnico, x.valor.toFixed(2).replace('.', ',')]));
+  const texto = '\uFEFF' + linhas.map(r => r.map(c => '"' + String(c == null ? '' : c).replace(/"/g, '""') + '"').join(';')).join('\r\n');
+  const blob = new Blob([texto], { type: 'text/csv;charset=utf-8' }); const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = 'relatorio-comissao.csv'; a.style.display = 'none'; document.body.appendChild(a); a.click(); setTimeout(() => { try{ a.remove(); URL.revokeObjectURL(url); }catch(e){} }, 3000);
+}
+async function abrirComissao(){
+  await garantirCarregado();
+  if(!comF.de && !comF.ate){ const h = new Date(); const iso = (d) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); comF.de = iso(new Date(h.getFullYear(), h.getMonth(), 1)); comF.ate = iso(new Date(h.getFullYear(), h.getMonth() + 1, 0)); }
+  const ov = document.createElement('div'); ov.className = 'overlay open'; ov.id = 'comOverlay'; ov.style.zIndex = 100000;
+  ov.innerHTML = '<div class="modal" style="max-width:920px; width:96%; max-height:90vh; overflow:auto;"><div style="display:flex; justify-content:space-between; align-items:center; gap:12px; margin-bottom:10px;"><h3 style="margin:0;">Relatório de comissão</h3><button type="button" class="btn-ghost" data-com-fechar>✕ Fechar</button></div><div data-com-corpo></div></div>';
+  document.body.appendChild(ov); comRender(ov);
+  ov.addEventListener('change', (e) => { const m = { comDe: 'de', comAte: 'ate', comTec: 'tec' }; if(m[e.target.id]){ comF[m[e.target.id]] = e.target.value; comRender(ov); } });
+  ov.addEventListener('click', (e) => { if(e.target === ov || e.target.closest('[data-com-fechar]')) ov.remove(); else if(e.target.id === 'comCsv') comCsv(); });
+}
+function botaoComissao(box){
+  if(!temErp() || !box || box.querySelector('[data-com-abrir]')) return;
+  const d = document.createElement('div'); d.style.cssText = 'display:flex; justify-content:flex-end; padding:10px 20px 0;';
+  d.innerHTML = '<button type="button" class="btn-ghost" data-com-abrir>💰 Relatório de comissão</button>'; box.insertBefore(d, box.firstChild);
+  d.firstChild.addEventListener('click', () => abrirComissao());
+}
 // ---------- escolha Cobrar / Não cobrar dentro de cada card (atividades, quadros e Oficina) ----------
 const decRasc = {};     // chave do card → { tipo:'cobrar'|'nao_cobrar', valor:'', motivo:'' } (rascunho; sobrevive às atualizações em tempo real)
 function valorNum(t){ const x = String(t == null ? '' : t).trim().replace(/[R$\s]/g, ''); if(!x) return null; const n = Number(x.indexOf(',') >= 0 ? x.replace(/\./g, '').replace(',', '.') : x); return isFinite(n) && n > 0 ? Math.round(n * 100) / 100 : null; }
 function decHtml(k){
   const d = decRasc[k] || {};
-  return `<div class="field os-dec" data-dec-box="${esc(k)}"><label>Cobrança</label>
+  return `${numErpHtml()}<div class="field os-dec" data-dec-box="${esc(k)}"><label>Cobrança</label>
     <div class="os-dec-btns"><button type="button" class="os-dec-b ${d.tipo === 'cobrar' ? 'on-cobrar' : ''}" data-dec="cobrar" data-dec-k="${esc(k)}">💲 Cobrar</button><button type="button" class="os-dec-b ${d.tipo === 'nao_cobrar' ? 'on-nao' : ''}" data-dec="nao_cobrar" data-dec-k="${esc(k)}">🚫 Não cobrar</button></div>
     <div class="os-dec-btns" style="margin-top:8px;"><button type="button" class="os-dec-b ${d.tipo === 'aguardando' ? 'on-ag' : ''}" data-dec="aguardando" data-dec-k="${esc(k)}" title="O trabalho desta OS ainda não terminou: o registro vai para a aba OS aguardando">⏳ Não finalizado</button></div>
     <div class="os-dec-extra" data-dec-valor-wrap style="display:${d.tipo === 'cobrar' ? '' : 'none'};"><label>Valor a cobrar</label><input type="text" inputmode="decimal" data-dec-valor="${esc(k)}" value="${esc(d.valor || '')}" placeholder="R$ 0,00" autocomplete="off"></div>
@@ -27751,6 +27859,7 @@ function cartao(os){
     <div class="os-row-top"><div><div class="os-client">OS ${esc(os.numero)} — ${esc(os.cliente)}</div><div class="os-meta">${linhas.length} ${linhas.length === 1 ? 'linha' : 'linhas'}${os.complementoEm ? ' · ⚠ recebeu atividade depois de cobrada' : ''}</div>${quemDecidiu}</div>${chip}</div>
     ${acoes ? `<div class="os-acoes">${acoes}</div>` : ''}
     <table class="os-linhas os-linhas-click"><tbody>${linhas.map(l => `<tr class="${l.complemento ? 'os-compl' : ''}" data-os-linha="${esc(l.origem)}:${esc(l.refId)}" title="Abrir os detalhes"><td class="mono">${esc(fmtD(l.data) || '—')}</td><td>${(() => { const ps = problemaSolucao(l); return l.origem === 'atividade' ? `<div class="os-ps"><span class="os-ps-k">Problema</span>${ps.problema ? esc(ps.problema) : '<i class="os-ps-vazio">sem descrição</i>'}</div><div class="os-ps"><span class="os-ps-k">Solução</span>${ps.solucao ? esc(ps.solucao) : '<i class="os-ps-vazio">técnico não registrou observação</i>'}</div>` : esc(l.descricao); })()}${l.clienteDiferente ? ' <span class="prv-chip amber">cliente: ' + esc(l.cliente) + '</span>' : ''}${l.complemento ? ' <span class="prv-chip amber">complemento</span>' : ''}</td><td>${esc(l.tecnicos.join(' e ') || '—')}</td><td class="mono">${l.inicio ? esc(l.inicio) + (l.fim ? '–' + esc(l.fim) : '') : ''}</td><td><span class="os-origem">${l.origem === 'atividade' ? 'Agenda' : l.origem === 'quadro' ? 'Quadro' : 'Oficina'}</span></td></tr>`).join('')}</tbody></table>
+    ${comHtml(os, linhas)}
   </div>`;
 }
 // Apagar OS: só o Gestor, em duas etapas (confirmação + digitar o número da OS). Remove do Firebase; as atividades/quadros/equipamentos ligados continuam existindo.
@@ -27799,7 +27908,7 @@ function renderAba(){
   const barraAbas = `<div class="os-abas" role="tablist">${ABAS_DEC.map(([k, nome, c]) => `<button type="button" role="tab" aria-selected="${abaDecisao === k}" class="os-aba ${abaDecisao === k ? 'on' : ''}" data-os-act="aba" data-aba="${k}">${nome}<span class="os-aba-n">${c}</span></button>`).join('')}</div>`;
   const sec = (st, aberto) => { const l = lista.filter(o => o.status === st).sort((a, b) => String(b.criadoEm).localeCompare(String(a.criadoEm))); if(!l.length) return ''; return `<details ${aberto ? 'open' : ''} class="os-secao"><summary>${esc(ROT_STATUS[st])} (${l.length})</summary>${l.map(cartao).join('')}</details>`; };
   const foco = document.activeElement; const focoBusca = foco && foco.id === 'osDecisaoBusca'; const caret = focoBusca ? foco.selectionStart : null;
-  box.innerHTML = `<div class="prv-linha" style="margin:0 0 10px; align-items:center;"><div class="search-clear-wrap" style="flex:1; min-width:220px; max-width:460px;"><input type="search" id="osDecisaoBusca" placeholder="Buscar por cliente, número da OS, descrição ou técnico…" value="${esc(buscaDecisao)}" autocomplete="off"><button type="button" class="search-clear-btn" data-os-act="limpar-busca">✕</button></div>${termo ? `<span class="prv-hint" style="margin:0; font-size:12px;">${lista.length ? lista.length + (lista.length === 1 ? ' OS encontrada' : ' OS encontradas') : 'Nenhuma OS encontrada'}</span>` : ''}</div>
+  box.innerHTML = `<div class="prv-linha" style="margin:0 0 10px; align-items:center;"><div class="search-clear-wrap" style="flex:1; min-width:220px; max-width:460px;"><input type="search" id="osDecisaoBusca" placeholder="Buscar por cliente, número da OS, descrição ou técnico…" value="${esc(buscaDecisao)}" autocomplete="off"><button type="button" class="search-clear-btn" data-os-act="limpar-busca">✕</button></div>${temErp() ? '<button type="button" class="btn-ghost" data-os-act="comissao">💰 Relatório de comissão</button>' : ''}${termo ? `<span class="prv-hint" style="margin:0; font-size:12px;">${lista.length ? lista.length + (lista.length === 1 ? ' OS encontrada' : ' OS encontradas') : 'Nenhuma OS encontrada'}</span>` : ''}</div>
 `
     + (!carregado ? '<div class="empty-state">Carregando…</div>' : (lista.length ? ((sec('aguardando', true) + sec('decidir', true) + (termo ? sec('cobrar', true) + sec('nao_cobrar', true) : '')) || '<div class="empty-state">' + (termo ? 'Nenhuma OS com esse texto.' : 'Nenhum registro não finalizado. Quando uma atividade for marcada como "Não finalizado" em Aguardando cadastro de OS, ela aparece aqui. Para achar (ou apagar) qualquer OS, inclusive as que já estão no Financeiro, busque pelo número ou cliente.') + '</div>') : (termo ? '<div class="empty-state">Nenhuma OS com esse texto.</div>' : '<div class="empty-state">Nenhuma OS registrada ainda. Cadastre uma OS numa atividade e ela aparece aqui.</div>')));
   if(focoBusca){ const b = document.getElementById('osDecisaoBusca'); if(b){ b.focus(); try{ b.setSelectionRange(caret, caret); }catch(e){} } }
@@ -27808,7 +27917,7 @@ function renderAba(){
     box.addEventListener('keydown', (e) => { if(e.target.id === 'osDecisaoBusca' && e.key === 'Escape'){ buscaDecisao = ''; renderAba(); } });
     box.addEventListener('click', (e) => {
       const b = e.target.closest('[data-os-act]');
-      if(b){ const a = b.dataset.osAct; if(a === 'aba'){ abaDecisao = b.dataset.aba; try{ localStorage.setItem('osAbaDecisao', abaDecisao); }catch(_){} renderAba(); } else if(a === 'migrar') abrirMigracao(); else if(a === 'apagar') apagarOs(b.dataset.id); else if(a === 'cobrar') decidir(b.dataset.id, 'cobrar'); else if(a === 'aguardar') decidir(b.dataset.id, 'aguardando'); else if(a === 'voltar') decidir(b.dataset.id, 'decidir'); else if(a === 'nao-cobrar') abrirNaoCobrar(b.dataset.id); else if(a === 'limpar-busca'){ buscaDecisao = ''; renderAba(); const i = document.getElementById('osDecisaoBusca'); if(i) i.focus(); } return; }
+      if(b){ const a = b.dataset.osAct; if(a === 'aba'){ abaDecisao = b.dataset.aba; try{ localStorage.setItem('osAbaDecisao', abaDecisao); }catch(_){} renderAba(); } else if(a === 'migrar') abrirMigracao(); else if(a === 'comissao') abrirComissao(); else if(a === 'apagar') apagarOs(b.dataset.id); else if(a === 'cobrar') decidir(b.dataset.id, 'cobrar'); else if(a === 'aguardar') decidir(b.dataset.id, 'aguardando'); else if(a === 'voltar') decidir(b.dataset.id, 'decidir'); else if(a === 'nao-cobrar') abrirNaoCobrar(b.dataset.id); else if(a === 'limpar-busca'){ buscaDecisao = ''; renderAba(); const i = document.getElementById('osDecisaoBusca'); if(i) i.focus(); } return; }
       const tr = e.target.closest('[data-os-linha]'); if(tr) abrirLinha(tr.dataset.osLinha);
     }); }
 }
@@ -27880,7 +27989,7 @@ function abrirNaoCobrar(id){
   ov.classList.add('open');
 }
 function iniciar(){ garantirCarregado().then(renderAba).catch(e => console.error('os: falha ao carregar', e)); }
-window.OS_API = { preAba, decHtml, decisaoDe, pedidoDe, decValida, decLimpar, atualizarTodos, iniciar, renderAba, decidir, abrirMigracao, store, hist, itensDe, fmtD, fmtDH, registrarEGravar, linhaDeAtividade, linhaDeQuadro, linhaDeEquipamento, planoMigracao, executarMigracao, normalizarNumero, chaveDe, porNumero, todas, MOTIVOS, garantirCarregado, atualizarTelas };
+window.OS_API = { abrirComissao, botaoComissao, comLinhas, preAba, decHtml, decisaoDe, pedidoDe, decValida, decLimpar, atualizarTodos, iniciar, renderAba, decidir, abrirMigracao, store, hist, itensDe, fmtD, fmtDH, registrarEGravar, linhaDeAtividade, linhaDeQuadro, linhaDeEquipamento, planoMigracao, executarMigracao, normalizarNumero, chaveDe, porNumero, todas, MOTIVOS, garantirCarregado, atualizarTelas };
 })();
 
 
