@@ -257,6 +257,21 @@ label.campo{display:flex;flex-direction:column;gap:5px;font-size:14px;font-weigh
 .quadro .d{font-family:var(--cond);font-weight:700;font-size:19px}
 .quadro .falha{color:var(--vermelho)}
 .rolar{overflow-x:auto}
+/* 18/12: opções de equipamento do orçamento auxiliado dentro da Hidráulica (pressurização, aquecimento, recalque, drenagem, sauna) */
+.hx-opc{display:flex;gap:12px;align-items:center;padding:10px 12px;border:1px solid var(--cinza-2);border-radius:4px;margin:6px 0;cursor:pointer;background:var(--branco)}
+.hx-opc.on{border-color:var(--preto);box-shadow:0 0 0 1px var(--preto)}
+.hx-opc.nao{opacity:.62}
+.hx-opc input{width:auto;margin:0;flex:none;accent-color:var(--preto)}
+.hx-opc .t{flex:1;min-width:0}
+.hx-opc small{display:block;color:var(--cinza-4);font-size:13px;font-weight:400}
+.hx-opc .r{text-align:right;font-size:14px;white-space:nowrap}
+.hx-opc .ok{color:#15803d}.hx-opc .falha{color:var(--vermelho)}
+.hx-tag{display:inline-block;background:#15803d;color:#fff;border-radius:3px;font-size:12px;padding:1px 7px;margin-left:6px;font-weight:600;vertical-align:1px}
+.hx-aviso{color:#b45309;font-size:14px;margin:8px 0}
+.hx-sau{margin-top:16px}
+.hx-sau-lin{display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;margin:4px 0}
+.hx-sau-lin label.campo{width:140px;flex:none}
+.hx-sau-r{font-variant-numeric:tabular-nums;font-weight:600;padding-bottom:12px;min-width:84px}
 
 details.catalogo{margin-top:30px;border-top:1px solid var(--cinza-2);padding-top:18px}
 details.catalogo summary{cursor:pointer;font-family:var(--cond);font-weight:700;font-size:22px}
@@ -14014,29 +14029,122 @@ function ligarResp(){
    As contas são as mesmas do orçamento auxiliado (planilha de boiler da Equiper, vazão dos banhos, tempo de abastecimento, volume da sauna);
    a escolha do modelo fica no Express (ele conhece preços e curvas) e aqui vale o equipamento listado, que pode ser editado.
    ===================================================================== */
+const hxTemB = e => num(e.vol)>0 || e.exist==="sim";   // 18/12: campos do boiler só aparecem com boiler
 const HX_SEL = {
-  apoio: [["gas","Aquecedor a gás"],["resist","Resistência elétrica"],["nenhum","Sem apoio"]],
+  apoio: [["gas","Aquecedor a gás"],["resist","Só resistência elétrica (sem gás)"],["nenhum","Sem apoio"]],
   gas: [["GN","GN (gás natural)"],["GLP","GLP"]],
   pos: [["Vertical","Vertical"],["Horizontal","Horizontal"]],
   tipoRc: [["Fora da caixa","Fora da caixa"],["Submersa","Submersa"]],
   fase: [["","—"],["Mono","Monofásica"],["Trif","Trifásica"],["Todas","Indiferente"]],
   tipoSa: [["Vapor","Vapor"],["Seca","Seca"]],
-  regiao: [["Quente","Quente"],["Fria","Fria"]]
+  regiao: [["Quente","Quente"],["Fria","Fria"]],
+  modoSa: [["medidas","Largura × comprimento"],["area","Área do piso"],["volume","Volume direto"]],
+  res: [["","Sem resistência"]]   // 18/12: preenchida com as resistências da Configuração do Express (window.top.__erpAuxDim)
 };
 const HX_MOD = {
   prs: {t:"Pressurização", sub:"Bombas de pressurização pela vazão dos banhos ao mesmo tempo e pela pressão desejada.", doc:"MC-PRS",
     campos:[["banhos","Banhos ao mesmo tempo",""],["vz","Vazão por banho","L/min"],["p","Pressão desejada","bar"]]},
   aqc: {t:"Aquecimento", sub:"Água quente dos banhos: boiler (volume, quantos banhos atende), apoio a gás ou elétrico, solar e recirculação — contas da planilha de dimensionamento de boiler da Equiper.", doc:"MC-AQC",
     campos:[["banhos","Banhos ao mesmo tempo",""],["vz","Vazão por banho","L/min"],["tempo","Tempo de banho","min"],["taf","Água fria","°C"],["taq","Água quente armazenada","°C"],["tmix","Temperatura do banho","°C"],
-      ["vol","Volume de cada boiler (0 = sem boiler)","L"],["qb","Quantidade de boilers",""],["pos","Posição do boiler","","pos"],["apoio","Apoio","","apoio"],["gas","Gás","","gas"],["solar","Coletores solares","un."],["recirc","Recirculação","","sn"]]},
+      ["gas","Gás","","gas"],["ar","Alto rendimento (só Rinnai C40)","","sn"],["vol","Volume de cada boiler (0 = sem boiler)","L"],["exist","O cliente já tem o boiler","","sn"],
+      ["exVol","Volume do boiler do cliente","L","",e=>e.exist==="sim"],["qb","Quantidade de boilers","","",e=>hxTemB(e) && e.exist!=="sim"],["pos","Posição do boiler","","pos",hxTemB],["apoio","Apoio","","apoio",hxTemB],
+      ["res","Resistência elétrica","","res",hxTemB],["nRes","Quantas resistências","","",e=>hxTemB(e) && !!e.res],["solar","Coletores solares","un.","",hxTemB],["recirc","Recirculação","","sn",hxTemB]]},
   rcl: {t:"Recalque", sub:"Bombas de recalque pela vazão e pela altura manométrica; com o volume da caixa, o tempo de abastecimento.", doc:"MC-REC",
-    campos:[["q","Vazão","m³/h"],["h","Altura manométrica","m"],["n","Bombas (com reserva)",""],["cx","Volume da caixa a encher","L"],["tipo","Instalação","","tipoRc"],["fase","Alimentação","","fase"]]},
+    campos:[["q","Vazão","m³/h"],["h","Altura manométrica","m"],["n","Bombas (com reserva)",""],["cx","Volume da caixa a encher","L"],["tipo","Instalação","","tipoRc"],["fase","Alimentação","","fase"],["quadro","Quadro de comando","","sn"]]},
   drn: {t:"Drenagem", sub:"Bombas de drenagem pela vazão e pela altura manométrica.", doc:"MC-DRN",
     campos:[["q","Vazão","m³/h"],["h","Altura manométrica","m"],["n","Bombas (com reserva)",""],["fase","Alimentação","","fase"]]},
   sau: {t:"Sauna", sub:"Volume da sauna e o gerador (vapor ou seca) que atende esse volume na região.", doc:"MC-SAU",
-    campos:[["tipo","Tipo","","tipoSa"],["regiao","Região","","regiao"],["larg","Largura","m"],["comp","Comprimento","m"],["alt","Altura","m"],["vol","Volume (se já calculado)","m³"]]}
+    campos:[["tipo","Tipo","","tipoSa"],["regiao","Região","","regiao"],["modo","Medidas da sala","","modoSa"],
+      ["larg","Largura","m","",e=>sauModo(e)==="medidas"],["comp","Comprimento","m","",e=>sauModo(e)==="medidas"],["area","Área do piso","m²","",e=>sauModo(e)==="area"],
+      ["alt","Altura","m","",e=>sauModo(e)!=="volume"],["vol","Volume da sala","m³","",e=>sauModo(e)==="volume"]]}
 };
 const HX_ORDEM = ["prs","aqc","rcl","drn","sau"];
+/* 18/12 (Júlio: "fizemos um dimensionamento bem completo no orçamento express auxiliado… preciso que o dimensionamento completo que fizemos fique
+   também em projetos, ex. o da sauna… em projetos não precisa ter nada de orçamento, só para decidir qual vai ser o equipamento").
+   As opções vêm do ERP (window.top.__erpAuxDim, mod/44e — as mesmas contas do auxiliado, sem valores): para cada sistema, as opções de
+   equipamento (indicada, atende ou não), a curva da bomba escolhida e os equipamentos de cada opção. Escolher uma opção põe os equipamentos
+   dela na lista (x.op = veio da opção); o que foi acrescentado à mão (x.man) fica. Enquanto a lista só tem itens de opção (ou está vazia), ela
+   acompanha a indicada sozinha; depois que alguém escolhe (ent.selMao), vale a escolha. Lista que veio do orçamento do Express só troca
+   quando alguém escolhe, com confirmação. A sauna tem vidros e bancos como no auxiliado (ent.vidros / ent.bancos, ent.fv = vezes que o vidro soma). */
+const sauModo = e => ["medidas","area","volume"].includes(e.modo) ? e.modo : (num(e.vol)>0 && !(num(e.larg)>0 && num(e.comp)>0) ? "volume" : "medidas");
+const SAU_FLD = {vidros:{medidas:[["c","Largura","m"],["a","Altura","m"]], area:[["ar","Área","m²"]]},
+  bancos:{medidas:[["c","Largura","m"],["l","Comprimento","m"],["h","Altura","m"]], area:[["ar","Área","m²"],["h","Altura","m"]], volume:[["v","Volume","m³"]]}};
+const sauSim = v => v===true || v==="sim";
+const sauVm = e => e.vmodo==="area" ? "area" : "medidas", sauBm = e => ["medidas","area","volume"].includes(e.bmodo) ? e.bmodo : "medidas";
+const sauVidro = (x, md) => md==="area" ? num(x.ar) : num(x.c)*num(x.a);
+const sauBanco = (x, md) => md==="volume" ? num(x.v) : (md==="area" ? num(x.ar) : num(x.c)*num(x.l))*num(x.h);
+function hxSauListas(s){
+  const e = s.ent, fv = num(e.fv) || 2;
+  const bloco = (k, tem, mk, md, rot, sub, modos) => { const on = sauSim(e[tem]), L = Array.isArray(e[k]) ? e[k] : [], nm = k==="vidros" ? "vidro" : "banco";
+    return `<div class="hx-sau"><label class="chave"><input type="checkbox" data-hx-f="${tem}" ${on?"checked":""}> ${rot}</label>
+      ${on ? `<p class="fonte" style="margin:4px 0 8px">${sub}</p>
+        <div class="grade"><label class="campo c3">Como medir<select data-hx-f="${mk}">${modos.map(([a,b])=>`<option value="${a}" ${md===a?"selected":""}>${b}</option>`).join("")}</select></label></div>
+        ${L.map((x, j)=>`<div class="hx-sau-lin">${SAU_FLD[k][md].map(([fk, r, un])=>`<label class="campo">${j ? "" : `${r} (${un})`}<input data-hx-l="${k}" data-hx-li="${j}" data-hx-lk="${fk}" value="${esc(x[fk] ?? "")}" inputmode="decimal" autocomplete="off" aria-label="${r} (${un}) do ${nm} ${j+1}"></label>`).join("")}
+          <span class="hx-sau-r">${k==="vidros" ? fmt(sauVidro(x, md),2) + " m²" : fmt(sauBanco(x, md),2) + " m³"}</span>
+          <button class="x" type="button" data-hx-lrm="${k}:${j}" aria-label="Remover ${nm} ${j+1}" title="Remover ${nm}">×</button></div>`).join("")}
+        <button class="add" type="button" data-hx-ladd="${k}">Acrescentar ${nm}</button>` : ""}</div>`; };
+  return bloco("vidros", "temV", "vmodo", sauVm(e), "Tem vidros na sauna", `Cada vidro soma ${fmt(fv, fv%1?1:0)} vez(es) a área dele no volume (Configuração do orçamento auxiliado).`, [["medidas","Largura + altura de cada vidro"],["area","Área de cada vidro"]])
+    + bloco("bancos", "temB", "bmodo", sauBm(e), "Tem bancos na sauna", "O volume dos bancos é descontado do volume da sala.", [["medidas","Largura + comprimento + altura"],["area","Área + altura"],["volume","Volume direto"]]);
+}
+const hxApi = () => { try{ return typeof window.top.__erpAuxDim === "function" ? window.top.__erpAuxDim : null; }catch(e){ return null; } };
+const HX_RES = new Map(), HX_BUSCA = new Set();
+const hxChave = (m, e) => m + "|" + JSON.stringify(e || {});
+const hxSelDe = (s, r) => s.ent && (r.op||[]).some(o=>o.id===s.ent.sel) ? s.ent.sel : r.sel;
+function hxBuscar(m, s){
+  const api = hxApi(), k = hxChave(m, s.ent); if(!api || HX_RES.has(k) || HX_BUSCA.has(k)) return;
+  HX_BUSCA.add(k);
+  Promise.resolve().then(()=>api(m, JSON.parse(JSON.stringify(s.ent || {})))).then(r=>{ HX_RES.set(k, r || {}); }, err=>{ HX_RES.set(k, {erro:"Não deu para buscar as opções: " + ((err && err.message) || err)}); })
+    .finally(()=>{ HX_BUSCA.delete(k); if(HX_RES.size > 300) HX_RES.delete(HX_RES.keys().next().value); hxAplicar(m, s, k); });
+}
+/* a lista acompanha a indicada (ou a escolhida) quando só tem itens de opção ou está vazia */
+function hxAutoEq(s, r){
+  const ops = r.op || []; if(!ops.length || (s.eq||[]).some(x=>!x.op && !x.man)) return false;
+  const alvo = (s.ent.selMao && ops.find(o=>o.id===s.ent.sel)) || ops.find(o=>o.rec) || null; if(!alvo) return false;
+  if(s.ent.sel===alvo.id && ((s.eq||[]).some(x=>x.op) || !alvo.eq.length)) return false;
+  if(s.ent.sel!==alvo.id) s.ent.selMao = false;
+  s.ent.sel = alvo.id; s.eq = [...(s.eq||[]).filter(x=>x.man), ...alvo.eq.map(x=>({...x, op:true}))]; return true;
+}
+function hxAplicar(m, s, k){
+  const r = HX_RES.get(k); if(!r || hxChave(m, s.ent)!==k || !hxM(m).sis.includes(s)) return;
+  let mudou = false, redesenha = false;
+  if(m==="sau" && r.fv!=null && num(s.ent.fv)!==r.fv){ s.ent.fv = r.fv; mudou = redesenha = true; }
+  if(m==="aqc" && r.pad) Object.entries(r.pad).forEach(([c, v])=>{ if((s.ent[c]==="" || s.ent[c]==null) && v!=null && v!==""){ s.ent[c] = String(v).replace(".", ","); mudou = redesenha = true; } });
+  if(r.listas && r.listas.res){ const L = [["","Sem resistência"], ...r.listas.res]; if(JSON.stringify(L)!==JSON.stringify(HX_SEL.res)){ HX_SEL.res = L; redesenha = true; } }
+  if(hxAutoEq(s, r)) mudou = redesenha = true;
+  const o = (r.op||[]).find(x=>x.id===hxSelDe(s, r));
+  s.esc = o ? {t:o.t, sub:o.sub, badge:o.badge, det:o.det, ok:o.ok} : (r.op ? null : s.esc); s.curva = o ? (r.curva || "") : (r.op ? "" : s.curva);   // para o relatório (vai junto no próximo salvar)
+  if(mudou) salvar();
+  if(S.modulo!==m) return;
+  if(redesenha){ hxRedesenha(); return; }
+  const box = document.querySelector(`[data-hx-op="${hxM(m).sis.indexOf(s)}"]`); if(box) box.innerHTML = hxOpRender(s, r);
+}
+function hxOpRender(s, r){
+  if(!r) return "";
+  if(r.erro) return `<p class="fonte">${esc(r.erro)}</p>`;
+  const ops = r.op || [], sel = hxSelDe(s, r);
+  return `${(r.conta||[]).length ? `<table class="quadro" style="margin-top:4px"><tbody>${r.conta.map(([a,b])=>`<tr><td style="width:34%">${esc(a)}</td><td>${b}</td></tr>`).join("")}</tbody></table>` : ""}
+    ${r.aviso ? `<p class="hx-aviso">${esc(r.aviso)}</p>` : ""}
+    ${ops.length ? `<div class="hx-ops" role="radiogroup" aria-label="Opções de equipamento">${ops.map(o=>`<label class="hx-opc${o.id===sel?" on":""}${o.ok?"":" nao"}"><input type="radio" name="hxop-${esc(s.id)}" data-hx-opt value="${esc(o.id)}" ${o.id===sel?"checked":""}>
+      <span class="t"><b>${esc(o.t)}</b>${o.rec?'<span class="hx-tag">indicada</span>':""}${o.sub?`<small>${esc(o.sub)}</small>`:""}</span>
+      <span class="r"><b class="${o.ok?"ok":"falha"}">${o.ok?"✓":"✕"} ${esc(o.badge)}</b>${o.det?`<small>${esc(o.det)}</small>`:""}</span></label>`).join("")}</div>` : ""}
+    ${r.nota ? `<p class="fonte" style="font-size:12.5px">${esc(r.nota)}</p>` : ""}
+    ${r.curva || ""}`;
+}
+function hxOpHtml(m, s){
+  if(!hxApi()) return `<p class="fonte">As opções de equipamento (as mesmas do orçamento auxiliado do Express) aparecem quando o Dimensionamento é aberto pelo ERP.</p>`;
+  const k = hxChave(m, s.ent), r = HX_RES.get(k);
+  if(!r){ hxBuscar(m, s); return `<p class="fonte">Buscando as opções de equipamento…</p>`; }
+  setTimeout(()=>hxAplicar(m, s, k), 0);
+  return hxOpRender(s, r);
+}
+/* redesenha a Hidráulica sem perder o campo em que a pessoa está digitando */
+function hxRedesenha(){
+  const a = document.activeElement, b = a && a.closest ? a.closest("[data-hx-i]") : null, i = b ? b.dataset.hxI : null, d = (a && a.dataset) || {};
+  const sel = d.hxF ? `[data-hx-f="${d.hxF}"]` : d.hxL ? `[data-hx-l="${d.hxL}"][data-hx-li="${d.hxLi}"][data-hx-lk="${d.hxLk}"]` : d.hxE && a.closest("[data-hx-j]") ? `[data-hx-j="${a.closest("[data-hx-j]").dataset.hxJ}"] [data-hx-e="${d.hxE}"]` : null;
+  let pos = null; try{ pos = typeof a.selectionStart === "number" ? a.selectionStart : null; }catch(x){}
+  renderHx(); resumo();
+  if(i!=null && sel){ const n = document.querySelector(`[data-hx-i="${i}"] ${sel}`); if(n){ n.focus(); try{ if(pos!=null) n.setSelectionRange(pos, pos); }catch(x){} } }
+}
 const hxNovo = () => ({id:uid(), nome:"", ent:{}, eq:[], nota:"", origem:null});
 const hxM = m => { const M = S[m] = S[m] || {sis:[]}; if(!Array.isArray(M.sis)) M.sis = []; return M; };
 const hxTem = m => hxM(m).sis.some(s => Object.values(s.ent||{}).some(v => v!=="" && v!=null && v!==false) || (s.eq||[]).length);
@@ -14051,14 +14159,14 @@ function hxConta(m, e){
   if(m==="aqc"){ const banhos=n("banhos"), vz=n("vz"), tempo=n("tempo"), taf=n("taf"), taq=n("taq"), tmix=n("tmix");
     if(!(banhos>0 && vz>0)) return {L, det:"", ok:false};
     const pq = taq>taf ? Math.max(0, Math.min(1, (tmix-taf)/(taq-taf))) : 1, mix = banhos*vz, aq = mix*pq, dT = Math.max(0, tmix-taf), dTq = Math.max(0, taq-taf);
-    const aqBanho = vz*tempo*pq, V = n("vol")*Math.max(1, n("qb")||1), temB = n("vol")>0, pl = e.modo!=="fisica";   // "planilha": a conta da planilha de boiler da Equiper (padrão do orçamento auxiliado)
+    const aqBanho = vz*tempo*pq, exB = e.exist==="sim" && n("exVol")>0, V = exB ? n("exVol") : n("vol")*Math.max(1, n("qb")||1), temB = V>0, pl = e.modo!=="fisica";   // "planilha": a conta da planilha de boiler da Equiper (padrão do orçamento auxiliado)
     L.push(["Água quente no banho", `(${fmt(tmix,1)} − ${fmt(taf,1)}) ÷ (${fmt(taq,1)} − ${fmt(taf,1)}) = ${fmt(pq*100,0)} %`]);
     L.push(["Vazão de mistura", `${fmt(banhos)} × ${fmt(vz,1)} L/min = ${fmt(mix,1)} L/min · água quente ${fmt(aq,1)} L/min`]);
     if(tempo>0) L.push(["Água quente por banho", `${fmt(vz,1)} L/min × ${fmt(tempo,1)} min × ${fmt(pq*100,0)} % = ${fmt(aqBanho,1)} L · ${fmt(banhos)} banho(s): ${fmt(aqBanho*banhos,0)} L`]);
     let det = `${fmt(banhos)} banho(s) de ${fmt(vz,1)} L/min`, ok = true;
     if(temB){ const vb = tempo>0 ? V/tempo : 0, atende = aqBanho>0 ? V/aqBanho : 0, kcal = Math.max(0, pl ? (mix - vb)*dT*pq*60 : (aq - vb)*dTq*60);
-      L.push(["Boiler", `${fmt(Math.max(1,n("qb")||1))} × ${fmt(n("vol"))} L = <b>${fmt(V)} L</b> (${fmt(vb,1)} L/min no tempo do banho) · atende <b>${fmt(atende,1)} banho(s)</b>`]);
-      if(e.apoio!=="nenhum") L.push(["Potência de apoio", pl ? `(${fmt(mix,1)} − ${fmt(vb,1)} L/min) × ${fmt(dT,1)} °C × ${fmt(pq*100,0)} % × 60 = <b>${fmt(kcal,0)} kcal/h</b>` : `(${fmt(aq,1)} − ${fmt(vb,1)} L/min) × ${fmt(dTq,1)} °C × 60 = <b>${fmt(kcal,0)} kcal/h</b>`]);
+      L.push(["Boiler", `${exB ? "do cliente: " : `${fmt(Math.max(1,n("qb")||1))} × ${fmt(n("vol"))} L = `}<b>${fmt(V)} L</b> (${fmt(vb,1)} L/min no tempo do banho) · atende <b>${fmt(atende,1)} banho(s)</b>`]);
+      if(e.apoio!=="nenhum" && e.apoio!=="resist") L.push(["Potência de apoio", pl ? `(${fmt(mix,1)} − ${fmt(vb,1)} L/min) × ${fmt(dT,1)} °C × ${fmt(pq*100,0)} % × 60 = <b>${fmt(kcal,0)} kcal/h</b>` : `(${fmt(aq,1)} − ${fmt(vb,1)} L/min) × ${fmt(dTq,1)} °C × 60 = <b>${fmt(kcal,0)} kcal/h</b>`]);
       det += ` · boiler ${fmt(V)} L (atende ${fmt(atende,1)})`; ok = atende >= banhos - 1e-9 || e.apoio!=="nenhum"; }
     else { const kcal = (pl ? aq : mix)*dT*60; L.push(["Potência do aquecedor de passagem", `${fmt(pl ? aq : mix,1)} L/min × ${fmt(dT,1)} °C × 60 = <b>${fmt(kcal,0)} kcal/h</b>`]); det += ` · ${fmt(kcal,0)} kcal/h`; }
     if(n("solar")>0) L.push(["Solar", `${fmt(n("solar"))} coletor(es)`]);
@@ -14068,10 +14176,16 @@ function hxConta(m, e){
     L.push(["Ponto de operação", `<b>${fmt(q,2)} m³/h a ${fmt(h,1)} m</b>${n("n")>0?` · ${fmt(n("n"))} bomba(s)`:""}`]);
     if(m==="rcl" && n("cx")>0){ const min = Math.round(n("cx")/1000/q*60); L.push(["Tempo de abastecimento", `${fmt(n("cx"),0)} L ÷ ${fmt(q,2)} m³/h = <b>${min<60?min+" min":Math.floor(min/60)+" h"+(min%60?" "+(min%60)+" min":"")}</b>`]); }
     return {L, det:`${fmt(q,2)} m³/h a ${fmt(h,1)} m`, ok:true}; }
-  if(m==="sau"){ const v = n("vol") > 0 ? n("vol") : n("larg")*n("comp")*n("alt");
+  if(m==="sau"){ const md = sauModo(e), fv = num(e.fv) || 2, area = md==="medidas" ? n("larg")*n("comp") : md==="area" ? n("area") : 0, alt = n("alt"), base = md==="volume" ? n("vol") : area*alt;
+    const LV = sauSim(e.temV) ? (e.vidros||[]).map(x=>sauVidro(x, sauVm(e))).filter(v=>v>0) : [], vid = LV.reduce((a,b)=>a+b,0);
+    const LB = sauSim(e.temB) ? (e.bancos||[]).map(x=>sauBanco(x, sauBm(e))).filter(v=>v>0) : [], ban = LB.reduce((a,b)=>a+b,0);
+    const v = base>0 ? Math.max(0, base + fv*vid - ban) : 0;   // a conta do auxiliado (expAuxSaunaVol): sala + vidros × fv − bancos
     if(!(v>0)) return {L, det:"", ok:false};
-    L.push(["Volume", n("vol")>0 ? `<b>${fmt(v,2)} m³</b>${e.volTxt?` (${esc(e.volTxt)})`:""}` : `${fmt(n("larg"),2)} × ${fmt(n("comp"),2)} × ${fmt(n("alt"),2)} m = <b>${fmt(v,2)} m³</b>`]);
-    return {L, det:`sauna ${String(e.tipo||"").toLowerCase()} · ${fmt(v,2)} m³`, ok:true}; }
+    L.push(["Sala", md==="volume" ? `volume informado: ${fmt(base,2)} m³${e.volTxt && !LV.length && !LB.length ? ` (${esc(e.volTxt)})` : ""}` : `${md==="medidas" ? `${fmt(n("larg"),2)} × ${fmt(n("comp"),2)} m = ` : ""}${fmt(area,2)} m² × ${fmt(alt,2)} m = ${fmt(base,2)} m³`]);
+    if(LV.length) L.push(["+ Vidros", `${fmt(fv, fv%1?1:0)} × ${fmt(vid,2)} m² (${LV.length} vidro${LV.length>1?"s":""}) = ${fmt(fv*vid,2)} m³`]);
+    if(LB.length) L.push(["− Bancos", `${LB.length} banco${LB.length>1?"s":""} = ${fmt(ban,2)} m³`]);
+    L.push(["Volume total", `<b>${fmt(v,2)} m³</b>`]);
+    return {L, det:`sauna ${String(e.tipo||"vapor").toLowerCase()} · ${fmt(v,2)} m³`, ok:true}; }
   return {L, det:"", ok:false};
 }
 function resumoHxParte(m){
@@ -14080,7 +14194,8 @@ function resumoHxParte(m){
   return {det: R.map(x=>(x.s.nome ? x.s.nome + ": " : "") + (x.c.det || `${x.s.eq.length} equipamento(s)`)).join(" · "), ok: R.every(x=>x.c.ok || (x.s.eq||[]).length)};
 }
 const hxValor = (k, v) => { const o = HX_SEL[k]; return o ? ((o.find(x=>x[0]===String(v??"")) || [,v])[1] || "—") : v; };
-function hxCampo(m, s, [k, rot, un, sel]){
+function hxCampo(m, s, [k, rot, un, sel, vis]){
+  if(vis && !vis(s.ent||{})) return "";   // 18/12: campo que só vale em certos casos (boiler, modo da sauna)
   const v = (s.ent||{})[k] ?? "";
   if(sel==="sn") return `<label class="campo c2">${rot}<select data-hx-f="${k}"><option value="" ${v===""?"selected":""}>—</option><option value="sim" ${v==="sim"||v===true?"selected":""}>Sim</option><option value="nao" ${v==="nao"||v===false?"selected":""}>Não</option></select></label>`;
   if(sel && (s.ent||{})[k]==null){ s.ent = s.ent || {}; s.ent[k] = HX_SEL[sel][0][0]; }   // a 1ª opção vale como escolhida
@@ -14093,15 +14208,19 @@ function renderHx(){
   $("hx-tit").textContent = "Hidráulica · " + D.t.toLowerCase(); $("hx-sub").textContent = D.sub;
   const cb = $("hx-na"); cb.dataset.na = m; cb.checked = !!S.naoAplica?.[m]; $("hx-na-txt").textContent = `Esta obra não terá dimensionamento de ${D.t.toLowerCase()}`;
   if(!M.sis.length) M.sis.push(hxNovo());
-  $("hx-lista").innerHTML = M.sis.map((s, i)=>{ const c = hxConta(m, s.ent);
+  $("hx-lista").innerHTML = M.sis.map((s, i)=>{ if(m==="sau"){ s.ent = s.ent || {}; if(!["medidas","area","volume"].includes(s.ent.modo)) s.ent.modo = sauModo(s.ent); }
+    const c = hxConta(m, s.ent);
     return `<section class="bloco-dados hx-sis" data-hx-i="${i}">
       <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><h2 style="margin:0;flex:1">${esc(D.t)}${M.sis.length>1?` ${i+1}`:""}${s.nome?` · ${esc(s.nome)}`:""}</h2>
         ${M.sis.length>1?`<button class="x" type="button" data-hx-rm aria-label="Remover este sistema" title="Remover este sistema">×</button>`:""}</div>
       ${s.origem ? `<p class="fonte" style="margin:4px 0 0">Veio do orçamento auxiliado do Express${s.origem.numero?` · orçamento ${esc(String(s.origem.numero).padStart(6,"0"))}`:""}${s.origem.em?` · ${esc(new Date(s.origem.em).toLocaleDateString("pt-BR"))}`:""}.</p>` : ""}
       <div class="grade" style="margin-top:10px"><label class="campo c6">Nome (local / uso)<input data-hx-f="nome" value="${esc(s.nome)}" placeholder="Ex.: casa principal, caseiro, hóspedes" autocomplete="off"></label>
         ${D.campos.map(f=>hxCampo(m, s, f)).join("")}</div>
+      ${m==="sau" ? hxSauListas(s) : ""}
       ${c.L.length ? `<table class="quadro" style="margin-top:12px"><tbody>${c.L.map(([a,b])=>`<tr><td style="width:34%">${a}</td><td>${b}</td></tr>`).join("")}</tbody></table>` : `<p class="vazio" style="font-size:14px;margin-top:10px">Preencha os dados acima para ver as contas.</p>`}
-      <h3 style="margin:16px 0 6px">Equipamentos</h3>
+      <h3 style="margin:18px 0 6px">Escolha do equipamento</h3>
+      <div class="hx-op" data-hx-op="${i}">${hxOpHtml(m, s)}</div>
+      <h3 style="margin:18px 0 6px">Lista de equipamentos</h3>
       <div class="rolar"><table class="quadro hx-eq"><thead><tr><th class="n" style="width:80px">Qtd.</th><th style="width:110px">Código</th><th>Equipamento</th><th style="width:150px">Parte</th><th style="width:140px">Tipo</th><th style="width:34px"></th></tr></thead><tbody>
         ${(s.eq||[]).map((x, j)=>`<tr data-hx-j="${j}"><td><input data-hx-e="q" value="${esc(x.q)}" inputmode="decimal" style="width:70px"></td><td><input data-hx-e="cod" value="${esc(x.cod)}" style="width:100px"></td><td><input data-hx-e="desc" value="${esc(x.desc)}"></td><td><input data-hx-e="grupo" value="${esc(x.grupo)}"></td><td><select data-hx-e="cl" aria-label="Tipo do item">${[["eq","Equipamento"],["ac","Acessório"]].map(([a,b])=>`<option value="${a}" ${leqClasse(x)===a?"selected":""}>${b}</option>`).join("")}</select></td><td><button class="x" type="button" data-hx-erm aria-label="Remover equipamento">×</button></td></tr>`).join("") || `<tr><td colspan="6" class="vazio" style="font-size:14px">Nenhum equipamento. Gere ou atualize o orçamento auxiliado no Express e envie para cá, ou acrescente à mão.</td></tr>`}
       </tbody></table></div>
@@ -14113,29 +14232,56 @@ function renderHx(){
 function ligarHx(){
   const L = $("hx-lista"), M = () => hxM(S.modulo), sisDe = el => { const b = el.closest("[data-hx-i]"); return b ? M().sis[+b.dataset.hxI] : null; };
   const alt = redesenha => { if(redesenha) renderHx(); resumo(); salvar(); };
-  L.addEventListener("input", e=>{ const s = sisDe(e.target); if(!s) return;
-    const f = e.target.dataset.hxF, q = e.target.dataset.hxE;
-    if(f==="nome"){ s.nome = e.target.value; alt(false); return; }
-    if(f){ s.ent = s.ent || {}; s.ent[f] = e.target.value; alt(false); clearTimeout(ligarHx._t); ligarHx._t = setTimeout(()=>{ const a = document.activeElement, sel = a && a.dataset ? [a.dataset.hxF, a.closest("[data-hx-i]")?.dataset.hxI] : null;
-      renderHx(); if(sel && sel[0]){ const n = document.querySelector(`[data-hx-i="${sel[1]}"] [data-hx-f="${sel[0]}"]`); if(n){ n.focus(); try{ n.setSelectionRange(n.value.length, n.value.length); }catch(x){} } } }, 600); return; }
-    if(q){ const j = +e.target.closest("[data-hx-j]").dataset.hxJ; s.eq[j][q] = e.target.value; alt(false); } });
-  L.addEventListener("change", e=>{ if(e.target.tagName==="SELECT" && e.target.dataset.hxF){ const s = sisDe(e.target); if(!s) return; s.ent = s.ent || {}; s.ent[e.target.dataset.hxF] = e.target.value; alt(true); } });
+  const depois = () => { clearTimeout(ligarHx._t); ligarHx._t = setTimeout(hxRedesenha, 600); };
+  const novaLinha = k => k==="bancos" ? {h:"0,5"} : {};
+  L.addEventListener("input", e=>{ const t = e.target, s = sisDe(t); if(!s || t.type==="checkbox" || t.type==="radio") return;
+    const f = t.dataset.hxF, q = t.dataset.hxE, li = t.dataset.hxL;
+    if(f==="nome"){ s.nome = t.value; alt(false); return; }
+    if(f){ s.ent = s.ent || {}; s.ent[f] = t.value; alt(false); depois(); return; }
+    if(li){ s.ent = s.ent || {}; const Ls = s.ent[li] = Array.isArray(s.ent[li]) ? s.ent[li] : [], j = +t.dataset.hxLi; (Ls[j] = Ls[j] || {})[t.dataset.hxLk] = t.value; alt(false); depois(); return; }
+    if(q){ const j = +t.closest("[data-hx-j]").dataset.hxJ; s.eq[j][q] = t.value; alt(false); } });
+  L.addEventListener("change", async e=>{ const t = e.target, s = sisDe(t); if(!s) return;
+    if(t.type==="checkbox" && t.dataset.hxF){ s.ent = s.ent || {}; s.ent[t.dataset.hxF] = t.checked;
+      const k = {temV:"vidros", temB:"bancos"}[t.dataset.hxF]; if(k && t.checked && !(Array.isArray(s.ent[k]) && s.ent[k].length)) s.ent[k] = [novaLinha(k)];
+      alt(true); return; }
+    if(t.matches("[data-hx-opt]")){ const r = HX_RES.get(hxChave(S.modulo, s.ent)), o = r && (r.op||[]).find(x=>x.id===t.value); if(!o){ renderHx(); return; }
+      const outros = (s.eq||[]).filter(x=>!x.op && !x.man);
+      if(outros.length && !(await caixaConfirmar(`Trocar a lista de equipamentos pelos de ${o.t}? ${s.origem ? "Os itens que vieram do orçamento do Express saem da lista" : "Os itens que já estão na lista saem"}; os que você acrescentou à mão ficam.`, {ok:"Trocar a lista"}))){ renderHx(); return; }
+      s.ent.sel = o.id; s.ent.selMao = true; s.eq = [...(s.eq||[]).filter(x=>x.man), ...o.eq.map(x=>({...x, op:true}))]; alt(true); return; }
+    if(t.tagName==="SELECT" && t.dataset.hxF){ s.ent = s.ent || {}; s.ent[t.dataset.hxF] = t.value; alt(true); } });
   L.addEventListener("click", async e=>{ const s = sisDe(e.target); if(!s) return;
-    if(e.target.closest("[data-hx-eadd]")){ s.eq = s.eq || []; s.eq.push({q:"1", cod:"", desc:"", grupo:""}); alt(true); const ins = document.querySelectorAll(`[data-hx-i="${M().sis.indexOf(s)}"] [data-hx-e="desc"]`); if(ins.length) ins[ins.length-1].focus(); return; }
+    const la = e.target.closest("[data-hx-ladd]"), lr = e.target.closest("[data-hx-lrm]");
+    if(la){ const k = la.dataset.hxLadd; s.ent[k] = Array.isArray(s.ent[k]) ? s.ent[k] : []; s.ent[k].push(novaLinha(k)); alt(true);
+      const ins = document.querySelectorAll(`[data-hx-i="${M().sis.indexOf(s)}"] [data-hx-l="${k}"][data-hx-li="${s.ent[k].length-1}"]`); if(ins.length) ins[0].focus(); return; }
+    if(lr){ const [k, j] = lr.dataset.hxLrm.split(":"); (s.ent[k]||[]).splice(+j, 1); if(!(s.ent[k]||[]).length) s.ent[k] = [novaLinha(k)]; alt(true); return; }
+    if(e.target.closest("[data-hx-eadd]")){ s.eq = s.eq || []; s.eq.push({q:"1", cod:"", desc:"", grupo:"", man:true}); alt(true); const ins = document.querySelectorAll(`[data-hx-i="${M().sis.indexOf(s)}"] [data-hx-e="desc"]`); if(ins.length) ins[ins.length-1].focus(); return; }
     if(e.target.closest("[data-hx-erm]")){ s.eq.splice(+e.target.closest("[data-hx-j]").dataset.hxJ, 1); alt(true); return; }
     if(e.target.closest("[data-hx-rm]")){ if(!(await caixaConfirmar(`Remover ${s.nome || "este sistema"} do dimensionamento?`, {perigo:true, ok:"Remover"}))) return; M().sis = M().sis.filter(x=>x!==s); alt(true); } });
   $("hx-add").addEventListener("click", ()=>{ M().sis.push(hxNovo()); alt(true); const n = document.querySelectorAll('#hx-lista [data-hx-f="nome"]'); if(n.length) n[n.length-1].focus(); });
   $("hx-resp").addEventListener("change", e=>{ aplicarResp(M(), e.target.value); salvar(); });
   [["hx-doc","doc"],["hx-rev","rev"],["hx-obs","obs"]].forEach(([id,k])=>$(id).addEventListener("input", e=>{ M()[k] = e.target.value; salvar(); }));
 }
+/* 18/12: no relatório, os vidros e bancos da sauna, o equipamento escolhido e a curva da bomba */
+function hxSauRel(e, td){
+  const ln = (k, tem, md) => sauSim(e[tem]) ? (e[k]||[]).filter(x=>Object.values(x||{}).some(v=>num(v)>0)) : [], out = [];
+  const V = ln("vidros", "temV"), B = ln("bancos", "temB");
+  if(V.length) out.push(td("Vidros", V.map(x=>sauVm(e)==="area" ? `${esc(fmtIn(x.ar))} m²` : `${esc(fmtIn(x.c))} × ${esc(fmtIn(x.a))} m`).join("; ")));
+  if(B.length) out.push(td("Bancos", B.map(x=>{ const b = sauBm(e); return b==="volume" ? `${esc(fmtIn(x.v))} m³` : b==="area" ? `${esc(fmtIn(x.ar))} m² × ${esc(fmtIn(x.h))} m` : `${esc(fmtIn(x.c))} × ${esc(fmtIn(x.l))} × ${esc(fmtIn(x.h))} m`; }).join("; ")));
+  return out.join("");
+}
+function hxEscRel(m, s, td){
+  const r = HX_RES.get(hxChave(m, s.ent)), o = r && (r.op||[]).find(x=>x.id===hxSelDe(s, r)), E = o || s.esc;
+  return E ? td("Equipamento escolhido", `<b>${esc(E.t)}</b>${E.sub ? " · " + esc(E.sub) : ""}<br>${E.ok===false ? "✕ " : ""}${esc(E.badge || "")}${E.det ? " · " + esc(E.det) : ""}`) : "";
+}
+function hxCurvaRel(m, s){ const r = HX_RES.get(hxChave(m, s.ent)); return (r && !r.erro ? r.curva : s.curva) || ""; }
 function relHx(m){
   m = HX_MOD[m] ? m : S.modulo; const D = HX_MOD[m], M = hxM(m), S2 = secoes(), sec = S2.sec, td = (a,b)=>`<tr><td class="k">${a}</td><td>${b}</td></tr>`;
   const sis = M.sis.filter(s=>hxConta(m, s.ent).det || (s.eq||[]).length);
   return `<div class="r">${relCarimbo(`Dimensionamento de ${D.t.toLowerCase()}`, M.doc, M.rev, "Instalações hidráulicas")}
     ${sec("Identificação", relIdent(M))}
     ${sis.map((s, i)=>{ const c = hxConta(m, s.ent);
-      return sec(`${D.t}${sis.length>1?` ${i+1}`:""}${s.nome?` · ${esc(s.nome)}`:""}`, `<table class="r-t"><tbody>${D.campos.filter(([k])=>s.ent?.[k]!=="" && s.ent?.[k]!=null).map(([k,rot,un,sel])=>td(rot, `${esc(sel==="sn" ? (s.ent[k]==="sim"||s.ent[k]===true?"Sim":"Não") : sel ? hxValor(sel, s.ent[k]) : fmtIn(s.ent[k]))}${un&&!sel?" "+un:""}`)).join("")}
-          ${c.L.map(([a,b])=>td(a,b)).join("")}</tbody></table>
+      return sec(`${D.t}${sis.length>1?` ${i+1}`:""}${s.nome?` · ${esc(s.nome)}`:""}`, `<table class="r-t"><tbody>${D.campos.filter(([k,,,,vis])=>s.ent?.[k]!=="" && s.ent?.[k]!=null && (!vis || vis(s.ent||{}))).map(([k,rot,un,sel])=>td(rot, `${esc(sel==="sn" ? (s.ent[k]==="sim"||s.ent[k]===true?"Sim":"Não") : sel ? hxValor(sel, s.ent[k]) : fmtIn(s.ent[k]))}${un&&!sel?" "+un:""}`)).join("")}
+          ${m==="sau" ? hxSauRel(s.ent||{}, td) : ""}${c.L.map(([a,b])=>td(a,b)).join("")}${hxEscRel(m, s, td)}</tbody></table>${hxCurvaRel(m, s)}
         ${(s.eq||[]).length ? `<table class="r-t" style="margin-top:8px"><thead><tr><th class="n">Qtd.</th><th>Código</th><th>Equipamento</th><th>Parte</th></tr></thead><tbody>${s.eq.map(x=>`<tr><td class="n">${esc(fmtIn(x.q))}</td><td>${esc(x.cod)}</td><td>${esc(x.desc)}</td><td>${esc(x.grupo)}</td></tr>`).join("")}</tbody></table>` : ""}`); }).join("") || sec(D.t, "<p>Nenhum sistema dimensionado.</p>")}
     ${linhasObs(M.obs).length ? sec("Observações", `<ol class="r-obs">${linhasObs(M.obs).map(o=>`<li>${esc(o)}</li>`).join("")}</ol>`) : ""}
     ${relAssinatura(M)}</div>`;
