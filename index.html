@@ -15727,7 +15727,7 @@ async function pvGerarNF(O, itens, PR){
    (o token fica no Vault do Supabase, nunca aqui). Começa sempre em homologação (teste). */
 const SIT_NF = { rascunho:['Rascunho','#7a7a80'], enviando:['Enviando…','#b45309'], processando:['Processando','#1d4ed8'], autorizada:['Autorizada','#1f8a4c'],
   erro:['Recusada','#d0151b'], nao_enviada:['Não chegou na Focus','#b45309'], denegada:['Denegada','#d0151b'], cancelando:['Cancelando…','#b45309'], cancelada:['Cancelada','#7a7a80'] };
-const TIPO_NF = { nfe:'NF-e', nfse:'NFS-e' };
+const TIPO_NF = { nfe:'NF-e', nfse:'NFS-e', cte:'CT-e' };   // CT-e: só nas notas recebidas (fretes)
 const ORIG_NF = { projeto:'Projeto', pedido:'Pedido', os:'OS', contrato:'Preventiva', avulso:'Avulso', manual:'Avulsa', orcamento:'Pedido de venda' };
 const NF_ABERTA = ['enviando','processando','cancelando'];
 const FORMAS_PAG = [['15','Boleto'],['17','PIX'],['18','Transferência bancária'],['16','Depósito bancário'],['03','Cartão de crédito'],['04','Cartão de débito'],['01','Dinheiro'],['90','Sem pagamento']];
@@ -15786,8 +15786,11 @@ function buscaPessoasNF(q){
 const KN_NFSE = ['tributacao_iss','codigo_tributacao_nacional_iss','codigo_tributacao_municipal_iss','codigo_nbs','percentual_aliquota_relativa_municipio',
   'percentual_total_tributos_simples_nacional','situacao_tributaria_pis_cofins','codigo_indicador_operacao','ibs_cbs_situacao_tributaria','ibs_cbs_classificacao_tributaria'];
 const KN_NFE = ['natureza_operacao','presenca_comprador'];
-const KN_NFE_ITEM = ['cfop','icms_origem','icms_situacao_tributaria','pis_situacao_tributaria','cofins_situacao_tributaria','icms_aliquota'];
+const KN_NFE_ITEM = ['cfop','icms_origem','icms_situacao_tributaria','pis_situacao_tributaria','cofins_situacao_tributaria','icms_aliquota','cest'];
 const extrasDe = (o, conhecidos) => Object.fromEntries(Object.entries(o || {}).filter(([k]) => !conhecidos.includes(k)));
+/* CSOSN do item (script 191): o da regra fiscal, que a tela põe em cada produto; só vale no Simples Nacional. Sem ele, o do perfil. */
+const csosnItem = (it, E, ci) => Number((E || {}).opcao_simples) === 3 && /^\d{3}$/.test(String((it || {}).csosn || '').trim()) ? String(it.csosn).trim() : String((ci || {}).icms_situacao_tributaria || '102');
+const ICMS_COM_ST = ['10','30','60','70','201','202','203','500'];   // com ST a SEFAZ exige o CEST no item
 function montaNFSe(F, E, P, T){
   const c = (P && P.campos) || {}, doc = T.documento, d = {
     data_emissao: agoraFocus(), data_competencia: F.competencia || hojeISO(),
@@ -15824,8 +15827,9 @@ function montaNFe(F, E, P, T){
     const x = { numero_item: k + 1, codigo_produto: String(it.codigo || k + 1).slice(0, 60), descricao: String(it.descricao).trim().slice(0, 120), cfop, codigo_ncm: dig(it.ncm),
       unidade_comercial: String(it.un || 'UN').slice(0, 6), quantidade_comercial: Number(it.qtd), valor_unitario_comercial: Number(it.unit),
       unidade_tributavel: String(it.un || 'UN').slice(0, 6), quantidade_tributavel: Number(it.qtd), valor_unitario_tributavel: Number(it.unit), valor_bruto: vb,
-      icms_origem: String(ci.icms_origem ?? '0'), icms_situacao_tributaria: String(ci.icms_situacao_tributaria || '102'),
+      icms_origem: String(ci.icms_origem ?? '0'), icms_situacao_tributaria: csosnItem(it, E, ci),
       pis_situacao_tributaria: String(ci.pis_situacao_tributaria || '49'), cofins_situacao_tributaria: String(ci.cofins_situacao_tributaria || '49') };
+    if(dig(it.cest).length === 7) x.cest = dig(it.cest);   // vai em texto: o CEST pode começar com zero
     if(fr) x.valor_frete = fr; if(de) x.valor_desconto = de;
     if(['00','20'].includes(x.icms_situacao_tributaria) && Number(ci.icms_aliquota) > 0){
       const base = r2(vb - de + fr); Object.assign(x, { icms_modalidade_base_calculo: '3', icms_base_calculo: base, icms_aliquota: Number(ci.icms_aliquota), icms_valor: r2(base * Number(ci.icms_aliquota) / 100) });
@@ -15877,9 +15881,13 @@ function conferirNota(F, E, P, T){
     const its = (F.itens || []).filter(i => String(i.descricao || '').trim());
     if(!its.length) erros.push('Inclua pelo menos um produto.');
     its.forEach((i, k) => {
-      if(dig(i.ncm).length !== 8) erros.push(`Produto ${k + 1} (${String(i.descricao).slice(0, 30)}): NCM precisa ter 8 números.`);
+      const nome = `Produto ${k + 1} (${String(i.descricao).slice(0, 30)})`, cs = csosnItem(i, E, P && P.campos_item), ce = dig(i.cest);
+      if(dig(i.ncm).length !== 8) erros.push(`${nome}: NCM precisa ter 8 números${dig(i.ncm) ? '' : ' — o cadastro do produto está sem NCM; digite aqui na linha'}.`);
       if(!(Number(i.qtd) > 0) || !(Number(i.unit) > 0)) erros.push(`Produto ${k + 1}: quantidade e preço precisam ser maiores que zero.`);
       if(i.cfop && dig(i.cfop).length !== 4) erros.push(`Produto ${k + 1}: CFOP precisa ter 4 números.`);
+      if(String(i.csosn || '').trim() && !/^\d{3}$/.test(String(i.csosn).trim())) erros.push(`Produto ${k + 1}: o CSOSN precisa ter 3 números (ou fique em branco para usar o do perfil).`);
+      if(ce && ce.length !== 7) erros.push(`Produto ${k + 1}: o CEST precisa ter 7 números.`);
+      else if(!ce && ICMS_COM_ST.includes(cs)) erros.push(`${nome}: com ST (CSOSN ${cs}) a SEFAZ exige o CEST — digite na linha do produto (ou guarde no cadastro em Administração → Regras fiscais).`);
     });
     if(T && T.documento.length === 14 && !T.ie) avisos.push('Cliente sem inscrição estadual: vai como “não contribuinte” (consumidor final).');
   } else {
@@ -15913,7 +15921,7 @@ async function telaNotas(){
       <div class="kpi" data-nfk="rascunho"><span class="muted">Rascunhos</span><b>${todas.filter(n => n.status === 'rascunho').length}</b></div></div>
     <div class="card"><h2>Notas fiscais <span class="muted" style="font-weight:400">· NF-e (produtos) e NFS-e (serviços) pela Focus NFe</span></h2>
     <div class="barra"><input type="search" id="busca" placeholder="Buscar cliente, descrição ou número…" value="${esc(ST.busca)}"><label style="display:none"><input type="checkbox" id="vInat"></label>
-      <button class="btn" id="nfNovaNfe">+ NF-e</button><button class="btn pri" id="btnNovo">+ NFS-e</button></div>
+      ${nivelTela('fn_notas') >= 3 ? '<button class="btn" id="nfInut" title="Inutilizar na SEFAZ números de NF-e que ficaram pulados">Inutilizar números</button>' : ''}<button class="btn" id="nfNovaNfe">+ NF-e</button><button class="btn pri" id="btnNovo">+ NFS-e</button></div>
     <div class="barra" style="margin-top:-4px">
       <select id="nfEmp" style="max-width:150px"><option value="">EQP + Equiper</option>${['EQP','Equiper'].map(e => `<option ${f.emp === e ? 'selected' : ''}>${e}</option>`).join('')}</select>
       <select id="nfTipo" style="max-width:150px"><option value="">NF-e e NFS-e</option><option value="nfe" ${f.tipo === 'nfe' ? 'selected' : ''}>Só NF-e</option><option value="nfse" ${f.tipo === 'nfse' ? 'selected' : ''}>Só NFS-e</option></select>
@@ -15931,6 +15939,7 @@ async function telaNotas(){
     [['Total', '', '', '', '', '', '', '', '', '', R$(l.reduce((s, n) => s + Number(n.valor || 0), 0)), '', '']])]);
   ligaBarra(() => formNota({ tipo:'nfse', origem:'manual' }));
   $('#nfNovaNfe').onclick = () => formNota({ tipo:'nfe', origem:'manual' });
+  if($('#nfInut')) $('#nfInut').onclick = () => inutilizarNumeros();
   [['#nfEmp','emp'],['#nfTipo','tipo'],['#nfSit','sit'],['#nfAmb','amb']].forEach(([s, k]) => $(s).onchange = e => { f[k] = e.target.value; telaNotas(); });
   document.querySelectorAll('[data-nfk]').forEach(k => k.onclick = () => { f.sit = k.dataset.nfk === 'processando' ? 'processando' : k.dataset.nfk; telaNotas(); });
   document.querySelectorAll('[data-nf]').forEach(tr => tr.onclick = ev => { if(ev.target.closest('[data-pare]')) return; verNota(tr.dataset.nf); });
@@ -16043,6 +16052,50 @@ async function cancelarNota(n){
   const fim = await acompanharNota(n.id, r.data);
   toast(fim.status === 'cancelada' ? 'Nota cancelada.' : 'Pedido de cancelamento enviado.');
   verNota(n.id); if(ST.aba === 'fn_notas') telaNotas();
+}
+
+/* ---------- inutilizar numeração de NF-e (números pulados) · script 191 ---------- */
+async function inutilizarNumeros(pre){
+  pre = pre || {};
+  if(!ST.fiscal) await carregaFiscal();
+  const emits = (ST.fiscal.emit || []).filter(e => e.emite_nfe);
+  if(!emits.length) return aviso('Inutilizar números', 'Configure a EQP e a Equiper em Administração → Configuração fiscal.');
+  const h = await sb.from('notas_inutilizacoes').select('*').order('criado_em', { ascending: false }).limit(15);
+  if(h.error) return aviso('Inutilizar números', /notas_inutilizacoes|does not exist|schema cache/i.test(erroBanco(h.error)) ? 'Falta rodar o script <b>191</b> no Supabase.' : esc(erroBanco(h.error)));
+  const faixa = x => x.numero_inicial === x.numero_final ? 'nº ' + x.numero_inicial : `nº ${x.numero_inicial} a ${x.numero_final}`;
+  const hist = (h.data || []).map(x => `<tr><td style="white-space:nowrap">${dataBR(String(x.criado_em).slice(0, 10))}</td><td>${esc(x.empresa)}${tagAmb(x.ambiente)}</td><td>série ${esc(x.serie)} · ${faixa(x)}</td>
+    <td>${x.status === 'autorizada' ? '<span class="tag ok">inutilizado</span>' : x.status === 'erro' ? '<span class="tag" style="background:#fee2e2;color:#b91c1c">não aceito</span>' : '<span class="tag">enviando</span>'}
+      ${x.url_xml ? ` <a href="${esc(x.url_xml)}" target="_blank" rel="noopener">XML</a>` : ''}${x.status !== 'autorizada' ? ` <a href="#" data-inconf="${x.id}">conferir na Focus</a>` : ''}
+      <div class="muted" style="font-size:11px">${esc(x.mensagem || '')}</div></td></tr>`).join('');
+  const pr = modal('Inutilizar números de NF-e', `<p style="margin-top:0;font-size:13px">Use quando um número de NF-e ficou <b>pulado</b> (nenhuma nota autorizada usou). A SEFAZ registra que ele não será usado. Não serve para cancelar nota: nota autorizada se cancela na própria nota.</p>
+    <div class="grade">
+      <label class="campo">Empresa<select id="inEmp">${emits.map(e => `<option value="${e.empresa}" ${pre.emp === e.empresa ? 'selected' : ''}>${e.empresa}${e.ambiente === 'producao' ? '' : ' (teste)'}</option>`).join('')}</select></label>
+      <label class="campo">Série<input id="inSerie" inputmode="numeric" maxlength="3" value="${esc(pre.serie || '1')}"></label>
+      <label class="campo">Do número<input id="inIni" inputmode="numeric" maxlength="9" value="${pre.ini > 0 ? pre.ini : ''}"></label>
+      <label class="campo">Até o número<input id="inFim" inputmode="numeric" maxlength="9" placeholder="o mesmo, se for um só" value="${pre.fim > 0 && pre.fim !== pre.ini ? pre.fim : ''}"></label>
+      <label class="campo largo">Motivo (de 15 a 255 letras)<textarea id="inMot" maxlength="255" rows="2" placeholder="Ex.: número pulado por falha no envio da nota">${esc(pre.mot || '')}</textarea></label></div>
+    ${hist ? `<h3 style="font-size:14px;margin:12px 0 4px">Últimas inutilizações</h3><div style="max-height:220px;overflow:auto"><table class="reg"><tbody>${hist}</tbody></table></div>` : ''}`,
+    [['Fechar', false], ['Inutilizar', true, 'verm']]);
+  document.querySelectorAll('[data-inconf]').forEach(a => a.onclick = async ev => { ev.preventDefault(); a.textContent = 'conferindo…';
+    const x = await sb.rpc('fiscal_inutilizacao_conferir', { p_id: a.dataset.inconf });
+    $('#modal').classList.add('hidden');
+    if(x.error) await aviso('Não foi possível conferir', esc(erroBanco(x.error)));
+    else await aviso(x.data.status === 'autorizada' ? 'Inutilização confirmada' : 'Ainda não inutilizado', esc(x.data.mensagem || ''));
+    inutilizarNumeros(); });
+  const v = { emp: () => $('#inEmp').value, serie: () => dig($('#inSerie').value), ini: () => parseInt(dig($('#inIni').value), 10), fim: () => parseInt(dig($('#inFim').value), 10), mot: () => $('#inMot').value.trim() };
+  if(!await pr) return;
+  const dados = { emp: v.emp(), serie: v.serie(), ini: v.ini(), fim: v.fim() || v.ini(), mot: v.mot() };
+  const erro = !dados.serie ? 'Informe a série (normalmente 1).' : !(dados.ini > 0) ? 'Informe o número.' : dados.fim < dados.ini ? 'O número final não pode ser menor que o inicial.'
+    : dados.fim - dados.ini >= 1000 ? 'No máximo 1.000 números de uma vez.' : dados.mot.length < 15 ? 'O motivo precisa ter pelo menos 15 letras.' : '';
+  if(erro){ await aviso('Confira os dados', esc(erro)); return inutilizarNumeros(dados); }
+  const E = emitente(dados.emp), real = E && E.ambiente === 'producao', fx = dados.ini === dados.fim ? `o número <b>${dados.ini}</b>` : `os números <b>${dados.ini} a ${dados.fim}</b>`;
+  if(real && !await confirmaDuplo('Inutilizar números de verdade', `Inutilizar na SEFAZ ${fx} da série ${esc(dados.serie)} da <b>${esc(dados.emp)}</b>? Depois disso esses números nunca mais podem ser usados.`, 'Inutilizar')) return;
+  toast('Enviando para a Focus…');
+  const r = await sb.rpc('fiscal_inutilizar', { p_empresa: dados.emp, p_serie: dados.serie, p_numero_inicial: dados.ini, p_numero_final: dados.fim, p_justificativa: dados.mot });
+  if(r.error){ await aviso('Não foi possível inutilizar', esc(erroBanco(r.error))); return inutilizarNumeros(dados); }
+  else if(r.data.status === 'autorizada') toast(`${real ? '' : 'Teste: '}números inutilizados na SEFAZ${r.data.protocolo ? ' (protocolo ' + r.data.protocolo + ')' : ''}.`);
+  else await aviso('A SEFAZ não aceitou', esc(r.data.mensagem || ''));
+  inutilizarNumeros();
 }
 
 /* =================== Formulário de emissão =================== */
@@ -16166,15 +16219,20 @@ async function formNota(pre){
   // --- produtos (NF-e)
   function desenhaItens(){
     const t = $('#nfItens'); if(!t) return;
-    t.innerHTML = `<thead><tr><th>Código</th><th>Descrição</th><th>NCM</th><th>CFOP</th><th>Un</th><th style="text-align:right">Qtd</th><th style="text-align:right">Preço</th><th style="text-align:right">Total</th><th></th></tr></thead><tbody>
+    const ci = (P() || {}).campos_item || {}, faltaCest = i => ICMS_COM_ST.includes(csosnItem(i, E(), ci)) && dig(i.cest).length !== 7;
+    t.innerHTML = `<thead><tr><th>Código</th><th>Descrição</th><th>NCM</th><th>CFOP</th><th title="Código do imposto no Simples Nacional. Vem da regra fiscal; em branco = o do perfil.">CSOSN</th><th title="Obrigatório quando o produto tem ST (CSOSN 500). Vem do cadastro do produto.">CEST</th><th>Un</th><th style="text-align:right">Qtd</th><th style="text-align:right">Preço</th><th style="text-align:right">Total</th><th></th></tr></thead><tbody>
       ${(F.itens || []).map((i, k) => `<tr data-it="${k}"><td><input data-c="codigo" value="${esc(i.codigo || '')}" style="width:72px"></td><td><input data-c="descricao" value="${esc(i.descricao || '')}" style="min-width:170px"></td>
-        <td><input data-c="ncm" value="${esc(i.ncm || '')}" style="width:92px;${dig(i.ncm).length === 8 ? '' : 'border-color:var(--verm)'}"></td><td><input data-c="cfop" value="${esc(i.cfop || '')}" placeholder="${esc(((P() || {}).campos_item || {}).cfop || '5102')}" style="width:58px"></td>
+        <td><input data-c="ncm" value="${esc(i.ncm || '')}" style="width:92px;${dig(i.ncm).length === 8 ? '' : 'border-color:var(--verm)'}"></td><td><input data-c="cfop" value="${esc(i.cfop || '')}" placeholder="${esc(ci.cfop || '5102')}" style="width:58px"></td>
+        <td><input data-c="csosn" value="${esc(i.csosn || '')}" placeholder="${esc(ci.icms_situacao_tributaria || '102')}" maxlength="3" inputmode="numeric" style="width:46px"></td>
+        <td><input data-c="cest" value="${esc(i.cest || '')}" maxlength="9" inputmode="numeric" style="width:76px;${faltaCest(i) ? 'border-color:var(--verm)' : ''}"></td>
         <td><input data-c="un" value="${esc(i.un || 'UN')}" style="width:46px"></td><td><input data-c="qtd" inputmode="decimal" value="${esc(String(i.qtd).replace('.', ','))}" style="width:54px;text-align:right"></td>
         <td><input data-c="unit" inputmode="decimal" value="${numFmt(i.unit)}" style="width:88px;text-align:right"></td><td style="text-align:right;white-space:nowrap" data-tot>${R$(r2(i.qtd * i.unit))}</td>
-        <td><button class="btn peq" data-tira="${k}">×</button></td></tr>`).join('') || '<tr><td colspan="9" class="vazio">Nenhum produto.</td></tr>'}</tbody>
-      <tfoot><tr><td colspan="7" style="text-align:right"><b>Total da nota</b></td><td style="text-align:right" id="nfTotItens"></td><td></td></tr></tfoot>`;
+        <td><button class="btn peq" data-tira="${k}">×</button></td></tr>`).join('') || '<tr><td colspan="11" class="vazio">Nenhum produto.</td></tr>'}</tbody>
+      <tfoot><tr><td colspan="9" style="text-align:right"><b>Total da nota</b></td><td style="text-align:right" id="nfTotItens"></td><td></td></tr></tfoot>`;
     t.querySelectorAll('[data-it] input').forEach(inp => inp.oninput = () => { const k = +inp.closest('[data-it]').dataset.it, c = inp.dataset.c;
-      F.itens[k][c] = c === 'qtd' || c === 'unit' ? num(inp.value) : inp.value; inp.closest('tr').querySelector('[data-tot]').textContent = R$(r2(F.itens[k].qtd * F.itens[k].unit)); totalItens(); confere(); });
+      F.itens[k][c] = c === 'qtd' || c === 'unit' ? num(inp.value) : inp.value; inp.closest('tr').querySelector('[data-tot]').textContent = R$(r2(F.itens[k].qtd * F.itens[k].unit));
+      if(c === 'csosn' || c === 'cest'){ const ce = inp.closest('tr').querySelector('[data-c="cest"]'); ce.style.borderColor = faltaCest(F.itens[k]) ? 'var(--verm)' : ''; }
+      totalItens(); confere(); });
     t.querySelectorAll('[data-tira]').forEach(b => b.onclick = () => { F.itens.splice(+b.dataset.tira, 1); desenhaItens(); confere(); });
     totalItens();
   }
@@ -16182,15 +16240,20 @@ async function formNota(pre){
   async function aplicaRegras(silencioso){
     if(!nfe || !(F.itens || []).length) return;
     if(!T && F.tomador_id) T = await dadosTomador(F.tomador_id);
-    const cods = F.itens.map(i => i.codigo).filter(Boolean);
-    const pr = cods.length ? ((await sb.from('produtos').select('id,codigo,tipo_fiscal').in('codigo', cods)).data || []) : [];
+    const cods = [...new Set(F.itens.map(i => i.codigo).filter(Boolean))];
+    let q = cods.length ? await sb.from('produtos').select('id,codigo,tipo_fiscal,cest').in('codigo', cods) : { data: [] };
+    if(q.error && cods.length) q = await sb.from('produtos').select('id,codigo,tipo_fiscal').in('codigo', cods);   // banco ainda sem o script 191
+    const pr = q.data || [];
     const contrib = !!(T && dig(T.documento).length === 14 && T.ie && !/isent/i.test(T.ie));
     const r = await sb.rpc('fiscal_cfops', { p_itens: F.itens.map(i => { const p = pr.find(x => x.codigo === i.codigo); return { produto_id: p?.id || null, tipo_fiscal: p?.tipo_fiscal || null }; }),
       p_operacao: $('#nfOper').value, p_uf_destino: T?.uf || 'RJ', p_contribuinte: contrib, p_uf_origem: (emitente(F.empresa) || {}).uf || 'RJ' });
     if(r.error){ if(!silencioso) aviso('Regras fiscais', /fiscal_cfops/.test(erroBanco(r.error)) ? 'Falta rodar o script 24_regras_fiscais.sql.' : esc(erroBanco(r.error))); return; }
     const res = r.data || []; let n = 0;
-    res.forEach(x => { if(x.cfop && (!silencioso || !F.itens[x.i].cfop || F._cfopRegra)){ F.itens[x.i].cfop = x.cfop; n++; } });
+    // CFOP e CSOSN de cada produto pela regra (o CSOSN em branco = o do perfil)
+    res.forEach(x => { const it = F.itens[x.i]; if(x.cfop && (!silencioso || !it.cfop || F._cfopRegra)){ it.cfop = x.cfop; if('csosn' in x) it.csosn = x.csosn || ''; n++; } });
     if(n) F._cfopRegra = true;
+    // CEST do cadastro do produto, quando a linha ainda não tem
+    F.itens.forEach(i => { const p = pr.find(x => x.codigo === i.codigo); if(p && p.cest && !dig(i.cest)){ i.cest = p.cest; n++; } });
     F.operacao = $('#nfOper').value;
     const ops = [...new Set(res.filter(x => x.codigo).map(x => x.codigo + ' ' + x.descricao))];
     $('#nfRegInfo').textContent = res.some(x => !x.codigo) ? 'Sem regra para algum item — confira o CFOP à mão.' : ops.join(' · ') + (contrib ? ' · destinatário contribuinte' : ' · destinatário não contribuinte');
@@ -16200,13 +16263,13 @@ async function formNota(pre){
     $('#nfRegras').onclick = () => aplicaRegras(false);
     $('#nfOper').onchange = () => aplicaRegras(false);
     setTimeout(() => aplicaRegras(true), 50);
-    $('#nfItemLivre').onclick = () => { F.itens.push({ codigo:'', descricao:'', ncm:'', cfop:'', un:'UN', qtd:1, unit:0 }); desenhaItens(); confere(); };
+    $('#nfItemLivre').onclick = () => { F.itens.push({ codigo:'', descricao:'', ncm:'', cfop:'', csosn:'', cest:'', un:'UN', qtd:1, unit:0 }); desenhaItens(); confere(); };
     const inpP = $('#nfBuscaProd'), boxP = $('#nfProdSug');
     inpP.oninput = () => { clearTimeout(inpP._t); const q = inpP.value.trim(); if(q.length < 2){ boxP.innerHTML = ''; return; }
       inpP._t = setTimeout(async () => { const r = await sb.rpc('buscar_produtos', { p_q: q, p_lim: 15 }); const l = (r.data && r.data.itens) || [];
         boxP.innerHTML = l.map((p, k) => `<div class="sug" data-pk="${k}"><b>${esc(p.codigo || '')}</b> ${esc(p.descricao)} <span class="muted">· ${R$(p.preco)}${p.ncm ? ' · NCM ' + esc(p.ncm) : ' · sem NCM'}</span></div>`).join('') || '<div class="sug muted" style="cursor:default">Nada encontrado.</div>';
-        boxP.querySelectorAll('[data-pk]').forEach(x => x.onclick = () => { const p = l[+x.dataset.pk]; F.itens.push({ codigo: p.codigo, descricao: p.descricao, ncm: p.ncm || '', cfop:'', un: p.unidade || 'UN', qtd: 1, unit: Number(p.preco) || 0 });
-          boxP.innerHTML = ''; inpP.value = ''; desenhaItens(); confere(); }); }, 250); };
+        boxP.querySelectorAll('[data-pk]').forEach(x => x.onclick = () => { const p = l[+x.dataset.pk]; F.itens.push({ codigo: p.codigo, descricao: p.descricao, ncm: p.ncm || '', cfop:'', csosn:'', cest:'', un: p.unidade || 'UN', qtd: 1, unit: Number(p.preco) || 0 });
+          boxP.innerHTML = ''; inpP.value = ''; desenhaItens(); confere(); aplicaRegras(true); }); }, 250); };   // CFOP, CSOSN e CEST do produto novo
     [['#nfFrete','frete',1],['#nfDesc','desconto',1],['#nfPag','forma_pagamento'],['#nfNat','natureza'],['#nfInfo','info']].forEach(([s, k, n]) => $(s).oninput = $(s).onchange = e => { F[k] = n ? num(e.target.value) : e.target.value; totalItens(); confere(); });
     $('#nfConsFinal').onchange = e => { F.consumidor_final = e.target.checked; confere(); };
     desenhaItens();
@@ -16346,7 +16409,7 @@ async function telaFiscalConfig(){
   ['EQP','Equiper'].forEach(ligaEmitente);
 }
 function cardEmitente(emp){
-  const E = emitente(emp) || { empresa: emp, uf:'RJ', municipio:'Rio de Janeiro', codigo_municipio:'3304557', opcao_simples:3, regime_apuracao_sn:1, regime_especial:0, emite_nfe:true, emite_nfse:true, forma_pagamento:'15', ambiente:'homologacao', _novo:true };
+  const E = emitente(emp) || { empresa: emp, uf:'RJ', municipio:'Petrópolis', codigo_municipio:'3303906',   /* EQP e Equiper ficam em Petrópolis */ opcao_simples:3, regime_apuracao_sn:1, regime_especial:0, emite_nfe:true, emite_nfse:true, forma_pagamento:'15', ambiente:'homologacao', _novo:true };
   const dir = diretoria(), k = emp.toLowerCase(), perfis = ST.fiscal.perfis.filter(p => p.empresa === emp);
   const tok = amb => { const t = tokenDe(emp, amb), ro = !dir;
     return `<div class="item"><div><div class="nome">${amb === 'producao' ? 'Produção (notas de verdade)' : 'Homologação (testes)'}</div>
@@ -16384,6 +16447,7 @@ function cardEmitente(emp){
       <label class="campo largo" style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" data-r="recebe_notas" style="width:auto" ${E.recebe_notas ? 'checked' : ''}> Buscar sozinho, a cada 30 minutos, as NF-e e NFS-e emitidas contra o CNPJ da ${emp}</label>
       ${E.recebe_notas ? '' : `<div class="largo" style="font-size:12px;color:#b45309;margin-top:-4px">⚠ Ligar só na <b>virada</b>, no mesmo dia em que a busca de notas do <b>CIGAM</b> for desligada: a SEFAZ não aceita dois sistemas buscando as notas do mesmo CNPJ ao mesmo tempo (bloqueia a consulta por 1 hora).</div>`}
       <label class="campo largo" style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" data-r="ciencia_automatica" style="width:auto" ${E.ciencia_automatica ? 'checked' : ''}> Dar “ciência da operação” sozinho nas NF-e (aviso neutro à SEFAZ que libera o XML completo)</label>
+      ${E.recebe_cte === undefined ? '' : `<label class="campo largo" style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" data-r="recebe_cte" style="width:auto" ${E.recebe_cte ? 'checked' : ''}> Buscar também os <b>CT-e</b> (fretes) emitidos contra o CNPJ — antes, ligue o recebimento de CT-e desta empresa no painel da Focus. Frete nunca é lançado sozinho.</label>`}
       <label class="campo largo" style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" data-r="lancar_automatico" style="width:auto" ${E.lancar_automatico ? 'checked' : ''}> Cadastrar o fornecedor e lançar as contas a pagar sozinho (só notas de compra; remessa, conserto e devolução ficam para conferir)</label>
       <label class="campo" title="Notas emitidas antes desta data já estão no CIGAM: entram no ERP só para consulta (dá para reabrir e lançar à mão).">Início no ERP (antes: só consulta)<input type="date" data-r="lancar_desde" value="${esc(E.lancar_desde || hojeISO())}"></label>
       <label class="campo">Nota sem parcelas: vencer em (dias)<input type="number" min="0" max="365" data-r="prazo_sem_vencimento" value="${esc(String(E.prazo_sem_vencimento ?? 30))}"></label>
@@ -16403,7 +16467,7 @@ function ligaEmitente(emp){
       forma_pagamento: v('forma_pagamento'), emite_nfe: v('emite_nfe'), emite_nfse: v('emite_nfse'), info_complementar: v('info_complementar') || null };
     if(!validaCNPJ(d.cnpj)) return aviso('CNPJ não confere', 'Confira os 14 números do CNPJ da ' + emp + '.');
     if(!d.razao_social) return aviso('Falta a razão social', '');
-    if(!/^\d{7}$/.test(d.codigo_municipio)) return aviso('Código IBGE', 'O código IBGE do município tem 7 números (Rio de Janeiro: 3304557).');
+    if(!/^\d{7}$/.test(d.codigo_municipio)) return aviso('Código IBGE', 'O código IBGE do município tem 7 números (Petrópolis: 3303906).');
     if(d.opcao_simples === 3 && d.regime_apuracao_sn === 1 && d.regime_especial !== 0) return aviso('Regime especial', 'Para Simples Nacional com ISS no DAS, o regime especial precisa ser “Nenhum”.');
     try{ if(novo) await exec(sb.from('fiscal_emitentes').insert(d), 'Empresa configurada. Os perfis foram criados — falta o contador conferir.');
          else { delete d.empresa; await exec(sb.from('fiscal_emitentes').update(d).eq('empresa', emp), 'Dados salvos.'); } }catch(e){ return; }
@@ -16428,6 +16492,7 @@ function ligaEmitente(emp){
         • Notas emitidas antes de <b>${dataBR(g('lancar_desde').value || hojeISO())}</b> entram só para consulta (já estão no CIGAM).`, [['Cancelar', false], ['Ligar a busca', true, 'pri']])) return;
     const d = { recebe_notas: g('recebe_notas').checked, ciencia_automatica: g('ciencia_automatica').checked, lancar_automatico: g('lancar_automatico').checked,
                 lancar_desde: g('lancar_desde').value || hojeISO(), prazo_sem_vencimento: Math.max(0, Math.min(365, parseInt(g('prazo_sem_vencimento').value, 10) || 0)), recebe_ambiente: g('recebe_ambiente').value };
+    if(g('recebe_cte')) d.recebe_cte = g('recebe_cte').checked;
     try{ await exec(sb.from('fiscal_emitentes').update(d).eq('empresa', emp), 'Notas recebidas: configuração salva.'); }catch(e){ return; }
     telaFiscalConfig(); };
   c.querySelectorAll('[data-tok]').forEach(b => b.onclick = () => guardarToken(emp, b.dataset.tok));
@@ -16628,7 +16693,7 @@ async function telaRecebidas(){
     return `<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:13px;margin:4px 0"><b>${e.empresa}</b>
       ${!e.recebe_notas ? '<span class="muted">busca desligada — ligar na virada, em <a href="#" data-ir="adm_fiscal">Configuração fiscal</a></span>' : !tk ? `<span style="color:var(--verm)">falta o token de ${e.recebe_ambiente === 'homologacao' ? 'homologação' : 'produção'} da Focus</span>`
         : `<span class="muted">última busca: ${ult ? fmtData(ult) : 'ainda não buscou'}</span>${erro ? `<span style="color:var(--verm)">· ${esc(erro.mensagem || 'erro')}</span>` : ''}`}</div>`; };
-  $('#conteudo').innerHTML = `<div class="card"><h2>Notas recebidas <span class="muted" style="font-weight:400">· compras e serviços emitidos contra o CNPJ da EQP e da Equiper</span></h2>
+  $('#conteudo').innerHTML = `<div class="card"><h2>Notas recebidas <span class="muted" style="font-weight:400">· compras, serviços e fretes (CT-e) emitidos contra o CNPJ da EQP e da Equiper</span></h2>
       ${emits.length ? emits.map(linhaEmp).join('') : '<p class="muted">Configure a EQP e a Equiper em <a href="#" data-ir="adm_fiscal">Administração → Configuração fiscal</a> e guarde o token de produção da Focus.</p>'}
       <p class="muted" style="font-size:12px;margin:6px 0 0">${!emits.some(e => e.recebe_notas) ? 'A busca fica desligada até a virada: a SEFAZ não aceita o CIGAM e o ERP buscando as notas do mesmo CNPJ ao mesmo tempo.' : agenda.cron && agenda.ativo ? '🔄 O ERP busca sozinho a cada 30 minutos: dá ciência, guarda o XML, cadastra o fornecedor e lança as contas a pagar.' : '⚠ A busca automática (pg_cron) não está ligada no Supabase — use “Buscar agora” ou ligue em Database → Extensions → pg_cron e rode o script 21 de novo.'}</p>
       <div style="display:flex;gap:10px;align-items:center;margin-top:10px"><button class="btn pri" id="recBuscar" ${emits.some(e => e.recebe_notas) ? '' : 'disabled title="A busca está desligada nas duas empresas"'}>Buscar agora</button><button class="btn" id="recXml" title="Importar o XML de uma nota (do e-mail do fornecedor ou do CIGAM) — passa pelo mesmo caminho da busca automática">📂 Importar XML</button><button class="btn" id="recDanfe" title="Ler o PDF do DANFE quando não tiver o XML — você confere tudo antes de gravar">📄 Importar DANFE (PDF)</button><span class="muted" id="recProg" style="font-size:13px"></span></div></div>
@@ -16639,7 +16704,7 @@ async function telaRecebidas(){
       <div class="kpi" data-rk="ignorada"><span class="muted">Ignoradas</span><b>${todas.filter(n => n.status === 'ignorada').length}</b></div></div>
     <div class="card"><div class="barra"><input type="search" id="busca" placeholder="Buscar fornecedor, CNPJ, número ou chave…" value="${esc(ST.busca)}"><label style="display:none"><input type="checkbox" id="vInat"></label>
       <select id="rEmp" style="max-width:150px"><option value="">EQP + Equiper</option>${['EQP','Equiper'].map(e => `<option ${f.emp === e ? 'selected' : ''}>${e}</option>`).join('')}</select>
-      <select id="rTipo" style="max-width:170px"><option value="">Produtos e serviços</option><option value="nfe" ${f.tipo === 'nfe' ? 'selected' : ''}>NF-e (produtos)</option><option value="nfse" ${f.tipo === 'nfse' ? 'selected' : ''}>NFS-e (serviços)</option></select>
+      <select id="rTipo" style="max-width:170px"><option value="">Todos os tipos</option><option value="nfe" ${f.tipo === 'nfe' ? 'selected' : ''}>NF-e (produtos)</option><option value="nfse" ${f.tipo === 'nfse' ? 'selected' : ''}>NFS-e (serviços)</option><option value="cte" ${f.tipo === 'cte' ? 'selected' : ''}>CT-e (fretes)</option></select>
       <select id="rSit" style="max-width:190px"><option value="">Todas</option>${[['nova','Para conferir'],['lancada','Lançadas'],['ignorada','Ignoradas'],['cancelada','Canceladas pelo fornecedor']].map(([k, t]) => `<option value="${k}" ${f.sit === k ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
     <div style="overflow:auto"><table class="reg"><thead><tr><th>Emissão</th><th>Nota</th><th>Fornecedor</th><th>Empresa</th><th style="text-align:right">Valor</th><th>Situação</th></tr></thead><tbody>
     ${l.slice(0, 400).map(n => `<tr data-nr="${n.id}" style="cursor:pointer"><td>${n.data_emissao ? dataBR(n.data_emissao.slice(0, 10)) : '—'}</td>
@@ -16690,7 +16755,9 @@ async function verRecebida(id){
   const pend = [...new Set(its.map(i => i.codigo))].filter(c => !entrou.has(c) && !entrou.has('?') && !naoEntra(c));
   const linha = (k, v) => v ? `<div class="campo"><span>${k}</span><b style="color:var(--texto);font-weight:500;overflow-wrap:anywhere">${v}</b></div>` : '';
   const cor = n.situacao !== 'autorizada' ? '#d0151b' : SIT_NR[n.status][1];
-  const compra = n.tipo === 'nfse' || (String(d.tipo_nf ?? '1') === '1' && its.some(i => /^([567][14]\d\d|[56]933)$/.test(i.cfop || '')));
+  const tom = d.tomador || {}, paga = n.tipo === 'cte' && !!dig(tom.doc || '') && dig(tom.doc) === dig((emitente(n.empresa) || {}).cnpj || '');   // CT-e: a empresa paga o frete?
+  const nomeDoc = p => p ? [p.nome, p.doc ? docFmt(p.doc) : ''].filter(Boolean).join(' · ') : '';
+  const compra = n.tipo === 'nfse' || n.tipo === 'cte' || (String(d.tipo_nf ?? '1') === '1' && its.some(i => /^([567][14]\d\d|[56]933)$/.test(i.cfop || '')));
   const cfops = [...new Set(its.map(i => i.cfop).filter(Boolean))].join(', ');
   const naoCompra = async (acao) => compra || await modal('Esta nota não parece compra', `Os produtos vêm com CFOP <b>${esc(cfops || '—')}</b> (remessa, conserto, comodato, devolução…), que normalmente não vira conta a pagar nem estoque da empresa.<br><br>${acao} mesmo assim?`, [['Cancelar', false], [acao + ' mesmo assim', true, 'pri']]);
   abrirPainel(`<div class="cab"><h2>${TIPO_NF[n.tipo]} ${esc(n.numero || '')}${n.serie ? ` <span class="muted" style="font-weight:400;font-size:14px">série ${esc(n.serie)}</span>` : ''} ${tagRec(n)}</h2><button class="btn peq" style="margin-left:auto" data-fechar>Fechar</button></div>
@@ -16708,6 +16775,13 @@ async function verRecebida(id){
       ${entrou.size && pend.length && n.situacao === 'autorizada' ? `<p class="muted" style="font-size:12px;margin:8px 0 0">📦 Falta dar entrada em ${pend.length} produto(s) — os outros já entraram no estoque.</p>` : ''}</div>` : ''}
     ${n.tipo === 'nfse' && n.dados ? `<div class="card"><h2 style="font-size:15px">Serviço</h2><div class="grade">${linha('Descrição', esc(d.servico || ''))}${linha('Código do serviço', esc(d.codigo_servico || ''))}
       ${linha('Valor do serviço', R$(d.valor_servico || 0))}${d.iss_retido ? linha('ISS retido (a empresa recolhe)', R$(d.iss || 0)) : ''}${linha('Valor líquido a pagar', R$(d.valor_liquido || d.valor_servico || 0))}${linha('Competência', d.competencia ? dataBR(d.competencia) : '')}</div></div>` : ''}
+    ${n.tipo === 'cte' && n.dados ? `<div class="card"><h2 style="font-size:15px">Frete (CT-e)</h2><div class="grade">
+      ${linha('Quem paga o frete (tomador)', esc(nomeDoc(tom) || '—') + (paga ? ` <span class="tag ok">é a ${esc(n.empresa)}</span>` : ''))}
+      ${linha('Remetente', esc(nomeDoc(d.remetente)))}${linha('Destinatário da carga', esc(nomeDoc(d.destinatario_carga)))}
+      ${linha('Trajeto', esc([d.origem, d.destino].filter(Boolean).join(' → ')))}${linha('CFOP', esc(d.cfop || ''))}
+      ${linha('Valor do frete', R$(d.total || n.valor || 0))}${Number(d.valor_receber) && Number(d.valor_receber) !== Number(d.total) ? linha('Valor a pagar', R$(d.valor_receber)) : ''}
+      ${linha('Carga', esc([d.produto_carga, Number(d.valor_carga) ? 'valor ' + R$(d.valor_carga) : ''].filter(Boolean).join(' · ')))}</div>
+      ${(d.nfes || []).length ? `<div style="margin-top:8px;font-size:13px"><b>Notas transportadas</b><div id="rvNfes">${d.nfes.map(c => `<div class="muted">${esc(c)}</div>`).join('')}</div></div>` : ''}</div>` : ''}
     ${dups.length || tits.length ? `<div class="card"><h2 style="font-size:15px">Parcelas e contas a pagar</h2>
       ${dups.length ? `<div class="muted" style="font-size:12px;margin-bottom:6px">Na nota: ${dups.map(x => `${esc(x.numero || '')} · ${x.vencimento ? dataBR(x.vencimento) : '—'} · ${R$(x.valor || 0)}`).join(' &nbsp;|&nbsp; ')}</div>` : ''}
       ${tits.length ? `<table class="reg"><tbody>${tits.map(x => `<tr><td>${dataBR(x.vencimento)}</td><td>${esc(x.descricao || '')}</td><td style="text-align:right">${R$(x.valor)}</td><td>${x.situacao === 'aberto' ? '<span class="tag">em aberto</span>' : x.situacao === 'pago' ? '<span class="tag ok">paga</span>' : '<span class="tag inat">cancelada</span>'}</td></tr>`).join('')}</tbody></table>` : '<p class="muted" style="font-size:13px">Nenhuma conta a pagar lançada para esta nota.</p>'}</div>` : ''}
@@ -16718,7 +16792,12 @@ async function verRecebida(id){
       ${n.tipo === 'nfe' && n.situacao === 'autorizada' ? '<button class="btn" id="rvManif">Manifestar…</button>' : ''}
       ${n.conferida_em !== undefined ? (n.tipo === 'nfe' && n.dados && !n.conferida_em && n.situacao === 'autorizada' && typeof conferirRecebimento === 'function' ? '<button class="btn" id="rvConferir">Conferir recebimento</button>' : n.conferida_em ? '<span class="tag ok" style="align-self:center">conferida</span>' : '')
         : n.tipo === 'nfe' && n.dados && pend.length && n.situacao === 'autorizada' ? `<button class="btn" id="rvEstoque">Dar entrada no estoque${entrou.size ? ` (${pend.length})` : ''}</button>` : ''}
-      ${n.status === 'nova' && n.dados && n.situacao === 'autorizada' ? '<button class="btn pri" id="rvLancar">Lançar: fornecedor e contas a pagar</button>' : ''}</div>`);
+      ${n.status === 'nova' && n.dados && n.situacao === 'autorizada' && (n.tipo !== 'cte' || paga) ? `<button class="btn pri" id="rvLancar">${n.tipo === 'cte' ? 'Lançar o frete no a pagar' : 'Lançar: fornecedor e contas a pagar'}</button>` : ''}</div>`);
+  if(n.tipo === 'cte' && (d.nfes || []).length && $('#rvNfes')){   // mostra o número e o fornecedor/cliente das notas que o frete levou
+    const [a, b] = await Promise.all([ sb.from('notas_recebidas').select('chave,numero,emitente_nome').in('chave', d.nfes), sb.from('notas_fiscais').select('chave,numero,tomador_nome').in('chave', d.nfes) ]);
+    const m = {}; (a.data || []).forEach(x => m[x.chave] = `NF-e ${x.numero || ''} recebida de ${x.emitente_nome || '—'}`); (b.data || []).forEach(x => m[x.chave] = `NF-e ${x.numero || ''} emitida para ${x.tomador_nome || '—'}`);
+    if($('#rvNfes')) $('#rvNfes').innerHTML = d.nfes.map(c => m[c] ? `<div>${esc(m[c])}</div>` : `<div class="muted">${esc(c)} <span style="font-size:11px">(ainda não está no ERP)</span></div>`).join('');
+  }
   if(n.tipo === 'nfe' && its.length) $('#folha').style.width = 'min(860px,100%)';
   const depois = () => { verRecebida(id); if(ST.aba === 'fn_recebidas') telaRecebidas(); atualizaSino(); };
   if($('#rvLancar')) $('#rvLancar').onclick = async () => { if(!await naoCompra('Lançar no a pagar')) return; const x = await sb.rpc('fiscal_lancar_recebida', { p_id: id }); if(x.error) return aviso('Não foi possível lançar', esc(erroBanco(x.error))); toast(x.data.mensagem || 'Lançada.'); depois(); };
@@ -16792,7 +16871,7 @@ Object.assign(TELAS, { fn_recebidas: telaRecebidas });
 async function importarXmlRecebidas(){
   const ok = await new Promise(res => {
     $('#mTit').textContent = 'Importar XML de notas recebidas';
-    $('#mTxt').innerHTML = `<p style="margin-top:0">Escolha um ou mais arquivos <b>.xml</b> de NF-e ou NFS-e (padrão nacional) emitidas <b>para a EQP ou a Equiper</b> — do e-mail do fornecedor ou exportados do CIGAM.</p>
+    $('#mTxt').innerHTML = `<p style="margin-top:0">Escolha um ou mais arquivos <b>.xml</b> de NF-e, NFS-e (padrão nacional) ou CT-e (frete) emitidos <b>para a EQP ou a Equiper</b> — do e-mail do fornecedor ou exportados do CIGAM.</p>
       <input type="file" id="ixArq" accept=".xml,text/xml,application/xml" multiple>
       <label style="display:flex;gap:6px;align-items:center;margin-top:10px"><input type="checkbox" id="ixLanc" checked style="width:auto"> lançar já (cadastra o fornecedor e cria as contas em Lançamentos)</label>
       <p class="muted" style="font-size:12px">A nota passa pelo mesmo caminho da busca automática. Nota que já está no ERP não entra de novo. <b>No ERP de verdade</b>, nota que já foi lançada no CIGAM deve entrar <b>sem</b> "lançar já", para não duplicar os lançamentos.</p>`;
@@ -16813,7 +16892,7 @@ async function importarXmlRecebidas(){
   const ACAO = { nova:'entrou', completada:'XML completado', ja_existia:'já estava no ERP' };
   await aviso('Importação de XML', `<table class="reg" style="font-size:13px"><thead><tr><th>Arquivo</th><th>Nota</th><th>Resultado</th></tr></thead><tbody>${res.map(x => x.erro
       ? `<tr><td>${esc(x.arq)}</td><td>—</td><td style="color:var(--verm)">${esc(x.erro)}</td></tr>`
-      : `<tr><td>${esc(x.arq)}</td><td>${x.d.tipo === 'nfse' ? 'NFS-e' : 'NF-e'} ${esc(x.d.numero || '')} · ${esc(x.d.emitente || '')}<br><span class="muted">${x.d.empresa} · ${R$(x.d.valor || 0)}</span></td>
+      : `<tr><td>${esc(x.arq)}</td><td>${TIPO_NF[x.d.tipo] || 'NF-e'} ${esc(x.d.numero || '')} · ${esc(x.d.emitente || '')}<br><span class="muted">${x.d.empresa} · ${R$(x.d.valor || 0)}</span></td>
          <td><b>${ACAO[x.d.acao] || x.d.acao}</b>${x.d.lancada ? ' · <span style="color:var(--verde)">lançada</span>' : ''}<br><span class="muted">${esc(x.d.mensagem || '')}</span></td></tr>`).join('')}</tbody></table>`);
   telaRecebidas();
 }
@@ -18560,8 +18639,8 @@ async function telaContabil(){
     if(r.error) return $('#conteudo').innerHTML = `<div class="card"><h2>Relatórios para a contabilidade</h2><div class="vazio">Falta rodar os scripts 21 e 24.</div></div>`;
     const l = (r.data || []).filter(n => n.status !== 'ignorada' || n.situacao !== 'autorizada');
     cab = ['Empresa','Emissão','Tipo','Número','Fornecedor','CPF/CNPJ','CFOP fornecedor','CFOP entrada','Valor','Situação'];
-    linhas = l.map(n => { const cf = [...new Set((n.dados?.itens || []).map(i => dig(i.cfop)).filter(Boolean))];
-      return { n, c: [n.empresa, dataBR(String(n.data_emissao).slice(0, 10)), n.tipo === 'nfe' ? 'NF-e' : 'NFS-e', n.numero, n.emitente_nome, docFmt(n.emitente_doc || ''), cf.join(', '), [...new Set(cf.map(cfopEntrada))].join(', '), numFmt(n.valor), n.situacao] }; });
+    linhas = l.map(n => { const cf = n.tipo === 'cte' ? [dig(n.dados?.cfop)].filter(Boolean) : [...new Set((n.dados?.itens || []).map(i => dig(i.cfop)).filter(Boolean))];
+      return { n, c: [n.empresa, dataBR(String(n.data_emissao).slice(0, 10)), TIPO_NF[n.tipo] || n.tipo, n.numero, n.emitente_nome, docFmt(n.emitente_doc || ''), cf.join(', '), [...new Set(cf.map(cfopEntrada))].join(', '), numFmt(n.valor), n.situacao] }; });
     corpo = `<p class="muted" style="font-size:12px">Notas emitidas contra a EQP e a Equiper no mês (para o Simples Nacional). O XML de cada uma vai no zip.</p>`;
   } else {
     const r = await sb.from('notas_fiscais').select('id,empresa,tipo,numero,serie,status,valor,autorizada_em,criado_em,tomador_id,tomador_nome,dados,url_xml').gte('criado_em', ini).lt('criado_em', fim).order('criado_em');
@@ -18598,24 +18677,30 @@ async function telaRegrasFiscais(){
   const ordem = Object.keys(OPER_FISC);
   const l = regras.filter(r => !['remessa_conserto','retorno_conserto','devolucao','servico'].includes(r.operacao) || r.tipo_fiscal === 'normal').sort((a, b) => ordem.indexOf(a.operacao) - ordem.indexOf(b.operacao) || a.tipo_fiscal.localeCompare(b.tipo_fiscal) || a.destino.localeCompare(b.destino) || a.destinatario.localeCompare(b.destinatario));
   $('#conteudo').innerHTML = `<div class="card"><h2>Regras fiscais <span class="muted" style="font-weight:400">· qual CFOP cada nota de saída usa</span></h2>
-    <p class="muted" style="font-size:12px">Sugestão montada a partir da lista de CFOP (a mesma da EQP e da Equiper). <b>Conferir com o Alex</b> e marcar "conferido". Na nota, o ERP escolhe o CFOP de cada produto por esta tabela; dá para trocar na própria nota.</p>
-    <div style="overflow:auto"><table class="reg"><thead><tr><th>Operação</th><th>Produto</th><th>Destino</th><th>Destinatário</th><th>Código (CFOP)</th><th>Conferido</th></tr></thead><tbody>
+    <p class="muted" style="font-size:12px">Sugestão montada a partir da lista de CFOP (a mesma da EQP e da Equiper). <b>Conferir com o Alex e o contador</b> e marcar "conferido". Na nota, o ERP escolhe o CFOP e o CSOSN de cada produto por esta tabela; dá para trocar na própria nota. O CSOSN começou igual ao que o CIGAM usa (102 normal, 500 com ST, 103 isento, 400 remessa para conserto, 900 retorno e devolução).</p>
+    <div style="overflow:auto"><table class="reg"><thead><tr><th>Operação</th><th>Produto</th><th>Destino</th><th>Destinatário</th><th>Código (CFOP)</th><th title="Código do imposto no Simples Nacional que vai em cada produto. Em branco = o do perfil da nota.">CSOSN</th><th>Conferido</th></tr></thead><tbody>
     ${l.map(r => `<tr data-rg="${r.operacao}|${r.tipo_fiscal}|${r.destino}|${r.destinatario}"><td>${OPER_FISC[r.operacao]}</td><td>${['remessa_conserto','retorno_conserto','devolucao','servico'].includes(r.operacao) ? 'todos' : { normal:'normal', st:'com ST', isento:'isento' }[r.tipo_fiscal]}</td>
       <td>${r.destino === 'dentro' ? 'RJ' : 'fora do RJ'}</td><td>${r.destinatario === 'contribuinte' ? 'contribuinte' : 'não contribuinte / PF'}</td>
       <td><select data-op>${ops.map(o => `<option value="${o.codigo}" ${o.codigo === r.tipo_operacao ? 'selected' : ''}>${o.codigo} · ${o.cfop || ''} · ${esc(o.descricao)}</option>`).join('')}</select></td>
+      <td>${'csosn' in r ? `<input data-cs value="${esc(r.csosn || '')}" maxlength="3" inputmode="numeric" placeholder="perfil" style="width:58px">` : ''}</td>
       <td style="text-align:center"><input type="checkbox" data-cf ${r.conferido ? 'checked' : ''} style="width:auto"></td></tr>`).join('')}</tbody></table></div>
     <div class="rodape" style="position:static"><button class="btn pri" id="rgSalvar">Salvar regras</button></div></div>
-    <div class="card"><h2>Tipo fiscal dos produtos</h2><p class="muted" style="font-size:12px">Normal, com substituição tributária (ST) ou isento (placa solar, boiler…). Isentos foram sugeridos pela descrição — confira.</p>
+    <div class="card"><h2>Tipo fiscal dos produtos</h2><p class="muted" style="font-size:12px">Normal, com substituição tributária (ST) ou isento (placa solar, boiler…). Isentos foram sugeridos pela descrição — confira. O <b>CEST</b> (7 números) é obrigatório na nota quando o produto tem ST; veio das notas do CIGAM onde o NCM bate com o do cadastro.</p>
       <div class="barra"><input id="tfBusca" placeholder="Buscar produto…"><select id="tfFiltro" style="max-width:180px"><option value="">Todos</option><option value="st">Com ST</option><option value="isento">Isentos</option></select></div><div id="tfLista"></div></div>`;
   $('#rgSalvar').onclick = async () => {
     for(const tr of document.querySelectorAll('[data-rg]')){ const [o, t, d, r] = tr.dataset.rg.split('|'), v = { tipo_operacao: tr.querySelector('[data-op]').value, conferido: tr.querySelector('[data-cf]').checked };
+      const cs = tr.querySelector('[data-cs]'); if(cs){ const x = dig(cs.value); if(x && x.length !== 3) return aviso('CSOSN', 'O CSOSN tem 3 números (ex.: 102, 500, 103) — ou deixe em branco para usar o do perfil.'); v.csosn = x || null; }
       const alvo = ['remessa_conserto','retorno_conserto','devolucao','servico'].includes(o) ? sb.from('fiscal_regras').update(v).eq('operacao', o).eq('destino', d).eq('destinatario', r) : sb.from('fiscal_regras').update(v).eq('operacao', o).eq('tipo_fiscal', t).eq('destino', d).eq('destinatario', r);
       const x = await alvo; if(x.error) return aviso('Erro', esc(erroBanco(x.error))); }
     toast('Regras salvas.'); };
-  const lista = async () => { const q = $('#tfBusca').value.trim(), fl = $('#tfFiltro').value;
-    let r; if(q.length >= 2){ const t = q.replace(/[,()*]/g, ' ').trim(); r = await sb.from('produtos').select('id,codigo,descricao,tipo_fiscal').buscaEm(['busca'], q).order('codigo').limit(60); } else { let x = sb.from('produtos').select('id,codigo,descricao,tipo_fiscal').in('tipo', ['equipamento','material']).order('codigo').limit(100); if(fl) x = x.eq('tipo_fiscal', fl); r = await x; }
+  const lista = async () => { const q = $('#tfBusca').value.trim(), fl = $('#tfFiltro').value, cols = 'id,codigo,descricao,tipo_fiscal,ncm,cest';
+    let r; if(q.length >= 2){ const t = q.replace(/[,()*]/g, ' ').trim(); r = await sb.from('produtos').select(cols).buscaEm(['busca'], q).order('codigo').limit(60); } else { let x = sb.from('produtos').select(cols).in('tipo', ['equipamento','material']).order('codigo').limit(100); if(fl) x = x.eq('tipo_fiscal', fl); r = await x; }
     const l = (r.data || []).filter(p => !fl || p.tipo_fiscal === fl);
-    $('#tfLista').innerHTML = `<table class="reg"><tbody>${l.map(p => `<tr><td><b>${esc(p.codigo)}</b> ${esc(p.descricao)}</td><td><select data-tf="${p.id}">${[['normal','Normal'],['st','Com ST'],['isento','Isento']].map(([k, t]) => `<option value="${k}" ${p.tipo_fiscal === k ? 'selected' : ''}>${t}</option>`).join('')}</select></td></tr>`).join('') || '<tr><td class="vazio">Nada.</td></tr>'}</tbody></table>`;
+    $('#tfLista').innerHTML = `<table class="reg"><tbody>${l.map(p => `<tr><td><b>${esc(p.codigo)}</b> ${esc(p.descricao)}</td><td class="muted" style="font-size:12px;white-space:nowrap">${p.ncm ? 'NCM ' + esc(p.ncm) : '<span style="color:var(--verm)">sem NCM</span>'}</td>
+      <td><input data-cest="${p.id}" value="${esc(p.cest || '')}" placeholder="CEST" maxlength="9" inputmode="numeric" style="width:84px;${p.tipo_fiscal === 'st' && !p.cest ? 'border-color:var(--verm)' : ''}"></td>
+      <td><select data-tf="${p.id}">${[['normal','Normal'],['st','Com ST'],['isento','Isento']].map(([k, t]) => `<option value="${k}" ${p.tipo_fiscal === k ? 'selected' : ''}>${t}</option>`).join('')}</select></td></tr>`).join('') || `<tr><td class="vazio">${r.error ? esc(erroBanco(r.error)) : 'Nada.'}</td></tr>`}</tbody></table>`;
+    document.querySelectorAll('[data-cest]').forEach(i => i.onchange = async () => { const v = dig(i.value); if(v && v.length !== 7) return aviso('CEST', 'O CEST tem 7 números (ex.: 01.035.00 → 0103500).');
+      const x = await sb.from('produtos').update({ cest: v || null }).eq('id', i.dataset.cest); if(x.error) aviso('Erro', esc(erroBanco(x.error))); else { i.value = v; toast('CEST salvo.'); } });
     document.querySelectorAll('[data-tf]').forEach(s => s.onchange = async () => { const x = await sb.from('produtos').update({ tipo_fiscal: s.value }).eq('id', s.dataset.tf); if(x.error) aviso('Erro', esc(erroBanco(x.error))); else toast('Produto atualizado.'); }); };
   let tm; $('#tfBusca').oninput = () => { clearTimeout(tm); tm = setTimeout(lista, 300); }; $('#tfFiltro').onchange = lista; lista();
 }
