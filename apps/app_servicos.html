@@ -12299,10 +12299,13 @@ function erpOpcoesLocal(pid){
     // endereço curto no app ("Angra") e o local do ERP completo no mesmo lugar: vale o do ERP
     const end = endC && o && o.temRua && endO.length > endC.length && !erpEnderecoOutroLugar(endC, endO) ? endO : endC || endO;
     const ap = erpLocalDe(c) || (o ? erpApelidoObra(o, pid) : '');
-    out.push({ tipo: 'cli', cli: c, titulo: ap || (pr && end && !erpEnderecoOutroLugar(end, pr) ? prTit : erpNomeCliente(c.name)), end }); });
+    out.push({ tipo: 'cli', cli: c, obraId: v.obra_id || null, titulo: ap || (pr && end && !erpEnderecoOutroLugar(end, pr) ? prTit : erpNomeCliente(c.name)), end }); });
   locs.forEach(o => { if(usadas.has(o.id)) return;
     const end = o.temRua || !pr || erpEnderecoOutroLugar(o.end, pr) ? o.end : pr;
-    if(out.some(y => end && y.end && !erpEnderecoOutroLugar(end, y.end))) return;   // o mesmo lugar já está na lista
+    /* 18/12 (Júlio, com a janela do Jakurski: "não estão aparecendo todos os endereços"): cada local do cadastro do ERP aparece. Antes, um local
+       parecido com outro (Vieira Souto 620 ap 1101 × Vieira Souto 1101; Rui Barbosa 364 15º × Rui Barbosa 350 15 a 18 andar) sumia da janela.
+       Só não repete o lugar de um cliente do app que ainda não está ligado a nenhum local do cadastro (o endereço dele é texto do app). */
+    if(out.some(y => y.tipo === 'cli' && !y.obraId && end && y.end && !erpEnderecoOutroLugar(end, y.end))) return;
     out.push({ tipo: 'obra', obra: o, titulo: erpApelidoObra(o, pid), end }); });
   if(pr && !out.some(x => x.end && !erpEnderecoOutroLugar(x.end, pr))) out.push({ tipo: 'princ', titulo: prTit, end: pr });
   // dois locais com o mesmo apelido (dois apartamentos no Rio): junta o bairro ou a rua para diferenciar
