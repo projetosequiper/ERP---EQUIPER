@@ -668,6 +668,7 @@
   .eq-tabela td:first-child{ text-align:left; padding-left:2px; font-weight:700; }
   .eq-tabela tr{ break-inside:avoid; page-break-inside:avoid; }
   .eq-tabela .eq-marca{ margin:0; vertical-align:middle; }
+  .eq-tabela .eq-num{ vertical-align:middle; }   /* quantidade na tabela (mesmo selo vermelho dos números do Levantamento) */
   .eq-obs{ margin-top:10px; padding:9px 13px 10px; background:#F2F2F2; border-left:4px solid #E3120B; }
   .eq-obs .rot{ display:block; margin-bottom:4px; font-size:7.5pt; letter-spacing:.04em; text-transform:uppercase; color:#6B6B6B; }
   .eq-obs .txt{ font-size:9.5pt; line-height:1.5; color:#111111; white-space:pre-wrap; overflow-wrap:anywhere; }
@@ -724,6 +725,19 @@
   .ci-det{flex:1 1 220px; align-items:center; gap:6px; flex-wrap:wrap; min-width:0;}
   .ci-det input[type="text"], .ci-det input[type="number"]{font-size:12.5px; padding:5px 8px; border:1px solid var(--border); border-radius:4px; background:var(--sheet); color:var(--ink); font-family:inherit;}
   .ci-det .ci-det-num{width:118px;}
+  /* caixinha que vira número (18/12/2026): marcada mostra − n + */
+  .ci-cxn{display:inline-flex; align-items:center; vertical-align:middle;}
+  .ci-cxn .ci-cxn-chk{margin:0; width:16px; height:16px; cursor:pointer;}
+  .ci-cxn .ci-cxn-ctl{display:none; align-items:center; gap:2px;}
+  .ci-cxn.on .ci-cxn-chk{display:none;}
+  .ci-cxn.on .ci-cxn-ctl{display:inline-flex;}
+  .ci-cxn input.ci-cxn-num, .ci-det .ci-cxn input.ci-cxn-num{width:30px; padding:1px 2px; text-align:center; font-weight:700; font-size:12.5px; border:1.5px solid var(--ink); border-radius:4px; background:var(--sheet); color:var(--ink); font-family:inherit; -moz-appearance:textfield; appearance:textfield;}
+  .ci-cxn input.ci-cxn-num::-webkit-outer-spin-button, .ci-cxn input.ci-cxn-num::-webkit-inner-spin-button{-webkit-appearance:none; margin:0;}
+  .ci-cxn-menos, .ci-cxn-mais{width:19px; height:19px; line-height:1; padding:0; border:1px solid var(--border); border-radius:50%; background:transparent; color:var(--ink); font-size:13px; cursor:pointer; font-family:inherit;}
+  .ci-cxn-menos:hover, .ci-cxn-mais:hover{border-color:var(--ink);}
+  .ci-det-cxn{display:inline-flex; align-items:center; gap:6px; margin-right:14px; font-size:12.5px; white-space:nowrap;}
+  .ci-det-cxn .ci-cxn-rot{cursor:pointer;}
+  .ci-det .ci-det-cxn .ci-det-q{flex:0 1 150px; min-width:90px; width:150px; padding:3px 6px;}
   .ci-det .ci-det-txt{flex:1; min-width:140px;}
   .ci-det .ci-det-chk{display:inline-flex !important; align-items:center; gap:4px; font-size:12.5px; margin:0 !important; text-transform:none !important; letter-spacing:0 !important; font-family:inherit !important; cursor:pointer;}
   .ci-campo-topo{display:flex; align-items:center; justify-content:space-between; gap:8px;}
@@ -2944,7 +2958,10 @@ function semAcento(t){ return String(t==null?'':t).normalize('NFD').replace(/[\u
       {chave:'maquinaSecarGas', label:'Máquina de secar roupa é a gás', tipo:'check'},
       {chave:'aquecimentoAmbiente', label:'Aquecimento de ambiente', tipo:'select', opcoes:['total casa','parcial alto','parcial médio','local']},
       {tipo:'titulo', label:'Diversos'},
-      {chave:'eletricaItens', tipo:'grupoCheck', comQuantidade:[11], detalhe:{14:[{k:'obs',r:'Quais armários?',t:'txt'}]}, opcoes:['terá secador elétrico de toalhas nos banheiros menos serviço (marcar em planta) (dois no banheiro master provavelmente)','prever tomadas 220V (marcar em planta)','coifa cozinha','prever tomada e iluminação sótão','terá projeto luminotécnico interno','terá projeto luminotécnico jardim/paisagismo','terá controlador de cenas em estudo','prever comando elétrico persianas','campainha','alimentação elétrica portão','Previsão Sistema Fotovoltaico','Carregador de carro elétrico','Alimentação para DJ (ver potência)','Anti-embaçante','desumidificador nos armários']},
+      // 18/12/2026 (Júlio): o secador ganhou sub-opções com número (caixinha marcada = 1, pode aumentar; master até 2).
+      // chaveOp mantém a chave antiga do item (revisões e "verificar com o cliente" continuam ligados ao mesmo item);
+      // legado: documento marcado antes das sub-opções = o que a frase antiga dizia (master 2, sociais 1, serviço não).
+      {chave:'eletricaItens', tipo:'grupoCheck', comQuantidade:[11], chaveOp:{0:'terá secador elétrico de toalhas nos banheiros menos serviço (marcar em planta) (dois no banheiro master provavelmente)'}, legado:{0:{master:2, sociais:1}}, detalhe:{0:[{k:'master',r:'Banheiro master',t:'cxn',max:2},{k:'sociais',r:'Banheiros sociais',t:'cxn'},{k:'servico',r:'Banheiros de serviço',t:'cxn'},{k:'outros',r:'Outros',t:'cxn',q:'outrosQuais',ph:'Quais?'}], 14:[{k:'obs',r:'Quais armários?',t:'txt'}]}, opcoes:['terá secador elétrico de toalhas nos banheiros','prever tomadas 220V (marcar em planta)','coifa cozinha','prever tomada e iluminação sótão','terá projeto luminotécnico interno','terá projeto luminotécnico jardim/paisagismo','terá controlador de cenas em estudo','prever comando elétrico persianas','campainha','alimentação elétrica portão','Previsão Sistema Fotovoltaico','Carregador de carro elétrico','Alimentação para DJ (ver potência)','Anti-embaçante','desumidificador nos armários']},
       {tipo:'titulo', label:'Sistemas de emergência'},
       {chave:'gerador', label:'Gerador', tipo:'select', opcoes:['marcado em planta','não terá','individualizado por equipamentos se preciso'], conf:true},
       {chave:'nobreak', label:'No-break', tipo:'select', opcoes:['geral para rede estabilizada','não terá'], conf:true},
@@ -6156,13 +6173,38 @@ function semAcento(t){ return String(t==null?'':t).normalize('NFD').replace(/[\u
   }
   function ciHash(s){ s = String(s || ''); var h = 2166136261; for(var i = 0; i < s.length; i++){ h ^= s.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; } return h.toString(36) + '-' + s.length.toString(36); }
   // Detalhes ao lado de uma opção marcada (quantidade, capacidade, existente, observação): ficam em dados[sec][chave+'_d'][índice]
+  // Detalhe gravado da opção i; documento antigo (marcado antes de existir o detalhe) usa campo.legado[i]
+  function ciDetVal(campo, d, i){
+    var dd = (d || {})[campo.chave + '_d'] || {};
+    if(dd[i]) return dd[i];
+    var x = ((d || {})[campo.chave] || [])[i];
+    return (x && campo.legado && campo.legado[i]) ? campo.legado[i] : {};
+  }
   function ciDetTxt(campo, d, i){
-    var defs = (campo.detalhe || {})[i], v = ((d || {})[campo.chave + '_d'] || {})[i] || {}, p = [];
+    var defs = (campo.detalhe || {})[i], v = ciDetVal(campo, d, i), p = [];
     (defs || []).forEach(function(f){
       var x = v[f.k]; if(x === undefined || x === null || x === '' || x === false) return;
+      if(f.t === 'cxn'){ var qq = f.q && v[f.q] ? String(v[f.q]).trim() : ''; p.push(f.r + (qq ? ' (' + qq + ')' : '') + ': ' + ciNum(x)); return; }
       p.push(f.t === 'check' ? f.r : (f.t === 'txt' ? String(x) : f.r + ': ' + x));
     });
     return p.join(' · ');
+  }
+  // Chave do item i de um grupo (a antiga, quando o texto da opção mudou: ver chaveOp no esquema)
+  function ciChaveOp(c, i){ return (c.chaveOp && c.chaveOp[i]) || c.opcoes[i]; }
+  // Caixinha que vira número (18/12/2026): desmarcada = vazia; marcada = 1, 2, 3… com − e +. Valor antigo true = 1.
+  function ciNum(x){ return typeof x === 'number' ? (x > 0 ? Math.floor(x) : 0) : (x ? 1 : 0); }
+  function ciCxnHtml(idc, x, opt){
+    opt = opt || {}; var n = ciNum(x); if(opt.max && n > opt.max) n = opt.max;
+    return '<span class="ci-cxn'+(n ? ' on' : '')+'"'+(opt.max ? ' data-max="'+opt.max+'"' : '')+'>'+
+      '<input type="checkbox" class="ci-cxn-chk" id="'+idc+'"'+(n ? ' checked' : '')+(opt.title ? ' title="'+escapeHtml(opt.title)+'"' : '')+'>'+
+      '<span class="ci-cxn-ctl"><button type="button" class="ci-cxn-menos" tabindex="-1" title="Diminuir (no 0 desmarca)">−</button>'+
+      '<input type="number" class="ci-cxn-num" id="'+idc+'_q" min="0"'+(opt.max ? ' max="'+opt.max+'"' : '')+' step="1" inputmode="numeric" value="'+(n || 1)+'"'+(opt.title ? ' title="'+escapeHtml(opt.title)+'"' : '')+'>'+
+      '<button type="button" class="ci-cxn-mais" tabindex="-1" title="Aumentar">+</button></span></span>';
+  }
+  function ciCxnLer(idc){
+    var e = document.getElementById(idc); if(!(e && e.checked)) return 0;
+    var q = document.getElementById(idc + '_q'), n = q ? parseInt(q.value, 10) : 1;
+    return n > 0 ? n : 1;
   }
   // "Outro" escrito em algum documento vira opção nos próximos (tirado dos documentos salvos; não há lista nova no Firebase)
   function ciOpcoesDoCampo(secChave, campo){
@@ -6186,7 +6228,7 @@ function semAcento(t){ return String(t==null?'':t).normalize('NFD').replace(/[\u
       var h = '<tr data-ci-busca="'+escapeHtml(normalizarTexto(campo.titulo+' '+linha))+'"><td style="'+est+'">'+
         (campo.linhasLivres ? '<span style="display:flex; gap:4px; align-items:center;"><input type="text" class="ci-lin-nome" id="'+id+'_'+li+'_nome" value="'+escapeHtml(linha)+'" placeholder="Nome (ex.: Cozinha 2)"><button type="button" class="ci-lin-del" data-tab="'+id+'" data-li="'+li+'" title="Apagar esta linha">×</button></span>' : escapeHtml(linha))+'</td>';
       campo.colunas.forEach(function(col, ci){
-        if(campo.tipo === 'tabelaCheck') h += '<td style="text-align:center; '+est+'"><input type="checkbox" id="'+id+'_'+li+'_'+ci+'" '+((vals[li] && vals[li][ci])?'checked':'')+'></td>';
+        if(campo.tipo === 'tabelaCheck') h += '<td style="text-align:center; '+est+'">'+ciCxnHtml(id+'_'+li+'_'+ci, vals[li] && vals[li][ci], { title: col + ' — ' + linha })+'</td>';
         else h += '<td style="text-align:center; '+est+'"><input type="radio" name="'+id+'_'+li+'" id="'+id+'_'+li+'_'+ci+'" '+(vals[li] === ci?'checked':'')+'></td>';
       });
       return h + '<td style="text-align:right; padding:5px 0 5px 8px; border-bottom:1px solid var(--border);">'+ciVqHtml(id+'_'+li, kb+':'+linha, verif)+'</td></tr>';
@@ -6213,11 +6255,11 @@ function semAcento(t){ return String(t==null?'':t).normalize('NFD').replace(/[\u
         } else if(c.tipo === 'check'){
           bl.push({ b:'i', k:kb, r:c.label, m: v ? 1 : 0, q:0 });
         } else if(c.tipo === 'grupoCheck'){
-          c.opcoes.forEach(function(op, i){ var x = (v || [])[i]; var bi = { b:'i', k:kb + ':' + op, r:op, m: x ? 1 : 0, q:(typeof x === 'number' ? x : 0) }, dt = x ? ciDetTxt(c, d, i) : ''; if(dt) bi.d = dt; bl.push(bi); });
+          c.opcoes.forEach(function(op, i){ var x = (v || [])[i]; var bi = { b:'i', k:kb + ':' + ciChaveOp(c, i), r:op, m: x ? 1 : 0, q:(typeof x === 'number' ? x : 0) }, dt = x ? ciDetTxt(c, d, i) : ''; if(dt) bi.d = dt; bl.push(bi); });
         } else if(c.tipo === 'tabelaCheck' || c.tipo === 'tabelaRadio'){
           bl.push({ b:'t', k:kb, t:c.titulo, cols:c.colunas.slice(), radio:(c.tipo === 'tabelaRadio' ? 1 : 0), linhas:ciLinhasDaTabela(c, d).map(function(l, li){
             var x = (v || {})[li];
-            return { k:kb + ':' + l, r:l, m:c.colunas.map(function(col, ci){ return (c.tipo === 'tabelaRadio' ? x === ci : !!(x && x[ci])) ? 1 : 0; }) };
+            return { k:kb + ':' + l, r:l, m:c.colunas.map(function(col, ci){ return c.tipo === 'tabelaRadio' ? (x === ci ? 1 : 0) : ciNum(x && x[ci]); }) };   // tabelaCheck: quantidade (1, 2…)
           }) });
         }
       });
@@ -6236,7 +6278,7 @@ function semAcento(t){ return String(t==null?'':t).normalize('NFD').replace(/[\u
       (s.bl || []).forEach(function(b){
         if(b.b === 'c') por(b.k, s.id, s.t, (b.g ? b.g + ' — ' : '') + b.r, b.v || '');
         else if(b.b === 'i') por(b.k, s.id, s.t, b.r, b.m ? ('sim' + (b.q ? ' (quantidade ' + b.q + ')' : '') + (b.d ? ' — ' + b.d : '')) : '');
-        else if(b.b === 't') b.linhas.forEach(function(l){ por(l.k, s.id, s.t, b.t + ' — ' + l.r, b.cols.filter(function(c, i){ return l.m[i]; }).join(', ')); });
+        else if(b.b === 't') b.linhas.forEach(function(l){ por(l.k, s.id, s.t, b.t + ' — ' + l.r, b.cols.map(function(c, i){ var n = ciNum(l.m[i]); return n ? (n > 1 ? c + ' (' + n + ')' : c) : ''; }).filter(Boolean).join(', ')); });   // 1 = só o nome (igual ao de antes)
       });
       por(s.id + '.obs', s.id, s.t, 'Observações', s.obs || '');
       (s.notas || []).forEach(function(n){ por(s.id + '.nota:' + n.id, s.id, s.t, 'Observação nova', n.t || ''); });
@@ -6497,14 +6539,16 @@ function semAcento(t){ return String(t==null?'':t).normalize('NFD').replace(/[\u
         var temQtd = campo.comQuantidade && campo.comQuantidade.indexOf(i) !== -1;
         var qtdAtual = (typeof vals[i] === 'number') ? vals[i] : 1;
         var htmlQtd = temQtd ? '<input type="number" min="1" id="'+id+'_'+i+'_qtd" value="'+qtdAtual+'" style="width:52px; margin-left:6px; padding:3px 5px; font-size:12px; display:'+(marcadoG?'inline-block':'none')+';">' : '';
-        var defsD = (campo.detalhe || {})[i], valD = (((dadosSec || {})[campo.chave+'_d']) || {})[i] || {};
+        var defsD = (campo.detalhe || {})[i], valD = ciDetVal(campo, dadosSec, i);
         var htmlDet = defsD ? '<span class="ci-det" id="'+id+'_'+i+'_det" style="display:'+(marcadoG?'flex':'none')+';">'+defsD.map(function(f){
           var idf = id+'_'+i+'_d_'+f.k;
+          if(f.t === 'cxn') return '<span class="ci-det-cxn">'+ciCxnHtml(idf, valD[f.k], { max:f.max, title:f.r })+'<span class="ci-cxn-rot">'+escapeHtml(f.r)+(f.max ? ' <span class="hint">(até '+f.max+')</span>' : '')+'</span>'+
+            (f.q ? '<input type="text" id="'+id+'_'+i+'_d_'+f.q+'" placeholder="'+escapeHtml(f.ph || 'Quais?')+'" value="'+escapeHtml(valD[f.q] || '')+'" class="ci-det-txt ci-det-q">' : '')+'</span>';
           if(f.t === 'check') return '<label class="ci-det-chk"><input type="checkbox" id="'+idf+'"'+(valD[f.k]?' checked':'')+'> '+escapeHtml(f.r)+'</label>';
           if(f.t === 'num') return '<input type="number" min="0" id="'+idf+'" placeholder="'+escapeHtml(f.r)+'" title="'+escapeHtml(f.r)+'" value="'+escapeHtml(valD[f.k] === undefined ? '' : valD[f.k])+'" class="ci-det-num">';
           return '<input type="text" id="'+idf+'" placeholder="'+escapeHtml(f.r)+'" value="'+escapeHtml(valD[f.k] || '')+'" class="ci-det-txt">';
         }).join('')+'</span>' : '';
-        return '<div class="ci-opc'+(defsD?' com-det':'')+'"'+busca(op)+'><label class="'+(temQtd?'grupocheck-com-qtd':'')+'"><input type="checkbox" id="'+id+'_'+i+'" data-qtd-alvo="'+id+'_'+i+'_qtd" data-det-alvo="'+id+'_'+i+'_det" '+(marcadoG?'checked':'')+'> <span>'+escapeHtml(op)+(temQtd?' <span class="hint">(quantidade)</span>':'')+'</span>'+htmlQtd+'</label>'+htmlDet+ciVqHtml(id+'_'+i, kb+':'+op, verif)+'</div>';
+        return '<div class="ci-opc'+(defsD?' com-det':'')+'"'+busca(op + (defsD ? ' ' + defsD.map(function(f){ return f.r; }).join(' ') : ''))+'><label class="'+(temQtd?'grupocheck-com-qtd':'')+'"><input type="checkbox" id="'+id+'_'+i+'" data-qtd-alvo="'+id+'_'+i+'_qtd" data-det-alvo="'+id+'_'+i+'_det" '+(marcadoG?'checked':'')+'> <span>'+escapeHtml(op)+(temQtd?' <span class="hint">(quantidade)</span>':'')+'</span>'+htmlQtd+'</label>'+htmlDet+ciVqHtml(id+'_'+i, kb+':'+ciChaveOp(campo, i), verif)+'</div>';
       }).join('') + '</div>';
     }
     if(campo.tipo === 'tabelaCheck' || campo.tipo === 'tabelaRadio'){
@@ -6561,8 +6605,7 @@ function semAcento(t){ return String(t==null?'':t).normalize('NFD').replace(/[\u
       campo.linhas.forEach(function(linha, li){
         res[li] = {};
         campo.colunas.forEach(function(col, ci){
-          var el = document.getElementById(id+'_'+li+'_'+ci);
-          res[li][ci] = !!(el && el.checked);
+          res[li][ci] = ciCxnLer(id+'_'+li+'_'+ci) || false;   // quantidade (1, 2…) ou false
         });
       });
       return res;
@@ -6917,9 +6960,9 @@ function semAcento(t){ return String(t==null?'':t).normalize('NFD').replace(/[\u
         }
       });
       // Obs. da disciplina: o que vem depois de "Obs.:"; o resto que sobrou (anotações soltas) entra junto, para não se perder
-      var modelo = {}; sec.campos.forEach(function(c){ ciImpTok((c.label || '') + ' ' + (c.titulo || '') + ' ' + (c.opcoes || []).join(' ') + ' ' + (c.linhas || []).join(' ') + ' ' + (c.colunas || []).join(' ')).forEach(function(w){ modelo[w] = 1; }); });
+      var modelo = {}; sec.campos.forEach(function(c){ ciImpTok((c.label || '') + ' ' + (c.titulo || '') + ' ' + (c.opcoes || []).join(' ') + ' ' + Object.keys(c.chaveOp || {}).map(function(x){ return c.chaveOp[x]; }).join(' ') + ' ' + (c.linhas || []).join(' ') + ' ' + (c.colunas || []).join(' ')).forEach(function(w){ modelo[w] = 1; }); });
       'outros outro obs informar existirao que de piso ouver houver ponto af aq nao tera'.split(' ').forEach(function(w){ modelo[w] = 1; });
-      var rotulos = []; sec.campos.forEach(function(c){ [c.label, c.titulo].concat(c.opcoes || []).forEach(function(x){ if(x) rotulos.push(ciImpNorm(x)); }); });
+      var rotulos = []; sec.campos.forEach(function(c){ [c.label, c.titulo].concat(c.opcoes || [], Object.keys(c.chaveOp || {}).map(function(x){ return c.chaveOp[x]; })).forEach(function(x){ if(x) rotulos.push(ciImpNorm(x)); }); });
       // sobra que é só texto do próprio modelo (no PDF, pedaço de rótulo que quebrou de linha) não vira anotação
       var soModelo = function(t){ var n = ciImpNorm(t); if(!n) return true; if(!pdf) return false;
         return rotulos.some(function(r){ return r.indexOf(n) !== -1; }) || ciImpTok(t).every(function(w){ return modelo[w]; }) && ciImpTok(t).length <= 4; };
@@ -7220,7 +7263,7 @@ function semAcento(t){ return String(t==null?'':t).normalize('NFD').replace(/[\u
       var linhas = [];
       box.querySelectorAll('#'+idTab+'_corpo tr').forEach(function(tr, li){
         var n = document.getElementById(idTab+'_'+li+'_nome'), vq = document.getElementById('vq_'+idTab+'_'+li);
-        linhas.push({ nome: n ? n.value : '', m: campo.colunas.map(function(c, ci){ var e = document.getElementById(idTab+'_'+li+'_'+ci); return !!(e && e.checked); }), vq: !!(vq && vq.checked), k: vq ? vq.getAttribute('data-vq') : '' });
+        linhas.push({ nome: n ? n.value : '', m: campo.colunas.map(function(c, ci){ if(campo.tipo === 'tabelaCheck') return ciCxnLer(idTab+'_'+li+'_'+ci) || false; var e = document.getElementById(idTab+'_'+li+'_'+ci); return !!(e && e.checked); }), vq: !!(vq && vq.checked), k: vq ? vq.getAttribute('data-vq') : '' });
       });
       return linhas;
     }
@@ -7243,6 +7286,33 @@ function semAcento(t){ return String(t==null?'':t).normalize('NFD').replace(/[\u
       var l = tabLivreLer(idTab, inf.campo);
       if(add){ l.push({ nome:'', m: inf.campo.colunas.map(function(){ return false; }), vq:false }); tabLivreDesenhar(idTab, inf, l); var novo = document.getElementById(idTab+'_'+(l.length-1)+'_nome'); if(novo) novo.focus(); }
       else { l.splice(parseInt(del.getAttribute('data-li'), 10), 1); tabLivreDesenhar(idTab, inf, l); }
+    });
+    // Caixinhas que viram número (equipamentos, secador): marcar = 1; − e + mudam; chegar a 0 desmarca; data-max limita
+    function cxnAjustar(w, n){
+      var chk = w.querySelector('.ci-cxn-chk'), num = w.querySelector('.ci-cxn-num'), mx = parseInt(w.getAttribute('data-max'), 10) || 0;
+      if(!chk || !num || chk.disabled) return;
+      n = parseInt(n, 10) || 0; if(mx && n > mx) n = mx;
+      if(n > 0){ num.value = n; chk.checked = true; w.classList.add('on'); }
+      else { chk.checked = false; num.value = 1; w.classList.remove('on'); }
+    }
+    if(box.__ciCxnClick) box.removeEventListener('click', box.__ciCxnClick);   // a janela é reaproveitada: só um ouvinte por vez
+    box.addEventListener('click', box.__ciCxnClick = function(e){
+      var b = e.target.closest && e.target.closest('.ci-cxn-menos, .ci-cxn-mais, .ci-cxn-rot'); if(!b) return;
+      var w = b.classList.contains('ci-cxn-rot') ? b.parentNode.querySelector('.ci-cxn') : b.closest('.ci-cxn'); if(!w) return;
+      var chk = w.querySelector('.ci-cxn-chk'), n = chk.checked ? (parseInt(w.querySelector('.ci-cxn-num').value, 10) || 1) : 0;
+      if(b.classList.contains('ci-cxn-rot')){ if(!chk.checked) cxnAjustar(w, 1); return; }   // clicar no nome marca (não desmarca)
+      cxnAjustar(w, n + (b.classList.contains('ci-cxn-mais') ? 1 : -1));
+    });
+    if(box.__ciCxnChange) box.removeEventListener('change', box.__ciCxnChange);
+    box.addEventListener('change', box.__ciCxnChange = function(e){
+      var t = e.target; if(!t || !t.classList) return;
+      if(t.classList.contains('ci-cxn-chk')){ var w = t.closest('.ci-cxn'); cxnAjustar(w, t.checked ? Math.max(1, parseInt(w.querySelector('.ci-cxn-num').value, 10) || 1) : 0); }
+      else if(t.classList.contains('ci-cxn-num')){ cxnAjustar(t.closest('.ci-cxn'), t.value); }
+    });
+    if(box.__ciCxnInput) box.removeEventListener('input', box.__ciCxnInput);
+    box.addEventListener('input', box.__ciCxnInput = function(e){   // escreveu em "Outros: quais?" sem marcar: marca 1
+      var t = e.target; if(!t || !t.classList || !t.classList.contains('ci-det-q') || !t.value.trim()) return;
+      var w = t.parentNode.querySelector('.ci-cxn'); if(w && !w.querySelector('.ci-cxn-chk').checked) cxnAjustar(w, 1);
     });
     // Colar imagem: botão (lê a área de transferência direto) e uma área clicável que recebe o Ctrl+V
     function colarNaSecao(sk, arquivo){
@@ -7466,8 +7536,14 @@ function semAcento(t){ return String(t==null?'':t).normalize('NFD').replace(/[\u
             var dd = {};
             Object.keys(campo.detalhe).forEach(function(i){
               if(!d[campo.chave][i]) return;
-              var o = {}; campo.detalhe[i].forEach(function(f){ var ef = document.getElementById(idC+'_'+i+'_d_'+f.k); if(!ef) return; var x = f.t === 'check' ? !!ef.checked : ef.value.trim(); if(x) o[f.k] = x; });
-              if(Object.keys(o).length) dd[i] = o;
+              var o = {}; campo.detalhe[i].forEach(function(f){
+                if(f.t === 'cxn'){   // caixinha com número; "Outros" leva junto o texto de quais
+                  var nq = ciCxnLer(idC+'_'+i+'_d_'+f.k); if(!nq) return; o[f.k] = nq;
+                  if(f.q){ var eq = document.getElementById(idC+'_'+i+'_d_'+f.q), tq = eq ? eq.value.trim() : ''; if(tq) o[f.q] = tq; }
+                  return;
+                }
+                var ef = document.getElementById(idC+'_'+i+'_d_'+f.k); if(!ef) return; var x = f.t === 'check' ? !!ef.checked : ef.value.trim(); if(x) o[f.k] = x; });
+              if(Object.keys(o).length || (campo.legado && campo.legado[i])) dd[i] = o;   // com legado: grava mesmo vazio (deixa de ser documento antigo)
             });
             d[campo.chave+'_d'] = dd;
           }
@@ -7631,7 +7707,7 @@ function semAcento(t){ return String(t==null?'':t).normalize('NFD').replace(/[\u
           var linhas = b.linhas.filter(function(l){ return mostra(l.k, l.m.some(function(x){ return x; })); });
           if(!linhas.length) return;
           h = '<table class="eq-tabela"><thead><tr><th>'+escapeHtml(b.t)+'</th>'+b.cols.map(function(c){ return '<th>'+escapeHtml(c)+'</th>'; }).join('')+'</tr></thead><tbody>'+
-            linhas.map(function(l){ return '<tr'+(mudK[l.k]?' class="mudou"':'')+'><td>'+escapeHtml(l.r)+' '+tags(l.k)+antes(l.k)+'</td>'+l.m.map(function(x){ return '<td>'+(x?'<span class="eq-marca"></span>':'')+'</td>'; }).join('')+'</tr>'; }).join('')+
+            linhas.map(function(l){ return '<tr'+(mudK[l.k]?' class="mudou"':'')+'><td>'+escapeHtml(l.r)+' '+tags(l.k)+antes(l.k)+'</td>'+l.m.map(function(x){ var n = ciNum(x); return '<td>'+(!n ? '' : (b.radio ? '<span class="eq-marca"></span>' : '<span class="eq-num">'+n+'</span>'))+'</td>'; }).join('')+'</tr>'; }).join('')+
             '</tbody></table>';
         }
         if(h){ corpo += sub + h; sub = ''; }
