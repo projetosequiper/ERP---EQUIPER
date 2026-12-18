@@ -2970,12 +2970,23 @@ function gasMedidor(){                                      // medidor no ponto 
   return {gas, pc, pa, linha, Q, m, max: m ? m[gas] : null, acima: Q>0 && !m};
 }
 function medidorTxt(md){ return !(md.Q>0) ? "—" : md.m ? `${md.m.g} (até ${fmt(md.max,md.max<10?2:1)} m³/h de ${md.gas})` : `acima do G16 (${fmt(MEDIDORES[7][md.gas],0)} m³/h): consultar a concessionária`; }
-const Ltotal = () => S.gas.trechos.reduce((s,t)=>s + Math.max(0,num(t.L)), 0) + S.gas.pontos.reduce((s,p)=>s + Math.max(0,num(p.ramal)), 0);
+// 18/12 (Júlio): comprimento equivalente das conexões (planilha "GLP - NBR 13932 (rev.5)", aba "Perda carga liso": tubo liso — cobre, plástico).
+// O L de cálculo passa a ser metros de tubo + conexões; o equivalente depende do diâmetro de cada trecho, então calcRede repete até o diâmetro parar de mudar.
+const GAS_CONEX = [{k:"c90",n:"Cotovelo 90°"},{k:"c45",n:"Cotovelo 45°"},{k:"k90",n:"Curva 90°"},{k:"k45",n:"Curva 45°"},{k:"td",n:"Tê passagem direta"},{k:"tl",n:"Tê saída lateral"}];
+const GAS_LEQ = {15:[1.1,0.4,0.2,0.2,0.7,2.3], 22:[1.2,0.5,0.3,0.3,0.8,2.4], 28:[1.5,0.7,0.4,0.4,0.9,3.1], 35:[2.0,1.0,0.5,0.5,1.5,4.6], 42:[3.2,1.0,0.6,0.6,2.2,7.3], 54:[3.4,1.3,0.7,0.7,2.3,7.6]};
+let GAS_EQ = {tot:0, itens:[]};                              // equivalente das conexões da última conta (calcRede)
+const gasCxQtd = o => GAS_CONEX.map(c=>Math.max(0, Math.round(num((o.cx||{})[c.k])||0)));
+const gasTemCx = o => gasCxQtd(o).some(n=>n>0);
+function gasLeq(o, d){ const q = gasCxQtd(o), tab = GAS_LEQ[d] || GAS_LEQ[54]; return q.reduce((s,n,i)=>s + n*tab[i], 0); }
+const Lmetros = () => S.gas.trechos.reduce((s,t)=>s + Math.max(0,num(t.L)), 0) + S.gas.pontos.reduce((s,p)=>s + Math.max(0,num(p.ramal)), 0);
+const Ltotal = () => Lmetros() + (GAS_EQ.tot || 0);
 function parcelasL(){
   const G = S.gas, arr = G.trechos.map((t,k)=>({rot:rotTr(t,k), L:num(t.L)}));
   G.pontos.forEach(p=>{ if(num(p.ramal)>0) arr.push({rot:`${nomeNo(noPonto(p))}-${p.nome||"ponto"}`, L:num(p.ramal)}); });
+  if(GAS_EQ.tot > 0) arr.push({rot:"conexões", L:GAS_EQ.tot});
   return arr;
 }
+function gasCxHtml(o){ return `<div class="g-cx" style="grid-column:1/-1;display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;margin-top:6px;font-size:13px;color:var(--cinza-4)"><span>Conexões:</span>${GAS_CONEX.map(c=>`<label style="display:flex;align-items:center;gap:4px">${c.n}<input data-cx="${c.k}" type="number" min="0" step="1" inputmode="numeric" value="${esc((o.cx||{})[c.k] ?? "")}" placeholder="0" style="width:52px;padding:4px 6px"></label>`).join("")}</div>`; }
 const Lsoma = () => parcelasL().map(x=>`${fmt(x.L,1)} (${esc(x.rot)})`).join(" + ");
 function dimensiona(pc, semL){
   const {pa, linha} = potAdotada(pc);
@@ -2993,6 +3004,20 @@ function dimensiona(pc, semL){
   return {pc, pa, linha, Lin, Ltab: row?row[0]:null, row, d, cap, erro};
 }
 function calcRede(){
+  GAS_EQ = {tot:0, itens:[]};
+  const temCx = S.gas.trechos.some(gasTemCx) || S.gas.pontos.some(gasTemCx);
+  let res = calcRede1();
+  if(!temCx) return res;
+  for(let it=0; it<12; it++){
+    const itens = res.filter(r=>gasTemCx(r.tipo==="ramal" ? r.p : r.t)).map(r=>{ const o = r.tipo==="ramal" ? r.p : r.t, d = r.d || 54;
+      return {rot:r.rot, d, q:gasCxQtd(o), L:gasLeq(o, d)}; });
+    const tot = itens.reduce((s,x)=>s + x.L, 0);
+    if(Math.abs(tot - GAS_EQ.tot) < 1e-9 && it>0){ GAS_EQ.itens = itens; break; }
+    GAS_EQ = {tot, itens}; res = calcRede1();
+  }
+  return res;
+}
+function calcRede1(){
   const G = S.gas, nos = rede(), out = [];
   G.trechos.forEach((t,k)=>{
     const pts = jusante(nos, k+1), de = nos[k+1].de;
@@ -3066,6 +3091,7 @@ function renderGasListas(){
         <label class="campo">Comprimento do trecho<span class="unid"><input data-f="L" type="number" min="0" step="0.5" inputmode="decimal" value="${esc(t.L)}" placeholder="0"><b>m</b></span></label>
         ${k===nT-1 ? `<button class="x" type="button" data-rm aria-label="Remover trecho">×</button>` : `<span></span>`}
       </div>
+      ${gasCxHtml(t)}
       <div class="tr-chips" data-alim></div>
       <div class="tr-res" data-res></div>
     </div>`).join("") : `<p class="vazio">Nenhum trecho ainda. O primeiro trecho sai do medidor (A).</p>`;
@@ -3081,10 +3107,12 @@ function renderGasListas(){
       <label class="campo">Ramal<span class="unid"><input data-f="ramal" type="number" min="0" step="0.5" inputmode="decimal" value="${esc(p.ramal??"")}" placeholder="0"><b>m</b></span></label>
       <div class="p-total">Total<b data-tot>0</b></div>
       <button class="x" type="button" data-rm aria-label="Remover ponto">×</button>
+      ${gasCxHtml(p)}
     </div>`).join("") : `<p class="vazio">Nenhum ponto de consumo cadastrado.</p>`;
   atualizarGas();
 }
 function atualizarGas(){
+  calcRede();
   const G = S.gas, nos = rede();
   $("g-classe-campo").style.display = G.material==="cobre" ? "" : "none";
   const total = G.pontos.reduce((s,p)=>s + kTot(p), 0);
@@ -3118,7 +3146,7 @@ function atualizarGas(){
       <td>${r.tipo==="principal" ? (r.dir==="h" ? nomePav(r.pavAte) : r.dir==="su"||r.dir==="sd" ? `${nomePav(r.pavAte)} (${r.dir==="su"?"sobe":"desce"} de nível)` : `${nomePav(r.pavDe)} ${DIR_TXT[r.dir]} ${nomePav(r.pavAte)}`) : nomePav(nos[r.no]?.pav||0)}</td>
       <td class="n">${r.Lseg>0?fmt(r.Lseg,1)+" m":"—"}</td><td class="n">${fmt(r.pc)}</td><td class="n">${fmt(r.pa)}</td><td class="n">${r.pa>0?fmt(gasVazao(r.pa),2)+" m³/h":"—"}</td><td class="n">${r.Ltab!=null?fmt(r.Ltab)+" m":"—"}</td>
       <td class="d ${r.erro?"falha":""}">${r.erro?`<span style="font:600 14px var(--sans)">${r.erro}</span>`:`${rotDiam(r.d)} <span style="font-family:var(--sans);font-weight:400;font-size:14px;color:var(--cinza-4)">${rotPol(r.d)}</span>`}</td></tr>`).join("")}
-    </tbody></table><p class="fonte">↳ = ramal em T até o ponto de consumo; ↑ ↓ = prumada entre pavimentos. Pc e Pa em kcal/min. L de cálculo = soma de todos os trechos e ramais (${fmt(Ltotal(),1)} m), arredondada para a linha imediatamente superior da tabela de diâmetros. Vazão = Pa × 60 ÷ ${fmt(GAS_PCI_M3[G.gas==="GLP"?"GLP":"GN"])} kcal/m³.</p>`
+    </tbody></table><p class="fonte">↳ = ramal em T até o ponto de consumo; ↑ ↓ = prumada entre pavimentos. Pc e Pa em kcal/min. L de cálculo = soma de todos os trechos e ramais (${fmt(Ltotal(),1)} m), ${GAS_EQ.tot>0?` (${fmt(Lmetros(),1)} m de tubo + ${fmt(GAS_EQ.tot,1)} m de conexões)`:""} arredondada para a linha imediatamente superior da tabela de diâmetros. Vazão = Pa × 60 ÷ ${fmt(GAS_PCI_M3[G.gas==="GLP"?"GLP":"GN"])} kcal/m³.</p>`
     : `<p class="vazio">Cadastre trechos para ver o quadro.</p>`;
   { const md = gasMedidor(); $("g-medidor").innerHTML = md.Q>0 ? `<div class="params p4"><div class="param"><small>Potência adotada (medidor)</small><strong>${fmt(md.pa)}</strong><em>kcal/min</em></div>
       <div class="param"><small>Vazão no medidor</small><strong>${fmt(md.Q,2)}</strong><em>m³/h de ${md.gas}</em></div>
@@ -3230,8 +3258,9 @@ function memorialGas(res){
   if(!G.trechos.length) return `<p class="vazio">Cadastre trechos para ver o memorial.</p>`;
   const parc = parcelasL(), rowL = TAB_D.find(r=>r[0]>=Lt);
   const semL = G.trechos.map((t,k)=>num(t.L)>0?null:rotTr(t,k)).filter(Boolean);
+  const cxL = GAS_EQ.itens.length ? `<p class="mc-l">Conexões (comprimento equivalente, tubo liso, pelo diâmetro do trecho):</p>` + GAS_EQ.itens.map(x=>`<p class="mc-l">${esc(x.rot)} (${x.d} mm · ${EQUIV[x.d]?.pol||""}): ${x.q.map((n,i)=>n>0?`${n} ${GAS_CONEX[i].n.toLowerCase()} × ${fmt(GAS_LEQ[x.d][i],1)}`:null).filter(Boolean).join(" + ")} = <b>${fmt(x.L,1)} m</b></p>`).join("") : "";
   let h = `<div class="mc-bloco"><h4>Comprimento de cálculo (L)</h4>
-    <p class="mc-l">L = soma dos comprimentos de todos os trechos e ramais</p>
+    <p class="mc-l">L = soma dos comprimentos de todos os trechos e ramais${GAS_EQ.tot>0?" + comprimento equivalente das conexões":""}</p>${cxL}
     <p class="mc-l">L = ${parc.map(x=>`${fmt(x.L,1)} <em>(${esc(x.rot)})</em>`).join(" + ")} = <b>${fmt(Lt,1)} m</b></p>
     <p class="mc-l">${!(Lt>0) ? `<span class="mc-aviso">Informe o comprimento dos trechos.</span>` : rowL ? `Linha usada na tabela de diâmetros: <b>L = ${fmt(rowL[0])} m</b> <em>(${rowL[0]===Lt?"valor exato":"linha imediatamente superior"})</em>` : `<span class="mc-aviso">L acima de 200 m, fora da tabela.</span>`}</p>
     ${semL.length?`<p class="mc-l mc-aviso">Trecho sem comprimento: ${semL.join(", ")}.</p>`:""}</div>`;
@@ -3749,7 +3778,7 @@ function relGas(){
       ${td("Poder calorífico superior (PCS)", `${fmt(PCS[G.gas])} ${G.gas==="GN"?"kcal/m³":"kcal/kg"}`)}
       ${td("Densidade", `${fmt(DENS[G.gas],2)} kg/m³`)}
       ${td("Material da tubulação", matTxt)}
-      ${td("Comprimento de cálculo (L)", `${Lsoma()} = ${fmt(Ltotal(),1)} m (soma de todos os trechos e ramais)`)}
+      ${td("Comprimento de cálculo (L)", `${Lsoma()} = ${fmt(Ltotal(),1)} m (soma de todos os trechos e ramais${GAS_EQ.tot>0?` e ${fmt(GAS_EQ.tot,1)} m de conexões`:""})`)}
       ${td("Potência instalada total", `${fmt(total)} kcal/min`)}
       ${(()=>{ const md = gasMedidor(); return md.Q>0 ? td("Vazão no medidor (ponto A)", `${fmt(md.pa)} kcal/min × 60 ÷ ${fmt(GAS_PCI_M3[md.gas])} kcal/m³ = ${fmt(md.Q,2)} m³/h de ${md.gas}`) + td("Medidor indicado", medidorTxt(md)) : ""; })()}</tbody></table>`)}
     ${sec("Pontos de consumo", `<table class="r-t"><thead><tr><th>Ponto</th><th>Equipamento</th><th class="c">Qtd.</th><th class="n">Consumo unit. (kcal/min)</th><th class="n">Total (kcal/min)</th><th class="c">Ligado em</th><th class="n">Ramal (m)</th></tr></thead><tbody>
@@ -4072,6 +4101,7 @@ function ligar(){
   });
   $("g-pontos").addEventListener("input", e=>{
     const el = e.target.closest(".ponto"); if(!el) return; const p = G().pontos.find(x=>x.id===el.dataset.id); const f = e.target.dataset.f;
+    if(e.target.dataset.cx){ p.cx = p.cx || {}; p.cx[e.target.dataset.cx] = e.target.value; }
     if(f==="nome") p.nome = e.target.value;
     if(f==="qtd") p.qtd = e.target.value;
     if(f==="ramal") p.ramal = e.target.value;
@@ -4103,7 +4133,8 @@ function ligar(){
   $("g-novo-L").addEventListener("keydown", e=>{ if(e.key==="Enter") $("g-add-trecho").click(); });
   $("g-trechos").addEventListener("input", e=>{
     const el = e.target.closest(".trecho"); if(!el) return; const t = G().trechos.find(x=>x.id===el.dataset.id);
-    t.L = e.target.value; atualizarGas(); resumo(); salvar();
+    if(e.target.dataset.cx){ t.cx = t.cx || {}; t.cx[e.target.dataset.cx] = e.target.value; } else t.L = e.target.value;
+    atualizarGas(); resumo(); salvar();
   });
   $("g-trechos").addEventListener("click", e=>{
     if(!e.target.closest("[data-rm]")) return;
