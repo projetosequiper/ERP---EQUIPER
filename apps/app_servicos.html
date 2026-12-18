@@ -30807,6 +30807,17 @@ function gar83Dados(d){
   return { cliente: d.cliente, endereco: d.endereco, inicio: d.garInicio || '', itens, fabs, gerais: GAR83_GERAIS, rodape: 'Os prazos e condições acima são os dos termos de garantia dos fabricantes e prevalecem os do certificado que acompanha cada equipamento. Guarde as notas fiscais e este manual.' };
 }
 window.__GAR_TESTE = { GAR83, GAR83_FAB, gar83Novo, gar83Dados };   // ERP: inspeção em testes (t221)
+// ERP 18/12 (Júlio, "Sim, ler do banco"): a lista vem de garantias_equip, a mesma do orçamento. A cópia GAR83 acima fica só de reserva, se o banco não responder.
+async function gar83DoBanco(){
+  const sb = typeof erpSb === 'function' ? erpSb() : null; if(!sb) return false;
+  try{ const r = await sb.from('garantias_equip').select('k,fabricante,nome,tipos,meses,dias,prazo,ordem').eq('ativo', true);
+    if(r.error || !r.data || !r.data.length) return false;
+    const l = r.data.slice().sort((a, b) => (a.ordem == null ? 1e9 : a.ordem) - (b.ordem == null ? 1e9 : b.ordem) || String(a.nome).localeCompare(String(b.nome), 'pt-BR'));
+    GAR83.splice(0, GAR83.length, ...l.map(g => ({ k: g.k, fab: g.fabricante || '', nome: g.nome, tipos: g.tipos || [], meses: g.meses || null, dias: g.dias || null, prazo: g.prazo || '' })));
+    window.__GAR_TESTE.doBanco = true; return true;
+  }catch(e){ return false; }
+}
+window.__GAR_TESTE.lerDoBanco = gar83DoBanco;
 function gar83Html(d, extraTipos){
   const g = d.garantias || []; const marcados = new Set(g.map(x => x.k));
   const tipos = MAN_TIPOS.map(t => t[0]).filter(k => d.tipos.includes(k) || extraTipos.has(k)).filter(k => GAR83.some(c => c.tipos.includes(k)));
@@ -30831,7 +30842,7 @@ const manEnviado = (regs) => { const c = manEstado(regs); return !!c && !!MAN_RE
 const manPendentes = () => cmClientesFinalizados().filter(g => !manEnviado(g.regs));
 // ---------- tela do manual de um cliente ----------
 async function abrirManualOperacao(rids){
-  await carregarInstTodos(); await garantirManuais(); await garantirAvulsos();
+  await carregarInstTodos(); await garantirManuais(); await garantirAvulsos(); await gar83DoBanco();   /* ERP 18/12: garantias do banco */
   const regs = rids.map(id => porId(id) || storeCm.items.find(r => r.id === id)).filter(Boolean); if(!regs.length) return;
   const avulso = !!regs[0].avulso; const storeDe = avulso ? storeCm : store;
   const r0 = regs[0]; const cli = (typeof clients !== 'undefined' ? clients : []).find(c => String(c.id) === String(r0.clienteId)) || clientePorNome(r0.cliente);
