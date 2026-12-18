@@ -2019,6 +2019,7 @@ table.r-t{width:100%;border-collapse:collapse;font-size:8.8pt;break-inside:auto}
         <div class="num">4</div>
         <div>
           <div class="etapa-cab"><h3>Quadro de diâmetros e medidor</h3><span class="nbr">vazão pela planilha de gás · medidores do catálogo LAO</span></div>
+          <div id="g-medcfg" class="params" style="display:flex;flex-wrap:wrap;gap:10px;margin-bottom:10px"></div>
           <div id="g-medidor" style="margin-bottom:12px"></div>
           <div class="rolar" id="g-quadro"></div>
         </div>
@@ -2969,6 +2970,25 @@ function gasMedidor(){                                      // medidor no ponto 
   const Q = gasVazao(pa), m = Q>0 ? MEDIDORES.find(x=>x[gas] >= Q - 1e-9) : null;
   return {gas, pc, pa, linha, Q, m, max: m ? m[gas] : null, acima: Q>0 && !m};
 }
+// 18/12 (Júlio): medição individual por apartamento; os medidores ficam todos juntos num pavimento ou no andar de cada apartamento.
+const gasMedApto = () => S.gas.medicao === "apto";
+function gasMedidoresApto(){
+  const G = S.gas, gas = G.gas==="GLP" ? "GLP" : "GN", nos = rede(), grupos = new Map();
+  G.pontos.forEach(p=>{ const a = String(p.apto||"").trim(); if(!grupos.has(a)) grupos.set(a, []); grupos.get(a).push(p); });
+  const lista = [...grupos.entries()].filter(([a])=>a).sort((x,y)=>x[0].localeCompare(y[0], "pt-BR", {numeric:true})).map(([a, pts])=>{
+    const pc = pts.reduce((s,p)=>s + kTot(p), 0), {pa, linha} = potAdotada(pc), Q = gasVazao(pa), m = Q>0 ? MEDIDORES.find(x=>x[gas] >= Q - 1e-9) : null;
+    const pavs = [...new Set(pts.map(p=>nos[noPonto(p)]?.pav ?? 0))].sort((x,y)=>x-y);
+    const local = G.medLocal === "andar" ? pavs.map(nomePav).join(" e ") : nomePav(Math.round(num(G.medPav ?? G.pavMedidor)));
+    return {apto:a, pts, pc, pa, linha, Q, m, max: m ? m[gas] : null, acima: Q>0 && !m, local}; });
+  return {gas, lista, sem: (grupos.get("") || []).filter(p=>kTot(p)>0)};
+}
+function renderGasMedCfg(){
+  const el = $("g-medcfg"); if(!el) return; const G = S.gas, apto = gasMedApto();
+  const faixa = []; for(let p=5; p>=-3; p--) faixa.push(p);
+  el.innerHTML = `<label class="campo">Medição<select data-gmc="medicao"><option value="unica"${apto?"":" selected"}>Um medidor (no ponto A)</option><option value="apto"${apto?" selected":""}>Um medidor por apartamento</option></select></label>
+    ${apto ? `<label class="campo">Onde ficam os medidores<select data-gmc="medLocal"><option value="junto"${G.medLocal==="andar"?"":" selected"}>Todos juntos no mesmo pavimento</option><option value="andar"${G.medLocal==="andar"?" selected":""}>No andar de cada apartamento</option></select></label>
+      ${G.medLocal==="andar" ? "" : `<label class="campo">Pavimento dos medidores<select data-gmc="medPav">${faixa.map(p=>`<option value="${p}"${Math.round(num(G.medPav ?? G.pavMedidor))===p?" selected":""}>${esc(nomePav(p))}</option>`).join("")}</select></label>`}` : ""}`;
+}
 function medidorTxt(md){ return !(md.Q>0) ? "—" : md.m ? `${md.m.g} (até ${fmt(md.max,md.max<10?2:1)} m³/h de ${md.gas})` : `acima do G16 (${fmt(MEDIDORES[7][md.gas],0)} m³/h): consultar a concessionária`; }
 // 18/12 (Júlio): comprimento equivalente das conexões (planilha "GLP - NBR 13932 (rev.5)", aba "Perda carga liso": tubo liso — cobre, plástico).
 // O L de cálculo passa a ser metros de tubo + conexões; o equivalente depende do diâmetro de cada trecho, então calcRede repete até o diâmetro parar de mudar.
@@ -3083,6 +3103,7 @@ function criarTrecho(de, dir, L){
 
 /* ---------- Listas ---------- */
 function renderGasListas(){
+  renderGasMedCfg();
   const G = S.gas, nT = G.trechos.length, nos = rede();
   $("g-trechos").innerHTML = nT ? G.trechos.map((t,k)=>`
     <div class="trecho" data-id="${t.id}">
@@ -3107,6 +3128,7 @@ function renderGasListas(){
       <label class="campo">Ramal<span class="unid"><input data-f="ramal" type="number" min="0" step="0.5" inputmode="decimal" value="${esc(p.ramal??"")}" placeholder="0"><b>m</b></span></label>
       <div class="p-total">Total<b data-tot>0</b></div>
       <button class="x" type="button" data-rm aria-label="Remover ponto">×</button>
+      ${gasMedApto() ? `<label class="campo" style="grid-column:1/-1;max-width:260px">Apartamento<input data-f="apto" value="${esc(p.apto||"")}" placeholder="Ex.: 101"></label>` : ""}
       ${gasCxHtml(p)}
     </div>`).join("") : `<p class="vazio">Nenhum ponto de consumo cadastrado.</p>`;
   atualizarGas();
@@ -3148,7 +3170,16 @@ function atualizarGas(){
       <td class="d ${r.erro?"falha":""}">${r.erro?`<span style="font:600 14px var(--sans)">${r.erro}</span>`:`${rotDiam(r.d)} <span style="font-family:var(--sans);font-weight:400;font-size:14px;color:var(--cinza-4)">${rotPol(r.d)}</span>`}</td></tr>`).join("")}
     </tbody></table><p class="fonte">↳ = ramal em T até o ponto de consumo; ↑ ↓ = prumada entre pavimentos. Pc e Pa em kcal/min. L de cálculo = soma de todos os trechos e ramais (${fmt(Ltotal(),1)} m), ${GAS_EQ.tot>0?` (${fmt(Lmetros(),1)} m de tubo + ${fmt(GAS_EQ.tot,1)} m de conexões)`:""} arredondada para a linha imediatamente superior da tabela de diâmetros. Vazão = Pa × 60 ÷ ${fmt(GAS_PCI_M3[G.gas==="GLP"?"GLP":"GN"])} kcal/m³.</p>`
     : `<p class="vazio">Cadastre trechos para ver o quadro.</p>`;
-  { const md = gasMedidor(); $("g-medidor").innerHTML = md.Q>0 ? `<div class="params p4"><div class="param"><small>Potência adotada (medidor)</small><strong>${fmt(md.pa)}</strong><em>kcal/min</em></div>
+  if(gasMedApto()){ const md = gasMedidor(), A = gasMedidoresApto();
+    $("g-medidor").innerHTML = (md.Q>0 ? `<div class="params p4"><div class="param"><small>Vazão total no ponto A</small><strong>${fmt(md.Q,2)}</strong><em>m³/h de ${md.gas} (rede toda)</em></div>
+      <div class="param"><small>Apartamentos</small><strong>${A.lista.length}</strong><em>um medidor cada</em></div></div>` : "")
+      + (A.lista.length ? `<div class="rolar"><table class="quadro"><thead><tr><th>Apartamento</th><th>Medidor em</th><th class="n">Pc</th><th class="n">Pa</th><th class="n">Vazão</th><th>Medidor</th></tr></thead><tbody>
+        ${A.lista.map(x=>`<tr><td>${esc(x.apto)}</td><td>${esc(x.local)}</td><td class="n">${fmt(x.pc)}</td><td class="n">${fmt(x.pa)}</td><td class="n">${fmt(x.Q,2)} m³/h</td>
+          <td class="d"${x.acima?' style="color:var(--vermelho,#c00)"':""}>${x.m ? `${x.m.g} <span style="font-family:var(--sans);font-weight:400;font-size:14px;color:var(--cinza-4)">até ${fmt(x.max,x.max<10?2:1)} m³/h</span>` : `<span style="font:600 14px var(--sans)">acima do G16</span>`}</td></tr>`).join("")}</tbody></table></div>` : "")
+      + (A.sem.length ? `<p class="dica" style="border-color:var(--vermelho,#c00);color:var(--vermelho,#c00)">Sem apartamento: ${A.sem.map(p=>esc(p.nome||"—")).join(", ")}. Informe o apartamento de cada ponto de consumo.</p>` : "")
+      + (!A.lista.length && !A.sem.length ? `<p class="vazio">Ligue pontos de consumo e informe o apartamento de cada um.</p>` : "")
+      + `<p class="fonte">Cada medidor com a potência dos pontos do apartamento e a potência adotada da tabela; vazão = Pa × 60 ÷ ${fmt(GAS_PCI_M3[A.gas])} kcal/m³. ${A.gas==="GN"?"":""}Vazões máximas do catálogo LAO: ${MEDIDORES.map(x=>`${x.g} ${fmt(x[A.gas],x[A.gas]<10?2:1)}`).join(" · ")} m³/h de ${A.gas}.</p>`;
+  } else { const md = gasMedidor(); $("g-medidor").innerHTML = md.Q>0 ? `<div class="params p4"><div class="param"><small>Potência adotada (medidor)</small><strong>${fmt(md.pa)}</strong><em>kcal/min</em></div>
       <div class="param"><small>Vazão no medidor</small><strong>${fmt(md.Q,2)}</strong><em>m³/h de ${md.gas}</em></div>
       <div class="param"${md.acima?' style="color:var(--vermelho,#c00)"':""}><small>Medidor indicado</small><strong>${md.m ? md.m.g : "—"}</strong><em>${md.m ? `até ${fmt(md.max,md.max<10?2:1)} m³/h` : "acima do G16"}</em></div></div>
       ${md.acima ? `<p class="dica" style="border-color:var(--vermelho,#c00);color:var(--vermelho,#c00)">A vazão passa do maior medidor do catálogo (G16, ${fmt(MEDIDORES[7][md.gas],0)} m³/h de ${md.gas}): consultar a concessionária.</p>` : ""}
@@ -3276,7 +3307,13 @@ function memorialGas(res){
       <p class="mc-l fim">${r.erro ? `<span class="mc-aviso">${r.erro}</span>` : `Diâmetro adotado: <b>${rotDiam(r.d)} (${rotPol(r.d)})</b>${G.material==="multicamada"?` <em>(equivalente ao cobre ${r.d} mm)</em>`:` <em>— tubo ${r.d} × ${ESPESS[r.d][G.classe]} mm, classe ${G.classe}</em>`}`}</p></div>`;
   }).join("");
   const md = gasMedidor();
-  if(md.pc > 0) h += `<div class="mc-bloco"><h4>Medidor<span>ponto A · toda a potência instalada</span></h4>
+  if(gasMedApto()){ const A = gasMedidoresApto();
+    h += A.lista.map(x=>`<div class="mc-bloco"><h4>Medidor · apartamento ${esc(x.apto)}<span>medidor em ${esc(x.local)}</span></h4>
+      <p class="mc-l"><b>1.</b> Potência do apartamento: Pc = ${x.pts.map(p=>`${fmt(num(p.qtd))} × ${fmt(kPonto(p),1)} <em>(${esc(p.nome||"—")})</em>`).join(" + ")} = <b>${fmt(x.pc)} kcal/min</b> · Pa = <b>${fmt(x.pa)} kcal/min</b> <em>(${x.linha||"—"})</em></p>
+      <p class="mc-l"><b>2.</b> Vazão = ${fmt(x.pa)} × 60 ÷ ${fmt(GAS_PCI_M3[A.gas])} kcal/m³ = <b>${fmt(x.Q,2)} m³/h de ${A.gas}</b></p>
+      <p class="mc-l fim">${x.m ? `Medidor indicado: <b>${x.m.g}</b> <em>(menor medidor com vazão máxima ≥ ${fmt(x.Q,2)} m³/h · catálogo LAO)</em>` : `<span class="mc-aviso">Vazão acima do G16: consultar a concessionária.</span>`}</p></div>`).join("")
+      + (A.sem.length ? `<div class="mc-bloco"><p class="mc-l mc-aviso">Pontos sem apartamento: ${A.sem.map(p=>esc(p.nome||"—")).join(", ")}.</p></div>` : "");
+  } else if(md.pc > 0) h += `<div class="mc-bloco"><h4>Medidor<span>ponto A · toda a potência instalada</span></h4>
       <p class="mc-l"><b>1.</b> Potência instalada: Pc = <b>${fmt(md.pc)} kcal/min</b> · potência adotada: Pa = <b>${fmt(md.pa)} kcal/min</b> <em>(${md.linha||"—"})</em></p>
       <p class="mc-l"><b>2.</b> Vazão = Pa × 60 ÷ PCI = ${fmt(md.pa)} × 60 ÷ ${fmt(GAS_PCI_M3[md.gas])} kcal/m³ = <b>${fmt(md.Q,2)} m³/h de ${md.gas}</b></p>
       <div class="mc-rolar"><table class="mc-tab"><tr><th>Medidor</th>${MEDIDORES.map(x=>`<th style="text-align:right">${x.g}</th>`).join("")}</tr>
@@ -3780,7 +3817,10 @@ function relGas(){
       ${td("Material da tubulação", matTxt)}
       ${td("Comprimento de cálculo (L)", `${Lsoma()} = ${fmt(Ltotal(),1)} m (soma de todos os trechos e ramais${GAS_EQ.tot>0?` e ${fmt(GAS_EQ.tot,1)} m de conexões`:""})`)}
       ${td("Potência instalada total", `${fmt(total)} kcal/min`)}
-      ${(()=>{ const md = gasMedidor(); return md.Q>0 ? td("Vazão no medidor (ponto A)", `${fmt(md.pa)} kcal/min × 60 ÷ ${fmt(GAS_PCI_M3[md.gas])} kcal/m³ = ${fmt(md.Q,2)} m³/h de ${md.gas}`) + td("Medidor indicado", medidorTxt(md)) : ""; })()}</tbody></table>`)}
+      ${(()=>{ const md = gasMedidor(); if(gasMedApto()){ const A = gasMedidoresApto(); return td("Medição", `um medidor por apartamento · ${S.gas.medLocal==="andar" ? "no andar de cada apartamento" : "todos juntos no " + nomePav(Math.round(num(S.gas.medPav ?? S.gas.pavMedidor)))}`)
+          + A.lista.map(x=>td(`Medidor · apto ${esc(x.apto)}`, `${fmt(x.pa)} kcal/min → ${fmt(x.Q,2)} m³/h · ${medidorTxt({...x, gas:A.gas})} · em ${esc(x.local)}`)).join("")
+          + (A.sem.length ? td("Sem apartamento", `<span class="r-no">${A.sem.map(p=>esc(p.nome||"—")).join(", ")}</span>`) : ""); }
+        return md.Q>0 ? td("Vazão no medidor (ponto A)", `${fmt(md.pa)} kcal/min × 60 ÷ ${fmt(GAS_PCI_M3[md.gas])} kcal/m³ = ${fmt(md.Q,2)} m³/h de ${md.gas}`) + td("Medidor indicado", medidorTxt(md)) : ""; })()}</tbody></table>`)}
     ${sec("Pontos de consumo", `<table class="r-t"><thead><tr><th>Ponto</th><th>Equipamento</th><th class="c">Qtd.</th><th class="n">Consumo unit. (kcal/min)</th><th class="n">Total (kcal/min)</th><th class="c">Ligado em</th><th class="n">Ramal (m)</th></tr></thead><tbody>
       ${G.pontos.map(p=>`<tr><td>${esc(p.nome)||"—"}</td><td>${esc(p.equip)||"Informado"}</td><td class="c">${fmt(num(p.qtd))}</td><td class="n">${fmt(kPonto(p),1)}</td><td class="n">${fmt(kTot(p))}</td><td class="c">${nomeNo(noPonto(p))} · ${nomePav(rede()[noPonto(p)]?.pav||0)}</td><td class="n">${num(p.ramal)>0?fmt(num(p.ramal),1):"—"}</td></tr>`).join("")}
       <tr class="tot"><td colspan="4">Potência instalada total</td><td class="n">${fmt(total)}</td><td colspan="2"></td></tr></tbody></table>`)}
@@ -4105,6 +4145,7 @@ function ligar(){
     if(f==="nome") p.nome = e.target.value;
     if(f==="qtd") p.qtd = e.target.value;
     if(f==="ramal") p.ramal = e.target.value;
+    if(f==="apto") p.apto = e.target.value;
     if(f==="k"){ p.kgn = p.kglp = num(e.target.value);
       if(p.equip){ p.equip=""; el.querySelector('[data-f="equip"]').value=""; } }
     atualizarGas(); resumo(); salvar();
@@ -4146,6 +4187,8 @@ function ligar(){
   $("g-diagrama").addEventListener("click", e=>{ const a = e.target.closest(".alvo"); if(!a) return; e.stopPropagation(); abrirMenuNo(+a.dataset.no, e); });
   $("g-diagrama").addEventListener("click", e=>{ if(e.target.closest("[data-gno],[data-gpt],[data-gtr]") || Date.now()-(GD.t||0) < 500) e.stopPropagation(); });
   ligarGasLivre();
+  $("g-medcfg").addEventListener("change", e=>{ const k = e.target.dataset.gmc; if(!k) return;
+    S.gas[k] = k==="medPav" ? +e.target.value : e.target.value; renderGasListas(); resumo(); salvar(); });
   $("g-pavs").addEventListener("change", e=>{ if(e.target.dataset.gpm!==undefined){ S.gas.pavMedidor = +e.target.value; e.target.blur(); atualizarGas(); resumo(); salvar(); } });
   $("g-pavs").addEventListener("input", e=>{ const p = e.target.dataset.gpn; if(p===undefined) return; S.gas.pavNomes = S.gas.pavNomes||{}; S.gas.pavNomes[p] = e.target.value;
     const R = atualizarGasSemPavs(); salvar(); });
