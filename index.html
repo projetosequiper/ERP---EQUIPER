@@ -9930,6 +9930,183 @@ async function excelCotacao(ids, opt){ opt = opt || {};
   return arq;
 }
 
+/* ============ Vendas → Editar grupo de orçamentos (18/12 — pedido do Júlio, script 184) ============
+   "em orçamento [quero] criar na aba lateral o editar grupo de orçamento. vamos poder selecionar um cliente. escolher varios orçamentos
+   gerados pra ele, e aplicar mudanças em todos ao mesmo tempo, mudar condição de pagamento, descontos geral em % e valores
+   individualmente. ver pedidos no geral. salvar todos na pasta, baixar exel dos pedidos. acho que pode ter uma seleção de todos os
+   pedidos dele ou pedidos recentes com os pedidos dos ultimos 6 meses 3 meses 1 ano".
+   - Cliente = quem paga (orcamentos.pagador_id). Período pela data do orçamento: 3 meses, 6 meses (padrão), 1 ano ou todos.
+   - Só muda orçamento Em elaboração ou Enviado (Vencido também), de quem pode mexer em orçamento daquele tipo (podeOrc).
+     Aprovados, perdidos e cancelados entram para ver, para o PDF e para o Excel.
+   - As mudanças ficam marcadas na tela e só vão para o banco em "Salvar mudanças" (como o desconto da ficha: digita e depois aplica).
+     Desconto: o % geral vai para todos os escolhidos e o R$ é de cada um (tipo 'ambos', script 177); o total é refeito pelo gatilho
+     recalc do banco. Condição de pagamento: troca as parcelas pelas da condição, como na ficha.
+   - PDF de todos juntos (um arquivo com o total somado), PDF na pasta (um por pedido ou um único arquivo) e Excel com todos. */
+IC.vd_grupo = '<rect x="3" y="6" width="13" height="15" rx="2"/><path d="M7 3h12a2 2 0 0 1 2 2v12"/><path d="M7 11h5M7 15h5"/>';
+MENU.find(g => g.area === 'Orçamentos').itens.push(['vd_grupo', '📚', 'Editar grupo de orçamentos', 'DAPS']);
+
+const GRP_PER = [['3m', 'Últimos 3 meses', 3], ['6m', 'Últimos 6 meses', 6], ['1a', 'Último ano', 12], ['tudo', 'Todos', 0]];
+const grpEdita = o => ['elaboracao', 'enviado'].includes(o.etapa) && o.status !== 'inativo' && podeOrc(o.tipo);
+const grpDescIni = o => o.desconto_tipo === 'percentual' ? { p: Number(o.desconto_percentual) || 0, v: 0 }
+  : o.desconto_tipo === 'ambos' ? { p: Number(o.desconto_percentual) || 0, v: Number(o.desconto_valor) || 0 } : { p: 0, v: Number(o.desconto_valor) || 0 };
+const grpTipoDesc = (p, v) => p > 0 && v > 0 ? 'ambos' : p > 0 ? 'percentual' : 'valor';
+const grpTotal = (b, p, v) => Math.max(0, Math.round(((p > 0 ? b * (1 - p / 100) : b) - v) * 100) / 100);   // = orc_total_com_desconto
+const grpPct = n => Number(n || 0).toLocaleString('pt-BR', { maximumFractionDigits: 2 });
+const grpCondTxt = c => { const x = (ST.condicoes || []).find(y => y.codigo === c); return x ? String(x.codigo).padStart(3, '0') + ' · ' + x.descricao : c ? String(c) : 'personalizada'; };
+
+async function grpCarrega(S){
+  const per = GRP_PER.find(x => x[0] === S.per) || GRP_PER[1];
+  let q = sb.from('orcamentos').select('id,numero,tipo,etapa,status,data_orcamento,validade,total_bruto,total,frete,desconto_tipo,desconto_percentual,desconto_valor,condicao_pagamento_id,parcelas,referencia,obra_id,empresa,vendedor')
+    .eq('pagador_id', S.cli).or('status.is.null,status.neq.inativo');
+  if(per[2]){ const d = new Date(hojeISO() + 'T12:00'); d.setMonth(d.getMonth() - per[2]);
+    q = q.gte('data_orcamento', d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0')); }
+  const r = await q.order('data_orcamento', { ascending: false }).order('numero', { ascending: false });
+  if(r.error) throw r.error;
+  const L = r.data || [], ids = L.map(o => o.id), G = {}, partes = [];
+  for(let i = 0; i < ids.length; i += 80) partes.push(ids.slice(i, i + 80));
+  const gq = await Promise.all(partes.map(p => sb.from('orcamento_grupos').select('orcamento_id,titulo,total,aprovado,ordem').in('orcamento_id', p).order('ordem')));
+  gq.forEach(g => (g.data || []).forEach(x => (G[x.orcamento_id] ||= []).push(x)));
+  const apr = L.filter(o => /^aprovado/.test(o.etapa)).map(o => o.id), FS = {};
+  if(apr.length){ try{ const s = await sb.rpc('_orc_fat_sit', { p_ids: apr }); (s.data || []).forEach(x => { FS[x.id] = x.sit; }); }catch(e){} }
+  L.forEach(o => { const gs = G[o.id] || [];
+    o._tit = gs.filter(g => o.etapa !== 'aprovado_parcial' || g.aprovado).map(g => g.titulo).filter(t => t && !/^itens$/i.test(t)).join(' · ') || o.referencia || '';
+    o._sit = FS[o.id];
+    /* aprovado em parte: vale o que foi aprovado (com o desconto proporcional), como na lista de Orçamentos */
+    o._valor = o.etapa === 'aprovado_parcial' ? Math.round(gs.filter(g => g.aprovado).reduce((s, g) => s + Number(g.total), 0) * (Number(o.total_bruto) ? Number(o.total) / Number(o.total_bruto) : 1) * 100) / 100 : Number(o.total) || 0; });
+  return L;
+}
+
+async function telaGrupoOrc(){
+  const S = ST.vdGrupo = ST.vdGrupo || { cli: '', per: '6m', sel: {}, mud: {} }, seq = ST._grpSeq = (ST._grpSeq || 0) + 1;
+  carregandoTela(); await carregaCadastrosOrc();
+  if(S.cli && (S._chave !== S.cli + '|' + S.per || !S.L)){
+    try{ S.L = await grpCarrega(S); S._chave = S.cli + '|' + S.per; }
+    catch(e){ if(seq === ST._grpSeq) aviso('Erro ao carregar', esc(erroBanco(e))); return; }
+    const ok = new Set(S.L.map(o => o.id)); Object.keys(S.sel).forEach(k => { if(!ok.has(k)) delete S.sel[k]; }); Object.keys(S.mud).forEach(k => { if(!ok.has(k)) delete S.mud[k]; });
+  }
+  if(seq !== ST._grpSeq || ST.aba !== 'vd_grupo') return;
+  const L = S.cli ? S.L || [] : [], nPend = Object.keys(S.mud).length, edit = L.filter(grpEdita), cli = S.cli ? pessoa(S.cli) : null;
+  /* valores com as mudanças ainda não salvas */
+  const vis = o => { const i = grpDescIni(o), m = S.mud[o.id] || {}, p = 'p' in m ? m.p : i.p, v = 'v' in m ? m.v : i.v, b = Number(o.total_bruto) || Number(o.total) || 0;
+    const mudouD = 'p' in m || 'v' in m;
+    return { p, v, b, total: mudouD ? grpTotal(b, p, v) : o._valor, cond: 'cond' in m ? m.cond : o.condicao_pagamento_id, mudou: !!S.mud[o.id] }; };
+  const selL = L.filter(o => S.sel[o.id]), soma = selL.reduce((a, o) => { const x = vis(o); a.b += o.etapa === 'aprovado_parcial' ? o._valor : x.b; a.t += x.total; return a; }, { b: 0, t: 0 });
+  const tag = o => tagOrc(etapaVis(o.etapa, o._sit, o.validade));
+  const linha = o => { const x = vis(o), pode = grpEdita(o);
+    const porque = pode ? '' : !podeOrc(o.tipo) ? 'Seu perfil não muda orçamentos deste tipo' : 'Aprovado, perdido ou cancelado: não muda por aqui';
+    return `<tr data-grp="${o.id}" style="${x.mudou ? 'background:#fff7e6' : ''}"><td><input type="checkbox" data-gsel="${o.id}" ${S.sel[o.id] ? 'checked' : ''} style="width:auto"></td>
+      <td><b>${numOrc(o.numero)}</b><div class="muted" style="font-size:11px">${TIPOS_ORC[o.tipo] ? TIPOS_ORC[o.tipo][1] + ' ' + TIPOS_ORC[o.tipo][0] : ''}</div></td>
+      <td>${dataBR(o.data_orcamento)}${orcVencido(o.etapa, o.validade) ? `<div style="color:#c2410c;font-size:11px">venceu em ${dataBR(String(o.validade).slice(0, 10))}</div>` : ''}</td>
+      <td style="font-size:12px;font-weight:600;max-width:260px">${esc(o._tit) || '<span class="muted" style="font-weight:400">sem título</span>'}</td>
+      <td>${tag(o)}${x.mudou ? '<div style="color:#b45309;font-size:11px;font-weight:600">alterado · falta salvar</div>' : ''}</td>
+      <td style="text-align:right;white-space:nowrap">${R$(o.etapa === 'aprovado_parcial' ? o._valor : x.b)}</td>
+      ${pode ? `<td><input data-gp="${o.id}" inputmode="decimal" value="${x.p ? grpPct(x.p) : ''}" placeholder="0" style="width:64px;text-align:right" title="Desconto em % deste orçamento"></td>
+        <td><input data-gv="${o.id}" inputmode="decimal" value="${x.v ? numFmt(x.v) : ''}" placeholder="0,00" style="width:92px;text-align:right" title="Desconto em R$ deste orçamento (depois do %)"></td>`
+        : `<td style="text-align:right" title="${esc(porque)}">${x.p ? grpPct(x.p) + ' %' : '—'}</td><td style="text-align:right;white-space:nowrap" title="${esc(porque)}">${x.v ? R$(x.v) : '—'}</td>`}
+      <td style="text-align:right;white-space:nowrap"><b>${R$(x.total)}</b>${o.etapa === 'aprovado_parcial' ? '<div class="muted" style="font-size:11px">valor aprovado</div>' : ''}</td>
+      <td style="font-size:12px;${'cond' in (S.mud[o.id] || {}) ? 'color:#b45309;font-weight:600' : ''}">${esc(grpCondTxt(x.cond))}${pode ? '' : ` <span title="${esc(porque)}">🔒</span>`}</td>
+      <td><button class="btn peq" data-gabre="${o.id}">Abrir</button></td></tr>`; };
+  $('#conteudo').innerHTML = `<div class="card"><h2>Editar grupo de orçamentos</h2>
+      <p class="muted" style="font-size:13px;margin:0 0 10px">Escolha o cliente e os orçamentos dele. Mude a condição de pagamento e os descontos de todos de uma vez, veja o total, grave os PDFs na pasta e baixe o Excel.</p>
+      <div class="grade"><div class="campo largo"><span>Cliente</span><div id="grpCli">${nPend && cli ? `<b>${esc(cli.nome)}</b> <span class="muted" style="font-size:12px">· salve ou desfaça as mudanças para trocar de cliente</span>` : ''}</div></div></div>
+      <div class="chips" style="margin-top:10px">${GRP_PER.map(([k, r]) => `<button class="chip ${S.per === k ? 'on' : ''}" data-gper="${k}">${r}</button>`).join('')}</div></div>
+    ${!S.cli ? '<div class="card"><div class="vazio">Escolha o cliente para ver os orçamentos dele.</div></div>' : `<div class="card">
+      <div class="barra" style="gap:8px;flex-wrap:wrap;align-items:center"><b>${L.length.toLocaleString('pt-BR')} orçamento(s) ${S.per === 'tudo' ? 'no total' : 'no período'}</b>
+        <span class="muted" style="font-size:13px">Escolher:</span>
+        <button class="chip peq" data-gesc="todos">Todos</button><button class="chip peq" data-gesc="abertos" title="Em elaboração, enviados e vencidos">Em aberto</button><button class="chip peq" data-gesc="nenhum">Nenhum</button></div>
+      ${edit.length ? `<div class="barra" style="gap:10px;flex-wrap:wrap;align-items:flex-end;margin:10px 0;padding:10px;border:1px solid var(--borda);border-radius:10px">
+        <label class="campo" style="margin:0;min-width:240px">Condição de pagamento<select id="grpCond"><option value="">— escolha —</option>${(ST.condicoes || []).map(c => `<option value="${c.codigo}">${String(c.codigo).padStart(3, '0')} · ${esc(c.descricao)}</option>`).join('')}</select></label>
+        <button class="btn" id="grpCondAp">Aplicar aos escolhidos</button>
+        <label class="campo" style="margin:0;width:130px">Desconto geral %<input id="grpDesc" inputmode="decimal" placeholder="0"></label>
+        <button class="btn" id="grpDescAp">Aplicar aos escolhidos</button>
+        <span class="muted" style="font-size:12px;flex-basis:100%">Só mudam os orçamentos em elaboração ou enviados. O % geral vai para todos os escolhidos; o desconto em R$ é de cada um, na tabela. Nada vai para o banco antes de "Salvar mudanças".</span></div>` : ''}
+      <div style="overflow-x:auto"><table class="reg"><thead><tr><th><input type="checkbox" id="grpTodos" style="width:auto" ${L.length && selL.length === L.length ? 'checked' : ''} title="Escolher todos"></th><th>Nº</th><th>Data</th><th>Pedidos</th><th>Situação</th><th style="text-align:right">Bruto</th><th>Desc. %</th><th>Desc. R$</th><th style="text-align:right">Total</th><th>Condição</th><th></th></tr></thead>
+        <tbody>${L.map(linha).join('') || `<tr><td colspan="11" class="vazio">Nenhum orçamento deste cliente ${S.per === 'tudo' ? '' : 'no período (veja "Todos")'}.</td></tr>`}</tbody></table></div>
+      <p id="grpSoma" style="margin:10px 0 0;font-size:14px"><b>${selL.length}</b> escolhido(s) · bruto ${R$(soma.b)} · descontos ${R$(Math.max(0, Math.round((soma.b - soma.t) * 100) / 100))} · <b>total ${R$(soma.t)}</b>${nPend ? ` · <span style="color:#b45309;font-weight:600">${nPend} com mudança para salvar</span>` : ''}</p>
+      <div class="rodape" style="flex-wrap:wrap;gap:8px;margin-top:10px">
+        ${nPend ? '<button class="btn pri" id="grpSalvar">💾 Salvar mudanças (' + nPend + ')</button><button class="btn" id="grpDesfaz">Desfazer mudanças</button>' : ''}
+        <button class="btn" id="grpPdf" title="Um PDF com todos os escolhidos, um pedido por orçamento e o total somado">📄 Ver todos juntos (PDF)</button>
+        ${typeof pdfPastaPode === 'function' && pdfPastaPode() ? '<button class="btn" id="grpPasta" title="Grava na pasta um PDF de cada orçamento escolhido, com o nome no padrão">💾 Salvar na pasta (um por pedido)</button><button class="btn" id="grpPastaUni" title="Grava na pasta um único PDF com todos os escolhidos">💾 Salvar na pasta em um único arquivo</button>' : ''}
+        ${typeof excelCotacao === 'function' ? '<button class="btn" id="grpXls" title="Planilha de cotação com todos os escolhidos, cada um separado">📊 Baixar Excel</button>' : ''}</div></div>`}`;
+  if(!nPend || !cli) pickEmpresa($('#grpCli'), S.cli, pid => { if(pid === S.cli) return; S.cli = pid || ''; S.sel = {}; S.mud = {}; S.L = null; S._chave = ''; telaGrupoOrc(); }, { papel: 'cliente', rotulo: 'cliente' });
+  const descarta = async () => !Object.keys(S.mud).length || await modal('Mudanças não salvas', `Há mudanças em ${Object.keys(S.mud).length} orçamento(s) que ainda não foram salvas. Descartar?`, [['Voltar', false], ['Descartar', true, 'verm']]);
+  document.querySelectorAll('[data-gper]').forEach(b => b.onclick = async () => { if(b.dataset.gper === S.per || !await descarta()) return; S.per = b.dataset.gper; S.mud = {}; telaGrupoOrc(); });
+  if(!S.cli) return;
+  const Lid = id => L.find(o => o.id === id);
+  /* tira da lista de mudanças o que voltou a ser igual ao que está gravado */
+  const limpa = o => { const m = S.mud[o.id]; if(!m) return; const i = grpDescIni(o);
+    if(('p' in m || 'v' in m) && ('p' in m ? m.p : i.p) === i.p && ('v' in m ? m.v : i.v) === i.v){ delete m.p; delete m.v; }
+    if('cond' in m && m.cond === o.condicao_pagamento_id){ delete m.cond; delete m.parcelas; }
+    if(!Object.keys(m).length) delete S.mud[o.id]; };
+  document.querySelectorAll('[data-gsel]').forEach(c => c.onchange = () => { if(c.checked) S.sel[c.dataset.gsel] = true; else delete S.sel[c.dataset.gsel]; telaGrupoOrc(); });
+  $('#grpTodos').onchange = e => { S.sel = e.target.checked ? Object.fromEntries(L.map(o => [o.id, true])) : {}; telaGrupoOrc(); };
+  document.querySelectorAll('[data-gesc]').forEach(b => b.onclick = () => { const k = b.dataset.gesc;
+    S.sel = Object.fromEntries(L.filter(o => k === 'todos' || (k === 'abertos' && ['elaboracao', 'enviado'].includes(o.etapa))).map(o => [o.id, true])); telaGrupoOrc(); });
+  const lerValor = (inp, campo) => { const o = Lid(inp.dataset[campo === 'p' ? 'gp' : 'gv']); if(!o) return;
+    let n = inp.value.trim() ? num(inp.value) : 0;
+    if(n < 0 || (campo === 'p' && n >= 100)){ aviso('Desconto', campo === 'p' ? 'O desconto em % tem que ficar entre 0 e 99,99.' : 'O desconto em R$ não pode ser negativo.'); telaGrupoOrc(); return; }
+    n = Math.round(n * 100) / 100; (S.mud[o.id] ||= {})[campo] = n; limpa(o); telaGrupoOrc(); };
+  document.querySelectorAll('[data-gp]').forEach(i => { i.onchange = () => lerValor(i, 'p'); i.onkeydown = e => { if(e.key === 'Enter') i.blur(); }; });
+  document.querySelectorAll('[data-gv]').forEach(i => { i.onchange = () => lerValor(i, 'v'); i.onkeydown = e => { if(e.key === 'Enter') i.blur(); }; });
+  const alvoEdita = async () => { const a = selL.filter(grpEdita), fora = selL.length - a.length;
+    if(!selL.length){ await aviso('Escolha os orçamentos', 'Marque na tabela os orçamentos que vão receber a mudança.'); return []; }
+    if(!a.length){ await aviso('Nenhum pode mudar', 'Os escolhidos estão aprovados, perdidos ou cancelados (ou o seu perfil não muda orçamentos deste tipo).'); return []; }
+    if(fora) toast(`${fora} escolhido(s) não muda(m): aprovado, perdido ou cancelado.`);
+    return a; };
+  if($('#grpCondAp')) $('#grpCondAp').onclick = async () => { const c = (ST.condicoes || []).find(x => String(x.codigo) === $('#grpCond').value);
+    if(!c) return aviso('Condição de pagamento', 'Escolha a condição na lista.');
+    const a = await alvoEdita(); if(!a.length) return;
+    const pl = c.parcelas && c.parcelas.length ? c.parcelas : [{ nome: 'Parcela única', percentual: 100, quando: '' }];
+    a.forEach(o => { const m = S.mud[o.id] ||= {}; m.cond = c.codigo; m.parcelas = pl.map((p, i, l) => ({ ...p, quando: p.quando || (o.tipo === 'projeto' ? '' : quandoPadrao(i, l.length)) })); limpa(o); });
+    toast(`Condição ${String(c.codigo).padStart(3, '0')} aplicada a ${a.length} orçamento(s). Falta salvar.`); telaGrupoOrc(); };
+  if($('#grpDescAp')) $('#grpDescAp').onclick = async () => { const t = $('#grpDesc').value.trim(); if(!t) return aviso('Desconto geral', 'Digite o desconto em % (0 tira o %).');
+    const p = Math.round(num(t) * 100) / 100; if(p < 0 || p >= 100) return aviso('Desconto geral', 'O desconto em % tem que ficar entre 0 e 99,99.');
+    const a = await alvoEdita(); if(!a.length) return;
+    a.forEach(o => { (S.mud[o.id] ||= {}).p = p; limpa(o); });
+    toast(`Desconto de ${grpPct(p)} % aplicado a ${a.length} orçamento(s). Falta salvar.`); telaGrupoOrc(); };
+  if($('#grpDesfaz')) $('#grpDesfaz').onclick = async () => { if(await descarta()){ S.mud = {}; telaGrupoOrc(); } };
+  if($('#grpSalvar')) $('#grpSalvar').onclick = async () => { const bt = $('#grpSalvar'); if(bt.dataset.ocupado) return;
+    const ids = Object.keys(S.mud).filter(id => { const o = Lid(id); return o && grpEdita(o); });
+    if(!ids.length){ S.mud = {}; return telaGrupoOrc(); }
+    if(!await modal('Salvar mudanças', `Gravar as mudanças em <b>${ids.length}</b> orçamento(s)? Os totais são refeitos com os novos descontos.`, [['Voltar', false], ['Salvar', true, 'pri']])) return;
+    bt.dataset.ocupado = '1'; bt.disabled = true; bt.textContent = 'Salvando…';
+    const erros = []; let ok = 0;
+    for(const id of ids){ const o = Lid(id), m = S.mud[id], i = grpDescIni(o), u = {};
+      if('p' in m || 'v' in m){ const p = 'p' in m ? m.p : i.p, v = 'v' in m ? m.v : i.v; u.desconto_tipo = grpTipoDesc(p, v); u.desconto_percentual = p; u.desconto_valor = v; }
+      if('cond' in m){ u.condicao_pagamento_id = m.cond; u.parcelas = m.parcelas; }
+      const r = await sb.from('orcamentos').update(u).eq('id', id).select('id');
+      if(r.error) erros.push(numOrc(o.numero) + ': ' + erroBanco(r.error));
+      else if(!(r.data || []).length) erros.push(numOrc(o.numero) + ': seu perfil não tem permissão para mudar este orçamento.');
+      else { ok++; delete S.mud[id]; } }
+    S.L = null; S._chave = '';
+    if(erros.length) await aviso('Algumas mudanças não foram salvas', `${ok} orçamento(s) salvo(s).<br><br>${erros.map(esc).join('<br>')}`);
+    else toast(`${ok} orçamento(s) atualizado(s).`);
+    telaGrupoOrc(); };
+  /* PDF e Excel: na ordem dos números; só com tudo salvo (o PDF sai do que está gravado) */
+  const escolhidos = async () => { if(Object.keys(S.mud).length){ await aviso('Falta salvar', 'Salve (ou desfaça) as mudanças antes de gerar o PDF ou o Excel: eles saem do que está gravado.'); return null; }
+    if(!selL.length){ await aviso('Escolha os orçamentos', 'Marque na tabela os orçamentos que vão para o PDF ou o Excel.'); return null; }
+    return [...selL].sort((a, b) => Number(a.numero) - Number(b.numero)); };
+  const depois = () => { S.L = null; S._chave = ''; if(ST.aba === 'vd_grupo') telaGrupoOrc(); };   // gerar o PDF marca Enviado quem estava em elaboração
+  $('#grpPdf').onclick = async () => { const os = await escolhidos(); if(!os) return; await pdfOrcamento(os[0].id, os.map(o => o.id)); depois(); };
+  const pasta = async unico => { const os = await escolhidos(); if(!os) return; const ids = os.map(o => o.id);
+    const proj = os.filter(o => o.tipo === 'projeto'), outros = os.filter(o => o.tipo !== 'projeto');
+    if(unico && proj.length && outros.length) return aviso('Pastas diferentes', 'Há proposta de projeto e orçamento de equipamento/serviço entre os escolhidos: cada um vai para uma pasta. Use "Salvar na pasta (um por pedido)".');
+    if(!await orcConfirmaZerados(ids)) return;
+    if(unico) await pdfSalvarNaPasta([() => pdfOrcamento(ids[0], ids, { arquivo: true })], os[0].tipo);
+    else for(const grupo of [outros, proj]) if(grupo.length) await pdfSalvarNaPasta(grupo.map(o => () => pdfOrcamento(o.id, null, { arquivo: true })), grupo[0].tipo);
+    depois(); };
+  if($('#grpPasta')) $('#grpPasta').onclick = () => pasta(false);
+  if($('#grpPastaUni')) $('#grpPastaUni').onclick = () => pasta(true);
+  if($('#grpXls')) $('#grpXls').onclick = async () => { const os = await escolhidos(); if(os) excelCotacao(os.map(o => o.id)); };
+  /* Abrir: a ficha do orçamento por cima; ao fechar, a lista volta atualizada */
+  document.querySelectorAll('[data-gabre]').forEach(b => b.onclick = () => { const id = b.dataset.gabre;
+    if(S.mud[id]) return aviso('Falta salvar', 'Este orçamento tem mudança ainda não salva aqui. Salve ou desfaça antes de abrir a ficha.');
+    formOrc(id);
+    const ob = new MutationObserver(() => { if($('#painel').classList.contains('hidden')){ ob.disconnect(); depois(); } });
+    ob.observe($('#painel'), { attributes: true, attributeFilter: ['class'] }); });
+}
+Object.assign(TELAS, { vd_grupo: telaGrupoOrc });
+
 /* 08/12 (Júlio: "tá ficando com vários campos bagunçados pelo celular"): no celular a tabela de itens vira cartões (código + descrição em cima,
    quantidade, unitário e total embaixo) e as abas do auxiliado ficam numa linha que corre para o lado, em vez de ocupar metade da tela */
 document.head.insertAdjacentHTML('beforeend', `<style id="cssExpressCel">
@@ -19294,7 +19471,7 @@ window.MENU_GUARDADAS = {};
   const GRUPOS = [
     ['', ['inicio']],   // 16/12 (Júlio): "deixa o chat só em projetos" — o Chat geral do ERP (sem nenhuma mensagem) saiu do menu
     ['Cadastros', ['pessoas', 'produtos']],
-    ['Vendas', ['orc', 'vd_express', 'sv_orc_sol', 'pv_precos', 'vd_express_cfg', 'vd_aux_cfg']],   // 18/12 (Júlio): Orçamentos Solicitados logo abaixo do Orçamento Express   // 04/12 (Júlio): Configuração do orçamento auxiliado
+    ['Vendas', ['orc', 'vd_grupo', 'vd_express', 'sv_orc_sol', 'pv_precos', 'vd_express_cfg', 'vd_aux_cfg']],   // 18/12 (Júlio): Editar grupo de orçamentos logo abaixo de Orçamentos (mod/40e, script 184)   // 18/12 (Júlio): Orçamentos Solicitados logo abaixo do Orçamento Express   // 04/12 (Júlio): Configuração do orçamento auxiliado
     ['Compras', ['cp_compras', 'cp_controle', 'cp_contatos', 'cp_precos', 'es_mov_cigam']],
     ['Serviços', ['os_cigam', 'os_cadastros', 'sv_rel_os', 'sv_gps']],   // 17/12 (Júlio, "Tudo"): Cadastros de OS (script 167)   // 17/12 (Júlio): Localização dos técnicos (script 159, só a diretoria)   // 16/12 (Júlio): Relatórios de ordens de serviço e Orçamentos Solicitados (abas do app de Serviços) também aqui   // 25/11 (Júlio): nada de "Histórico do CIGAM" à parte — as telas fazem parte do ERP
     ['Financeiro', ['fn_receber', 'fn_pedidos', 'fn_pagar', 'fn_fluxo', 'fn_caixa', 'fn_recibos', 'fn_pendencias', 'fin_servicos', 'fin_projetos']],
