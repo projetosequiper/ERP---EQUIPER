@@ -8645,7 +8645,7 @@ async function formOrc(id, pre){
         <div class="grade" style="margin-top:8px">${Object.entries(ROT_TEXTOS).map(([k, r]) => `<label class="campo largo">${r}<textarea data-tx="${k}" rows="${k==='apresentacao'||k==='vencimento'?2:4}">${esc(O.textos[k])}</textarea>${k === 'nao_incluso' ? '<span id="ocNaoTxt" class="muted" style="font-size:12.5px"></span>' : ''}</label>`).join('')}</div></details>` : ''}
       ${O.etapa === 'perdido' && O.motivo_perda ? `<p style="color:var(--verm)">Motivo da perda: ${esc(O.motivo_perda)}</p>` : ''}
       ${O.etapa === 'cancelado' && O.motivo_perda ? `<p style="color:#6e6e73">Motivo do cancelamento: ${esc(O.motivo_perda)}</p>` : ''}
-      <div id="ocDestinos"></div></div>
+      <div id="ocPedVenda"></div><div id="ocDestinos"></div></div>
     <div class="rodape">${id ? '<button class="btn" id="ocPdf">📄 PDF</button>' + (typeof pdfPastaPode === 'function' && pdfPastaPode() ? '<button class="btn" id="ocPdfPasta" title="Grava o PDF direto na pasta (uma para projetos, outra para equipamentos), já com o nome no padrão">💾 PDF na pasta</button>' : '') + (T !== 'servico' && typeof excelCotacao === 'function' ? '<button class="btn" id="ocXls" title="Excel no padrão planilha de cotação com este orçamento e as subdivisões dele (o mesmo do orçamento express). No computador, grava na mesma pasta do PDF na pasta">📊 Excel</button>' : '') + '<button class="btn" id="ocOnline">🌐 Proposta online</button>' + (typeof formContatoCRM === 'function' && nivelTela('crm') >= 2 ? '<button class="btn" id="ocCrm" title="Registrar uma ligação ou conversa sobre este orçamento">📞 Contato</button>' : '') + '<button class="btn" id="ocDup">Duplicar</button>' : ''}
       ${id && !travado && O.etapa === 'elaboracao' ? '<button class="btn" id="ocEnv">Marcar enviado</button>' : ''}
       ${id && podeOrc(T) && ['elaboracao','enviado','aprovado_parcial'].includes(O.etapa) ? '<button class="btn" id="ocPerd">Perdido</button><button class="btn" id="ocAprov" style="border-color:var(--verde);color:var(--verde)">✓ Cliente aprovou</button>' : ''}
@@ -8877,6 +8877,8 @@ async function formOrc(id, pre){
   $('#ocObra').onchange = ajustaTOp;
   desenhaGrupos(); desenhaParc(); parcConf();
   if(travado) document.querySelectorAll('#folha input,#folha select,#folha textarea').forEach(e => e.disabled = true);
+  /* 17/12 (script 169): o pedido de venda (local de entrega, cobrança, comissão, transporte, estoque, gerar NF) — mod/48b */
+  if(id && typeof pedidoVenda === 'function') pedidoVenda(O);
 
   /* destinos (depois de aprovado) */
   if(G.some(g => g.destino)){
@@ -13950,13 +13952,126 @@ Object.assign(TELAS, { fn_pedidos: telaContaPedidos });
     return r; };
 })();
 
+/* =================== 48b — Pedido de venda (17/12, Júlio respondeu "Tudo" ao estudo das telas do CIGAM; script 169) ===================
+   O orçamento aprovado é o pedido. Dentro dele aparece o quadro "Pedido de venda" com o que a ficha do pedido do CIGAM tinha:
+   local de entrega (um dos locais do cliente), cobrança (quem paga, se não for o cliente), tipo de operação, vendedor e comissão %,
+   O.C. do cliente, entrega prevista, transportadora, frete e observações de expedição. Mostra cada item com o que já saiu em nota,
+   o que falta e o estoque; as parcelas a receber; e os botões Gerar nota fiscal (NF-e dos produtos ou NFS-e dos serviços que faltam
+   faturar — autorizada, a nota entra sozinha na conta do pedido), Conta do pedido e Repetir pedido. */
+const PV_BENS = ['equipamento', 'material'];
+/* endereço completo do local (rua e número ficam em privado.obras_endereco; bairro e cidade no próprio local) */
+async function pvEndereco(id){
+  const o = id ? obra(id) : null; if(!o) return '';
+  let e = null; try{ e = (await priv().from('obras_endereco').select('*').eq('obra_id', id).maybeSingle()).data; }catch(x){}
+  return [e && [e.logradouro, e.numero].filter(Boolean).join(', '), e && e.complemento, o.bairro, o.municipio && o.uf ? o.municipio + '/' + o.uf : o.municipio].filter(Boolean).join(' · ');
+}
+async function pedidoVenda(O){
+  const box = $('#ocPedVenda'); if(!box || O.tipo === 'projeto' || !/^aprovado/.test(O.etapa || '')) return;
+  const podeEd = nivelTela('orc') >= 3 || nivelTela('fn_pedidos') >= 3;
+  box.innerHTML = '<div class="secao-sens" data-nao-suja="1"><h3>Pedido de venda</h3><p class="muted">Carregando…</p></div>';
+  /* os itens vêm do próprio orçamento (partes aprovadas); o que já saiu em nota vem da conta do pedido quando o perfil a vê */
+  const gr = ((await sb.from('orcamento_grupos').select('id,titulo,ordem,aprovado').eq('orcamento_id', O.id).order('ordem')).data || []).filter(g => g.aprovado !== false);
+  const [det, oi, ps] = await Promise.all([ nivelTela('fn_pedidos') >= 1 ? sb.rpc('pedido_conta_detalhe', { p_id: O.id }) : { data: null },
+    gr.length ? sb.from('orcamento_itens').select('id,grupo_id,ordem,produto_id,codigo,descricao,tipo,unidade,quantidade,preco_unit').in('grupo_id', gr.map(g => g.id)) : { data: [] },
+    sb.from('pedidos_servico').select('id,numero').eq('orcamento_origem_id', O.id) ]);
+  const D = (!det.error && det.data) ? det.data : null, FQ = Object.fromEntries(((D && D.itens) || []).map(i => [i.id, Number(i.fat_qtd || 0)]));
+  if(!D && (oi.data || []).length){ const fi = await sb.from('pedido_fatura_itens').select('item_id,quantidade').in('item_id', oi.data.map(i => i.id)); (fi.data || []).forEach(f => FQ[f.item_id] = (FQ[f.item_id] || 0) + Number(f.quantidade || 0)); }
+  const fator = Number(O.total_bruto) > 0 ? Number(O.total) / Number(O.total_bruto) : 1, GO = Object.fromEntries(gr.map(g => [g.id, g.ordem]));
+  const prodIds = [...new Set((oi.data || []).map(i => i.produto_id).filter(Boolean))];
+  const [pr, sc, se, pa] = await Promise.all([ prodIds.length ? sb.from('produtos').select('id,codigo,ncm,unidade').in('id', prodIds) : { data: [] },
+    prodIds.length ? sb.from('cigam_saldo_estoque').select('produto_id,unidade,saldo').in('produto_id', prodIds) : { data: [] },
+    prodIds.length ? sb.from('estoque_saldos').select('produto_id,total').in('produto_id', prodIds) : { data: [] },
+    (ps.data || []).length ? sb.from('parcelas_servico').select('pedido_id,ordem,tipo,valor,vencimento,situacao,recebido_em').in('pedido_id', ps.data.map(p => p.id)).order('ordem') : { data: [] } ]);
+  const PR = Object.fromEntries((pr.data || []).map(p => [p.id, p])), EST = {};
+  (sc.data || []).forEach(s => { EST[s.produto_id] = (EST[s.produto_id] || 0) + Number(s.saldo || 0); });
+  (se.data || []).forEach(s => { EST[s.produto_id] = (EST[s.produto_id] || 0) + Number(s.total || 0); });
+  const itens = (oi.data || []).filter(i => i.tipo !== 'titulo').sort((a, b) => (GO[a.grupo_id] - GO[b.grupo_id]) || (a.ordem - b.ordem))
+    .map(i => ({ ...i, fat_qtd: FQ[i.id] || 0, falta: Math.round((Number(i.quantidade) - (FQ[i.id] || 0)) * 1000) / 1000, unit: Math.round(Number(i.preco_unit || 0) * fator * 10000) / 10000 }));
+  const c = D ? D.conta : null, cliId = O.pagador_id, cond = (ST.condicoes || []).find(x => x.codigo === O.condicao_pagamento_id);
+  const entrega = O.entrega_obra_id || O.obra_id || '';
+  const sitTxt = { a_cobrar: 'a cobrar', nao_liberado: 'aguardando', recebido: 'recebido', pago: 'recebido', cobrado: 'cobrado' };
+  const tipoOpts = '<option value="">A definir</option>' + (ST.tiposOp || []).map(t => `<option value="${esc(t.codigo)}" ${O.tipo_operacao === t.codigo ? 'selected' : ''}>${esc(t.codigo)} · ${esc(t.descricao)}</option>`).join('');
+  const dis = podeEd ? '' : 'disabled';
+  box.innerHTML = `<div class="secao-sens" data-nao-suja="1" id="pvCard"><h3 style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">🧾 Pedido de venda ${numOrc(O.numero)}
+      ${c ? `<span class="muted" style="font-weight:400;font-size:13px">vendido ${R$(c.vendido)} · faturado ${R$(c.faturado)} · <b style="color:${Number(c.a_faturar) > 0.009 ? '#b45309' : '#16a34a'}">falta faturar ${R$(c.a_faturar)}</b></span>` : ''}</h3>
+    <div class="grade">
+      <label class="campo largo">Local de entrega<select id="pvEnt" ${dis}>${cliId ? opcoesObraDe(cliId, entrega, '— endereço do cliente —') : '<option value="">— sem cliente —</option>'}</select>
+        <span class="muted" style="font-size:12px" id="pvEntEnd">${esc(await pvEndereco(entrega))}</span></label>
+      <div class="campo largo"><span>Cobrança (quem paga)</span><div id="pvCob"></div><span class="muted" style="font-size:12px">Deixe vazio quando quem paga é o próprio cliente.</span></div>
+      <div class="campo"><span>Condição de pagamento</span><b>${cond ? esc(String(cond.codigo).padStart(3, '0') + ' · ' + cond.descricao) : (O.condicao_pagamento_id ? String(O.condicao_pagamento_id) : 'personalizada')}</b></div>
+      <label class="campo">Tipo de operação (nota)<select id="pvTOp" ${dis}>${tipoOpts}</select></label>
+      <label class="campo">Vendedor / representante<input id="pvVend" value="${esc(O.vendedor || '')}" ${dis}></label>
+      <label class="campo">Comissão (%)<input id="pvCom" inputmode="decimal" value="${O.comissao_pct != null ? numFmt(O.comissao_pct) : ''}" ${dis}></label>
+      <label class="campo">O.C. do cliente<input id="pvOC" value="${esc(O.oc_cliente || '')}" placeholder="nº do pedido de compra dele" ${dis}></label>
+      <label class="campo">Entrega prevista<input id="pvPrev" type="date" value="${O.entrega_prevista || ''}" ${dis}></label>
+      <label class="campo">Transportadora<input id="pvTransp" value="${esc(O.transportadora || '')}" ${dis}></label>
+      <label class="campo">Frete<select id="pvFrete" ${dis}>${[['', '—'], ['CIF', 'CIF (por nossa conta)'], ['FOB', 'FOB (por conta do cliente)'], ['sem', 'Sem frete / retira']].map(([v, r]) => `<option value="${v}" ${(O.frete_tipo || '') === v ? 'selected' : ''}>${r}</option>`).join('')}</select></label>
+      <label class="campo largo">Observações de expedição<textarea id="pvObsExp" rows="2" ${dis}>${esc(O.obs_expedicao || '')}</textarea></label></div>
+    ${itens.length ? `<div style="overflow-x:auto;margin-top:8px"><table class="reg"><thead><tr><th>Código</th><th>Descrição</th><th style="text-align:right">Qtd</th><th style="text-align:right">Em nota</th><th style="text-align:right">Falta</th><th style="text-align:right" title="Saldo do CIGAM (última leitura) + estoque do ERP">Estoque</th></tr></thead><tbody>
+      ${itens.map(i => { const bem = PV_BENS.includes(i.tipo), e = i.produto_id != null && EST[i.produto_id] != null ? EST[i.produto_id] : null;
+        return `<tr data-pvit="${i.id}"><td>${esc(i.codigo || '')}</td><td>${esc(i.descricao || '')}${bem ? '' : ' <span class="muted" style="font-size:11px">serviço</span>'}</td><td style="text-align:right">${Number(i.quantidade).toLocaleString('pt-BR')}</td>
+          <td style="text-align:right">${Number(i.fat_qtd) ? Number(i.fat_qtd).toLocaleString('pt-BR') : ''}</td><td style="text-align:right;font-weight:600;color:${i.falta > 0.0005 ? '#b45309' : '#16a34a'}">${i.falta > 0.0005 ? i.falta.toLocaleString('pt-BR') : '✓'}</td>
+          <td style="text-align:right">${!bem ? '' : e == null ? '<span class="muted">—</span>' : `<span style="color:${e >= i.falta ? '#16a34a' : '#b91c1c'};font-weight:600" title="${e >= i.falta ? 'Tem em estoque' : 'Falta no estoque'}">${e.toLocaleString('pt-BR')}</span>`}</td></tr>`; }).join('')}</tbody></table></div>` : ''}
+    ${(pa.data || []).length ? `<div style="margin-top:8px;font-size:13px"><b>Parcelas a receber</b> <span class="muted">(geradas na aprovação pela condição)</span>${pa.data.map(p => `<div style="margin:2px 0">${esc(p.tipo || (p.ordem + 'ª parcela'))} · ${p.vencimento ? dataBR(p.vencimento) : 'sem data'} · <b>${R$(p.valor)}</b> <span class="tag ${p.situacao === 'recebido' || p.recebido_em ? 'ok' : ''}">${esc(sitTxt[p.situacao] || p.situacao || '')}</span></div>`).join('')}</div>` : ''}
+    <div class="barra" style="margin-top:10px;flex-wrap:wrap;gap:6px">
+      ${podeEd ? '<button class="btn pri" id="pvSalvar">Salvar dados do pedido</button>' : ''}
+      ${nivelTela('fn_notas') >= 3 && itens.some(i => i.falta > 0.0005) ? '<button class="btn" id="pvNF" title="Abre a nota fiscal já preenchida com os itens que faltam faturar">🧾 Gerar nota fiscal</button>' : ''}
+      ${nivelTela('fn_pedidos') >= 1 ? '<button class="btn" id="pvConta">🧮 Conta do pedido</button>' : ''}
+      ${$('#ocDup') ? '<button class="btn" id="pvRep" title="Abre um orçamento novo com os mesmos itens: troque o que precisar e aprove">🔁 Repetir pedido</button>' : ''}</div></div>`;
+  let cobId = O.cobranca_id || '';
+  pickEmpresa($('#pvCob'), cobId, pid => { cobId = pid || ''; }, { rotulo: 'quem paga' });
+  if(!podeEd) document.querySelectorAll('#pvCob input,#pvCob button').forEach(e => e.disabled = true);
+  $('#pvEnt').onchange = async () => { $('#pvEntEnd').textContent = await pvEndereco($('#pvEnt').value); };
+  if($('#pvSalvar')) $('#pvSalvar').onclick = async () => {
+    const cp = $('#pvCom').value.trim();
+    if(cp && !(num(cp) >= 0 && num(cp) <= 100)) return aviso('Comissão', 'A comissão é um percentual entre 0 e 100.');
+    const p = { entrega_obra_id: $('#pvEnt').value || '', cobranca_id: cobId && cobId !== cliId ? cobId : '', tipo_operacao: $('#pvTOp').value, vendedor: $('#pvVend').value,
+      comissao_pct: cp ? String(num(cp)) : '', oc_cliente: $('#pvOC').value, entrega_prevista: $('#pvPrev').value, transportadora: $('#pvTransp').value, frete_tipo: $('#pvFrete').value, obs_expedicao: $('#pvObsExp').value };
+    try{ const r = await sb.rpc('pedido_dados_salvar', { p_id: O.id, p }); if(r.error) throw r.error;
+      Object.assign(O, { entrega_obra_id: p.entrega_obra_id || null, cobranca_id: p.cobranca_id || null, tipo_operacao: p.tipo_operacao || null, vendedor: p.vendedor.trim() || null,
+        comissao_pct: cp ? num(cp) : null, oc_cliente: p.oc_cliente.trim() || null, entrega_prevista: p.entrega_prevista || null, transportadora: p.transportadora.trim() || null, frete_tipo: p.frete_tipo || null, obs_expedicao: p.obs_expedicao.trim() || null });
+      toast('Dados do pedido salvos.'); }
+    catch(e){ aviso('Não foi possível salvar', esc(erroBanco(e))); }
+  };
+  if($('#pvConta')) $('#pvConta').onclick = () => { fecharPainel(); fichaContaPedido(O.id); };
+  if($('#pvRep')) $('#pvRep').onclick = () => $('#ocDup').click();
+  if($('#pvNF')) $('#pvNF').onclick = () => pvGerarNF(O, itens, PR);
+}
+
+/* Gerar a nota fiscal do pedido: NF-e com os produtos que faltam faturar, ou NFS-e com os serviços. A nota guarda de que item do pedido
+   veio cada linha (pedido_item): quando é autorizada, o banco registra a nota na conta do pedido com esses itens (script 169). */
+async function pvGerarNF(O, itens, PR){
+  if(typeof carregaFiscal === 'function') await carregaFiscal();
+  const falta = itens.filter(i => i.falta > 0.0005), bens = falta.filter(i => PV_BENS.includes(i.tipo)), serv = falta.filter(i => !PV_BENS.includes(i.tipo));
+  const soma = l => Math.round(l.reduce((s, i) => s + i.falta * i.unit, 0) * 100) / 100;
+  let tipo = bens.length ? 'nfe' : 'nfse';
+  if(bens.length && serv.length){
+    tipo = await modal('Gerar nota fiscal · pedido ' + numOrc(O.numero), `Falta faturar <b>${R$(soma(bens))}</b> em produtos (NF-e) e <b>${R$(soma(serv))}</b> em serviços (NFS-e).<br><br>Qual nota você quer emitir agora?`,
+      [['Voltar', null, ''], ['NFS-e dos serviços', 'nfse', ''], ['NF-e dos produtos', 'nfe', 'pri']]);
+    if(!tipo) return;
+  }
+  const ent = O.entrega_obra_id || O.obra_id || null, ob = ent ? obra(ent) : null;
+  const endEnt = await pvEndereco(ent);
+  const info = [`Pedido ${numOrc(O.numero)}`, O.oc_cliente ? 'O.C. do cliente ' + O.oc_cliente : '', ob ? 'Local de entrega: ' + (ob.nome || '') + (endEnt ? ' — ' + endEnt : '') : ''].filter(Boolean).join(' · ');
+  const perfil = typeof perfilPadrao === 'function' ? perfilPadrao(O.empresa, tipo, 'pedido') : null;
+  // sem chaves vazias: o formulário da nota escolhe a empresa e o perfil padrão quando o pedido não tem (empresa "a definir")
+  const base = Object.fromEntries(Object.entries({ tipo, empresa: O.empresa, origem: 'orcamento', origem_id: O.id, obra_id: ent, tomador_id: O.pagador_id, perfil_id: perfil ? perfil.id : null }).filter(([, v]) => v != null && v !== ''));
+  if(tipo === 'nfe'){
+    return formNota(Object.assign(base, { info, itens: bens.map(i => { const p = PR[i.produto_id] || {};
+      return { codigo: i.codigo || p.codigo || '', descricao: i.descricao, ncm: p.ncm || '', cfop: '', un: i.unidade || p.unidade || 'UN', qtd: i.falta, unit: i.unit, pedido_item: i.id }; }) }));
+  }
+  const l = serv.length ? serv : falta;
+  formNota(Object.assign(base, { valor: soma(l), pedido_itens: l.map(i => ({ pedido_item: i.id, qtd: i.falta, unit: i.unit })),
+    descricao: [info, ...l.map(i => `${String(i.falta).replace('.', ',')} ${i.unidade || ''} ${i.descricao}`.replace(/\s+/g, ' ').trim())].join('\n') }));
+}
+
 /* ================== Notas fiscais pela Focus NFe (script 20) ==================
    A tela monta a nota e mostra tudo para conferir; quem envia para a Focus é o banco
    (o token fica no Vault do Supabase, nunca aqui). Começa sempre em homologação (teste). */
 const SIT_NF = { rascunho:['Rascunho','#7a7a80'], enviando:['Enviando…','#b45309'], processando:['Processando','#1d4ed8'], autorizada:['Autorizada','#1f8a4c'],
   erro:['Recusada','#d0151b'], nao_enviada:['Não chegou na Focus','#b45309'], denegada:['Denegada','#d0151b'], cancelando:['Cancelando…','#b45309'], cancelada:['Cancelada','#7a7a80'] };
 const TIPO_NF = { nfe:'NF-e', nfse:'NFS-e' };
-const ORIG_NF = { projeto:'Projeto', pedido:'Pedido', os:'OS', contrato:'Preventiva', avulso:'Avulso', manual:'Avulsa' };
+const ORIG_NF = { projeto:'Projeto', pedido:'Pedido', os:'OS', contrato:'Preventiva', avulso:'Avulso', manual:'Avulsa', orcamento:'Pedido de venda' };
 const NF_ABERTA = ['enviando','processando','cancelando'];
 const FORMAS_PAG = [['15','Boleto'],['17','PIX'],['18','Transferência bancária'],['16','Depósito bancário'],['03','Cartão de crédito'],['04','Cartão de débito'],['01','Dinheiro'],['90','Sem pagamento']];
 const tagNF = s => `<span class="tag" style="margin:0;background:${(SIT_NF[s] || [])[1]}1a;color:${(SIT_NF[s] || [])[1]}">${(SIT_NF[s] || [s])[0]}</span>`;
