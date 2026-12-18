@@ -8681,8 +8681,24 @@ async function formOrc(id, pre){
   if(!O.pagador_id && O.obra_id) O.pagador_id = pagadorPadrao(O.obra_id);
   const T = O.tipo, travado = !['elaboracao','enviado'].includes(O.etapa) || !podeOrc(T), multi = T !== 'projeto';
   const tit = `${TIPOS_ORC[T][1]} Orçamento de ${TIPOS_ORC[T][0].toLowerCase()}${id ? ' nº ' + numOrc(O.numero) : ' (novo)'}`;
+  /* 18/12 (Júlio: "quero melhorar o desconto, fazer igual no cigam podendo colocar ao mesmo tempo desconto em % e ou valor. quero que digite e
+     depois aplique… hoje vc começa a digitar o número e já vai subtraindo do total, isso atrapalha a ver qual valor temos que colocar para
+     chegar no final que queremos"): % e R$ juntos (primeiro o %, depois o R$; tipo 'ambos', script 177). O total só muda ao clicar em
+     Aplicar (ou Enter). "Total final desejado" calcula o desconto em R$ que chega nele. Salvar aplica o que estiver digitado. */
+  let DSC = O.desconto_tipo === 'percentual' ? { p: Number(O.desconto_percentual) || 0, v: 0 } : O.desconto_tipo === 'ambos' ? { p: Number(O.desconto_percentual) || 0, v: Number(O.desconto_valor) || 0 } : { p: 0, v: Number(O.desconto_valor) || 0 };
+  /* 18/12 (Júlio: "em orçamentos segue sem a opção de ver ou alterar a situação dentro dele… o botão cliente aprovou ficou ruim. tem que ser
+     na alteração de situação"): a situação é um campo da ficha. Aprovado abre a aprovação; Perdido e Cancelar o pedido pedem o motivo;
+     Enviado e Em elaboração só trocam (um perdido pode ser reaberto). Gerar o PDF marca Enviado (orcPdfEnviado). */
+  const SIT_ROT = { elaboracao:'Em elaboração', enviado:'Enviado ao cliente', aprovado:'Aprovado', aprovado_parcial:'Aprovado em parte', perdido:'Perdido', cancelado:'Cancelado' };
+  const sitLista = () => { const e = O.etapa, ok = podeOrc(T), L = [[e, SIT_ROT[e] || e]];
+    if(ok && ['elaboracao','enviado','perdido'].includes(e)){ if(e !== 'elaboracao') L.push(['elaboracao', e === 'perdido' ? 'Reabrir · em elaboração' : 'Em elaboração']); if(e !== 'enviado') L.push(['enviado', e === 'perdido' ? 'Reabrir · enviado ao cliente' : 'Enviado ao cliente']); }
+    if(ok && ['elaboracao','enviado','aprovado_parcial'].includes(e)) L.push(['aprovar', e === 'aprovado_parcial' ? 'Aprovar mais partes…' : 'Aprovado pelo cliente…'], ['perdido', e === 'aprovado_parcial' ? 'Perdido (o restante)…' : 'Perdido…']);
+    if(ok && nivelTela('orc') >= 3 && /^aprovado/.test(e)) L.push(['cancelar', 'Cancelar o pedido…']);
+    return L; };
+  const sitOpcoes = () => sitLista().map(([v, r]) => `<option value="${v}" ${v === O.etapa ? 'selected' : ''}>${esc(r)}</option>`).join('');
+  const sitInfo = () => [O.enviado_em ? 'Enviado em ' + dataBR(O.enviado_em) : '', O.aprovado_em ? 'Aprovado em ' + dataBR(O.aprovado_em) : ''].filter(Boolean).join(' · ');
   abrirPainel(`<div class="cab"><h2>${tit}</h2><span id="ocSitTag">${tagOrc(O.etapa)}</span><button class="btn peq" style="margin-left:auto" data-fechar>Fechar</button></div>
-    <div class="card"><div class="grade">
+    <div class="card">${id ? `<div style="display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap;margin:0 0 12px"><label class="campo" style="min-width:260px;margin:0">Situação<select id="ocSit" ${sitLista().length > 1 ? '' : 'disabled'}>${sitOpcoes()}</select></label><span class="muted" id="ocSitInfo" style="font-size:12.5px;padding-bottom:10px">${esc(sitInfo())}</span></div>` : ''}<div class="grade">
       <div class="campo largo"><span style="display:flex;align-items:center;gap:8px">Cliente *${travado ? '' : '<button type="button" class="btn peq" id="ocCliNovo" style="margin-left:auto">+ Nova empresa</button>'}</span><div style="position:relative"><input id="ocCli" autocomplete="off" placeholder="Digite o nome, apelido ou código do cliente…" value="${esc(pessoa(O.pagador_id)?.nome || pre?.cliente_texto || '')}"><div id="ocCliSug" class="sugestoes"></div></div>
         <div id="ocCliInfo" class="muted" style="font-size:12px;margin-top:3px"></div></div>
       <label class="campo" title="Como o cliente aparece no nome do arquivo PDF (e do Excel) deste orçamento">Nome no arquivo do PDF<select id="ocPdfNome"><option value="nome" ${O.pdf_nome !== 'apelido' ? 'selected' : ''}>Nome</option><option value="apelido" ${O.pdf_nome === 'apelido' ? 'selected' : ''}>Apelido</option></select><span id="ocPdfNomeEx" class="muted" style="font-size:11.5px"></span></label>
@@ -8698,8 +8714,13 @@ async function formOrc(id, pre){
     <div id="ocGrupos"></div>
     ${travado ? '' : `<div class="barra" style="margin:8px 0 14px">${multi ? '<button class="btn" id="ocAddG" type="button">+ Pedido / sistema</button>' : ''}</div>`}
     <div class="card"><div class="grade">
-      <label class="campo">Desconto<select id="ocDTipo"><option value="valor" ${O.desconto_tipo==='valor'?'selected':''}>em R$</option><option value="percentual" ${O.desconto_tipo==='percentual'?'selected':''}>em %</option></select></label>
-      <label class="campo">Valor do desconto<input id="ocDesc" inputmode="decimal" value="${O.desconto_tipo==='valor'?numFmt(O.desconto_valor):String(O.desconto_percentual||'').replace('.',',')}"></label>
+      <div class="campo largo"><span>Desconto <span class="muted" style="font-weight:400;font-size:12px">em %, em R$ ou os dois (primeiro o %, depois o R$)${travado ? '' : ' · digite e clique em Aplicar'}</span></span>
+        <div style="display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap">
+          <label class="campo" style="width:110px;margin:0">em %<input id="ocDPct" inputmode="decimal" placeholder="0" value="${DSC.p ? String(DSC.p).replace('.', ',') : ''}" ${travado ? 'disabled' : ''}></label>
+          <label class="campo" style="width:150px;margin:0">em R$<input id="ocDVal" inputmode="decimal" placeholder="0,00" value="${DSC.v ? numFmt(DSC.v) : ''}" ${travado ? 'disabled' : ''}></label>
+          ${travado ? '' : `<label class="campo" style="width:200px;margin:0" title="Digite o total final que você quer e clique em Aplicar: o desconto em R$ é calculado para chegar nele (depois do %)">ou o total final desejado<input id="ocDAlvo" inputmode="decimal" placeholder="R$ (opcional)"></label>
+          <button class="btn" type="button" id="ocDAplica">Aplicar desconto</button>`}
+        </div><div id="ocDPend" style="font-size:12.5px;color:#b45309"></div></div>
       ${!rtSem ? `<label class="campo" title="Só interno: o cliente não vê. O percentual entra no preço de cada item (trocar aqui recalcula todos os preços).">🔒 Taxa adicional (RT) %<input id="ocRt" inputmode="decimal" placeholder="0" value="${rtAt ? String(rtAt).replace('.', ',') : ''}" ${travado ? 'disabled' : ''}></label>` : ''}
       ${multi ? `<label class="campo">Frete (R$)<input id="ocFrete" inputmode="decimal" value="${numFmt(O.frete)}"></label>` : ''}
       <div class="campo" id="ocResumo" style="grid-column:1/-1"></div></div>
@@ -8723,15 +8744,12 @@ async function formOrc(id, pre){
       ${O.etapa === 'cancelado' && O.motivo_perda ? `<p style="color:#6e6e73">Motivo do cancelamento: ${esc(O.motivo_perda)}</p>` : ''}
       <div id="ocPedVenda"></div><div id="ocDestinos"></div></div>
     <div class="rodape">${id ? '<button class="btn" id="ocPdf">📄 PDF</button>' + (typeof pdfPastaPode === 'function' && pdfPastaPode() ? '<button class="btn" id="ocPdfPasta" title="Grava o PDF direto na pasta (uma para projetos, outra para equipamentos), já com o nome no padrão">💾 PDF na pasta</button>' : '') + (T !== 'servico' && typeof excelCotacao === 'function' ? '<button class="btn" id="ocXls" title="Excel no padrão planilha de cotação com este orçamento e as subdivisões dele (o mesmo do orçamento express). No computador, grava na mesma pasta do PDF na pasta">📊 Excel</button>' : '') + '<button class="btn" id="ocOnline">🌐 Proposta online</button>' + (typeof formContatoCRM === 'function' && nivelTela('crm') >= 2 ? '<button class="btn" id="ocCrm" title="Registrar uma ligação ou conversa sobre este orçamento">📞 Contato</button>' : '') + '<button class="btn" id="ocDup">Duplicar</button>' : ''}
-      ${id && !travado && O.etapa === 'elaboracao' ? '<button class="btn" id="ocEnv">Marcar enviado</button>' : ''}
-      ${id && podeOrc(T) && ['elaboracao','enviado','aprovado_parcial'].includes(O.etapa) ? '<button class="btn" id="ocPerd">Perdido</button><button class="btn" id="ocAprov" style="border-color:var(--verde);color:var(--verde)">✓ Cliente aprovou</button>' : ''}
-      ${id && podeOrc(T) && nivelTela('orc') >= 3 && /^aprovado/.test(O.etapa) ? '<button class="btn" id="ocCancPed" style="border-color:#999;color:#6e6e73" title="Cancela o pedido aprovado (só sem nota emitida): as parcelas saem do A receber">Cancelar pedido</button>' : ''}
       ${travado ? '' : '<button class="btn pri" id="bSalvar">Salvar</button>'}</div>`);
   $('#folha').style.width = 'min(1000px,100%)';
   if(id && /^aprovado/.test(O.etapa)) (async () => { try{ const r = await sb.rpc('_orc_fat_sit', { p_ids: [id] }); const s = ((r && r.data) || [])[0];
-    if(s && $('#ocSitTag')) $('#ocSitTag').innerHTML = tagOrc(etapaVis(O.etapa, s.sit)); if(s && s.sit !== 'aprovado' && $('#ocCancPed')) $('#ocCancPed').remove(); }catch(e){} })();
+    if(s && $('#ocSitTag')) $('#ocSitTag').innerHTML = tagOrc(etapaVis(O.etapa, s.sit)); if(s && s.sit !== 'aprovado' && $('#ocSit')){ const op = $('#ocSit').querySelector('option[value="cancelar"]'); if(op) op.remove(); $('#ocSit').disabled = $('#ocSit').options.length < 2; } }catch(e){} })();
   /* 10/12 (Júlio: "tem que ter a opção de cancelado"): cancelar pedido aprovado sem nota (script 137) */
-  if($('#ocCancPed')) $('#ocCancPed').onclick = async () => {
+  const cancelarPedido = async () => {
     const m = await pedirTexto('Cancelar o pedido ' + numOrc(O.numero), 'Motivo do cancelamento (o cliente desistiu, trocou o projeto…). As parcelas que ainda não foram recebidas saem do A receber; nada é apagado.');
     if(m === null) return; if(!m.trim()) return aviso('Falta o motivo', 'Diga por que o pedido foi cancelado.');
     let r; try{ r = await sb.rpc('orc_cancelar_pedido', { p_id: id, p_motivo: m.trim() }); }catch(e){ r = { error: e }; }
@@ -8913,13 +8931,13 @@ async function formOrc(id, pre){
     resumo();
   }
   function totais(){ lerItens(); let eq = 0, mo = 0, mat = 0; G.forEach(g => g.itens.forEach(it => { const v = Math.round(it.quantidade * it.preco_unit * 100) / 100; if(tipoCat(it) === 'mo') mo += v; else if(tipoCat(it) === 'mat') mat += v; else eq += v; }));
-    const frete = multi && $('#ocFrete') ? num($('#ocFrete').value) : 0, bruto = eq + mo + mat + frete, dsc = num($('#ocDesc').value);
-    const total = Math.max(0, Math.round((($('#ocDTipo').value === 'percentual' ? bruto * (1 - dsc / 100) : bruto - dsc)) * 100) / 100);
+    const frete = multi && $('#ocFrete') ? num($('#ocFrete').value) : 0, bruto = eq + mo + mat + frete;
+    const total = Math.max(0, Math.round((bruto * (1 - DSC.p / 100) - DSC.v) * 100) / 100);   // a mesma conta do banco (orc_total_com_desconto)
     return { eq, mo, mat, frete, bruto, desconto: Math.round((bruto - total) * 100) / 100, total }; }
   function resumo(){ const t = totais();
     $('#ocResumo').innerHTML = `<div style="display:flex;gap:10px;flex-wrap:wrap">${(multi ? [['Equipamentos', t.eq], ['Mão de obra', t.mo], ['Material', t.mat]].concat(t.frete ? [['Frete', t.frete]] : []) : [['Projetos e serviços', t.bruto]])
       .map(([r, v]) => `<div class="kpi" style="cursor:default;flex:1;min-width:130px;padding:10px"><span class="muted" style="font-size:12px">${r}</span><b style="font-size:17px">${R$(v)}</b></div>`).join('')}
-      ${t.desconto ? `<div class="kpi" style="cursor:default;flex:1;min-width:130px;padding:10px"><span class="muted" style="font-size:12px">Desconto</span><b style="font-size:17px">− ${R$(t.desconto)}</b></div>` : ''}
+      ${t.desconto ? `<div class="kpi" style="cursor:default;flex:1;min-width:130px;padding:10px"><span class="muted" style="font-size:12px">Desconto${DSC.p ? ` (${String(DSC.p).replace('.', ',')}%${DSC.v ? ' + ' + R$(DSC.v) : ''})` : ''}</span><b style="font-size:17px">− ${R$(t.desconto)}</b></div>` : ''}
       <div class="kpi" style="cursor:default;flex:1;min-width:150px;padding:10px;border-color:var(--verm)"><span class="muted" style="font-size:12px">Total ${t.desconto?'com desconto':''}</span><b style="font-size:20px;color:var(--verm)">${R$(t.total)}</b></div></div>`;
     parcConf(); naoPrev(); }
   function naoPrev(){ const e = $('#ocNaoTxt'), ta = document.querySelector('[data-tx=nao_incluso]'); if(!e || !ta) return;
@@ -8946,14 +8964,26 @@ async function formOrc(id, pre){
     if(nv === rtAt) return; lerItens(); const f = (1 + nv / 100) / (1 + rtAt / 100);
     G.forEach(g => { if(g.aprovado != null) return; g.itens.forEach(it => { if(it.tipo !== 'titulo') it.preco_unit = Math.round((Number(it.preco_unit) || 0) * f * 100) / 100; }); });
     rtAt = nv; desenhaGrupos(); resumo(); ST._painelSujo = true; };
-  ['#ocDTipo','#ocDesc','#ocFrete'].forEach(s => { const e = $(s); if(e) e.oninput = e.onchange = resumo; });
+  ['#ocFrete'].forEach(s => { const e = $(s); if(e) e.oninput = e.onchange = resumo; });
+  const descDig = () => ({ p: Math.round(Math.min(100, Math.max(0, num($('#ocDPct') ? $('#ocDPct').value : '') || 0)) * 1000) / 1000, v: Math.round(Math.max(0, num($('#ocDVal') ? $('#ocDVal').value : '') || 0) * 100) / 100 });
+  const descPend = () => { if(travado) return false; const d = descDig(); return d.p !== DSC.p || d.v !== DSC.v || !!($('#ocDAlvo') && $('#ocDAlvo').value.trim()); };
+  const descAviso = () => { if($('#ocDPend')) $('#ocDPend').textContent = descPend() ? 'Desconto digitado e ainda não aplicado: clique em Aplicar desconto (ou tecle Enter). O total acima ainda é o de antes.' : ''; };
+  function aplicaDesc(){ const d = descDig(), alvo = $('#ocDAlvo') ? $('#ocDAlvo').value.trim() : '';
+    if(alvo){ const a = num(alvo), base = Math.round(totais().bruto * (1 - d.p / 100) * 100) / 100;
+      if(!(a >= 0)){ aviso('Total final', 'Digite o total final em R$ (ex.: 12.500,00).'); return false; }
+      if(a > base){ aviso('Total final maior que o orçado', `O total final que você quer (${R$(a)}) é maior que o total ${d.p ? 'com o desconto de ' + String(d.p).replace('.', ',') + '%' : 'sem desconto'} (${R$(base)}).`); return false; }
+      d.v = Math.round((base - a) * 100) / 100; $('#ocDAlvo').value = ''; }
+    DSC = d; if($('#ocDPct')) $('#ocDPct').value = d.p ? String(d.p).replace('.', ',') : ''; if($('#ocDVal')) $('#ocDVal').value = d.v ? numFmt(d.v) : '';
+    resumo(); descAviso(); ST._painelSujo = true; return true; }
+  if($('#ocDAplica')) $('#ocDAplica').onclick = () => aplicaDesc();
+  ['#ocDPct','#ocDVal','#ocDAlvo'].forEach(sl => { const e = $(sl); if(!e) return; e.oninput = descAviso; e.onkeydown = ev => { if(ev.key === 'Enter'){ ev.preventDefault(); aplicaDesc(); } }; });
   if($('#ocArea')) $('#ocArea').onchange = () => { lerItens(); const a = num($('#ocArea').value); if(!a) return; let n = 0;
     G.forEach(g => g.itens.forEach(it => { if(String(it.unidade).toUpperCase() === 'M2'){ it.quantidade = a; n++; } })); if(n){ desenhaGrupos(); toast(`${n} item(ns) em m² ajustados para ${a.toLocaleString('pt-BR')} m².`); } };
   $('#ocCond').onchange = () => { const c = ST.condicoes.find(x => String(x.codigo) === $('#ocCond').value); if(!c) return;
     P.splice(0, P.length, ...(c.parcelas.length ? c.parcelas : [{ nome:'Parcela única', percentual:100, quando:'' }]).map((p, i, l) => ({ ...p, quando: p.quando || (T === 'projeto' ? '' : quandoPadrao(i, l.length)) }))); desenhaParc(); parcConf(); };
   $('#ocObra').onchange = ajustaTOp;
   desenhaGrupos(); desenhaParc(); parcConf();
-  if(travado) document.querySelectorAll('#folha input,#folha select,#folha textarea').forEach(e => e.disabled = true);
+  if(travado) document.querySelectorAll('#folha input,#folha select,#folha textarea').forEach(e => { if(e.id !== 'ocSit') e.disabled = true; });   // a Situação muda também no travado (aprovado, perdido)
   /* 17/12 (script 169): o pedido de venda (local de entrega, cobrança, comissão, transporte, estoque, gerar NF) — mod/48b */
   if(id && typeof pedidoVenda === 'function') pedidoVenda(O);
 
@@ -8972,8 +9002,8 @@ async function formOrc(id, pre){
   }
 
   const dadosCab = () => { const t = totais(), ov = $('#ocObra').value; return { tipo: T, obra_id: ov && ov !== '__nova' ? ov : null, pagador_id: cliId, empresa: $('#ocEmp').value || null, aos_cuidados: $('#ocAtt').value.trim() || null,
-    referencia: $('#ocRef').value.trim() || null, data_orcamento: $('#ocData').value || hojeISO(), validade: $('#ocVal').value || null, desconto_tipo: $('#ocDTipo').value,
-    desconto_valor: $('#ocDTipo').value === 'valor' ? num($('#ocDesc').value) : 0, desconto_percentual: $('#ocDTipo').value === 'percentual' ? num($('#ocDesc').value) : 0, frete: t.frete,
+    referencia: $('#ocRef').value.trim() || null, data_orcamento: $('#ocData').value || hojeISO(), validade: $('#ocVal').value || null, desconto_tipo: DSC.p > 0 && DSC.v > 0 ? 'ambos' : DSC.p > 0 ? 'percentual' : 'valor',
+    desconto_valor: DSC.v, desconto_percentual: DSC.p, frete: t.frete,
     parcelas: (lerParc(), P), prazo_texto: $('#ocPrazo') ? $('#ocPrazo').value.trim() || null : null, vendedor: $('#ocVend').value.trim() || null, observacoes: $('#ocObs').value.trim() || null, obs_internas: $('#ocObsInt') ? $('#ocObsInt').value.trim() || null : null,
     textos: T === 'projeto' ? Object.fromEntries([...document.querySelectorAll('[data-tx]')].map(e => [e.dataset.tx, e.type === 'checkbox' ? (e.checked ? '1' : '') : e.value])) : {}, solicitacao_id: O.solicitacao_id || null,
     area_m2: $('#ocArea') && $('#ocArea').value.trim() ? num($('#ocArea').value) : null, condicao_pagamento_id: $('#ocCond').value ? +$('#ocCond').value : null, tipo_operacao: $('#ocTOp').value || null, pdf_nome: $('#ocPdfNome') && $('#ocPdfNome').value === 'apelido' ? 'apelido' : 'nome' }; };
@@ -8983,7 +9013,7 @@ async function formOrc(id, pre){
   let svFila = Promise.resolve();
   function salvar(silencioso){ const p = svFila.then(() => salvar0(silencioso)); svFila = p.catch(() => null); return p; }
   async function salvar0(silencioso){
-    lerItens(); const d = dadosCab();
+    lerItens(); if(descPend() && !aplicaDesc()) return null; const d = dadosCab();
     if(!d.pagador_id){ await aviso('Falta o cliente', 'No campo Cliente, digite o nome, o apelido ou o código e clique na empresa da lista (ou cadastre uma nova).'); inpCli.focus(); return null; }
     if(!d.obra_id && $('#ocObra').value !== '__nova'){ await aviso('Falta o local', 'Este cliente tem mais de um local: escolha em qual é o orçamento (ou “+ Novo local deste cliente”).'); return null; }
     if(!G.some(g => g.itens.some(i => i.tipo !== 'titulo'))){ await aviso('Orçamento vazio', 'Adicione pelo menos um item do catálogo.'); return null; }
@@ -9066,14 +9096,13 @@ async function formOrc(id, pre){
       await pdfSalvarNaPasta([() => excelCotacao([id], { arquivo: true, nome })], O.tipo, { doc: 'Excel' }); }
     catch(e){ console.error(e); aviso('Não deu para gerar o Excel', `Parou ao <b>${esc(etapa)}</b> do orçamento ${esc(numOrc(O.numero))}.<div class="muted" style="font-size:12px;margin-top:8px">Detalhe: ${esc(String(e && (e.message || e.name) || e))}</div><br>Tente de novo; se repetir, mande um print desta mensagem.`); }
     finally{ delete bt.dataset.ocupado; if(document.body.contains(bt)){ bt.disabled = false; bt.textContent = rot0; } } };
-  if($('#ocEnv')) $('#ocEnv').onclick = async () => { const oid = await salvar(true); if(!oid) return; try{ await exec(sb.from('orcamentos').update({ etapa:'enviado' }).eq('id', oid), 'Marcado como enviado ao cliente.'); fecharPainel(); telaOrc(); }catch(e){} };
   if($('#ocCrm')) $('#ocCrm').onclick = () => formContatoCRM({ pessoa_id: O.pagador_id, obra_id: O.obra_id, orcamento_id: id, assunto: 'Orçamento' }, () => formOrc(id));
   if($('#ocOnline')) $('#ocOnline').onclick = async () => { if(!travado){ const oid = await salvar(true); if(!oid) return; } abrirPropostaOnline(id); };
   if($('#ocDup')) $('#ocDup').onclick = () => { const copia = G.map(g => ({ titulo: g.titulo, empresa: g.empresa, itens: g.itens.map(i => ({ produto_id: i.produto_id, codigo: i.codigo, descricao: i.descricao, tipo: i.tipo, disciplina: i.disciplina, escopo: i.escopo, unidade: i.unidade, kit_codigo: i.kit_codigo, quantidade: i.quantidade, preco_unit: i.preco_unit, marca: i.marca ?? null, garantia: i.garantia ?? null })) }));
     fecharPainel(); formOrc(null, { tipo: T, obra_id: O.obra_id, pagador_id: O.pagador_id, copiaGrupos: copia, area_m2: O.area_m2, rt: rtAt }); toast('Cópia aberta — troque o cliente se for para outro e salve.'); };
-  if($('#ocPerd')) $('#ocPerd').onclick = async () => { const m = await pedirTexto('Orçamento perdido', 'Por que o cliente não fechou? (preço, prazo, desistiu, fechou com outro…)'); if(m === null) return;
+  const marcarPerdido = async () => { const m = await pedirTexto('Orçamento perdido', 'Por que o cliente não fechou? (preço, prazo, desistiu, fechou com outro…)'); if(m === null) return;
     try{ await exec(sb.from('orcamentos').update({ etapa:'perdido', motivo_perda: m || null }).eq('id', id), 'Marcado como perdido.'); fecharPainel(); telaOrc(); }catch(e){} };
-  if($('#ocAprov')) $('#ocAprov').onclick = async () => {
+  const aprovar = async () => {
     if(O.etapa !== 'aprovado_parcial' && !travado){ const oid = await salvar(true); if(!oid) return; }
     const r2 = await sb.from('orcamento_grupos').select('id,titulo,total,aprovado,empresa').eq('orcamento_id', id).order('ordem'); const gs = (r2.data || []).filter(g => g.aprovado !== true);
     const empOrc = ($('#ocEmp') ? $('#ocEmp').value : O.empresa) || '', faltaEmp = !empOrc && gs.some(g => !g.empresa);
@@ -9119,6 +9148,17 @@ async function formOrc(id, pre){
     await aviso('Aprovado ✓', `${r.data.aprovados} parte(s) enviada(s): ${(r.data.criados || []).map(c => esc(c.titulo)).join(', ')}.<br>Veja em “Para onde foi”, no próprio orçamento.`);
     fecharPainel(); await carregar(); telaOrc(); formOrc(id);
   };
+  if($('#ocSit')) $('#ocSit').onchange = async () => { const sel = $('#ocSit'), v = sel.value, volta = () => { if(document.body.contains(sel)) sel.value = O.etapa; };
+    if(v === O.etapa) return;
+    if(v === 'aprovar'){ await aprovar(); return volta(); }
+    if(v === 'perdido'){ await marcarPerdido(); return volta(); }
+    if(v === 'cancelar'){ await cancelarPedido(); return volta(); }
+    if(!travado){ const oid = await salvar(true); if(!oid) return volta(); }
+    try{ await exec(sb.from('orcamentos').update({ etapa: v }).eq('id', id), v === 'enviado' ? 'Marcado como enviado ao cliente.' : O.etapa === 'perdido' ? 'Orçamento reaberto.' : 'Voltou para em elaboração.'); }catch(e){ return volta(); }
+    fecharPainel(); telaOrc(); formOrc(id); };
+  /* o PDF gerado marca Enviado: a ficha aberta acompanha */
+  ST._orcFicha = { id, enviado: () => { if(O.etapa !== 'elaboracao') return; O.etapa = 'enviado'; O.enviado_em = O.enviado_em || hojeISO();
+    if($('#ocSitTag')) $('#ocSitTag').innerHTML = tagOrc('enviado'); if($('#ocSit')){ $('#ocSit').innerHTML = sitOpcoes(); $('#ocSit').disabled = sitLista().length < 2; } if($('#ocSitInfo')) $('#ocSitInfo').textContent = sitInfo(); } };
 }
 
 /* =================== PDF do orçamento =================== */
@@ -9190,7 +9230,7 @@ async function pdfOrcamento(id, juntos, opt){   // opt.arquivo: devolve o arquiv
     O.tipo === 'projeto' ? null /* 04/12 (Júlio): a área construída não sai mais na proposta */ : ['Faturamento', O.empresa || 'A definir', O.prazo_texto ? 'Prazo: ' + esc(String(O.prazo_texto).charAt(0).toUpperCase() + String(O.prazo_texto).slice(1)) : '']]);
   const assin = esq => `<div class="ass"><div>EQUIPER PROJETOS E INSTALAÇÕES${O.vendedor ? '<br>' + esc(O.vendedor) : ''}</div><div>${esq}</div></div>`;
   const resumoTot = extra => pdfResumo([...extra, ...(Number(O.frete) ? [['Frete', R$(O.frete)]] : []),
-    ...(desc > 0 ? [['Total geral', R$(bruto), 'g'], ['Desconto', '− ' + R$(desc)], ['Total com desconto', R$(total), 'v']] : [['Total geral', R$(total), 'v']])]);
+    ...(desc > 0 ? [['Total geral', R$(bruto), 'g'], [OS.length === 1 && Number(O.desconto_percentual) > 0 && ['percentual','ambos'].includes(O.desconto_tipo) ? `Desconto (${String(Number(O.desconto_percentual)).replace('.', ',')}%${O.desconto_tipo === 'ambos' && Number(O.desconto_valor) > 0 ? ' + ' + R$(O.desconto_valor) : ''})` : 'Desconto', '− ' + R$(desc)], ['Total com desconto', R$(total), 'v']] : [['Total geral', R$(total), 'v']])]);
   /* 14/12 (Júlio: "colocar a estimativa de tempo de aquecimento deles no pdf, igual fizemos no online"): orçamento de piscina/spa feito pelo auxiliado */
   /* 14/12 (Júlio: "tira essa ultima observação, e quero bonitinho igual no online"): os cartões de tempo da proposta online (auxiliado_tpl) */
   const aqPdf = q => { if(!q || !Array.isArray(q.L) || !q.L.length) return '';
@@ -9242,9 +9282,21 @@ async function pdfOrcamento(id, juntos, opt){   // opt.arquivo: devolve o arquiv
       ${pdfNota([`<b>Prazo de entrega:</b> ${esc(O.prazo_texto || 'a combinar')}`, O.validade ? `<b>Validade da proposta:</b> até ${dataBR(O.validade)}` : '', O.empresa ? `<b>Faturamento:</b> ${O.empresa}` : '', O.observacoes ? `<b>Observações:</b> ${esc(O.observacoes)}` : ''].filter(Boolean).map(x => `<p>${x}</p>`).join(''))}
       ${assin(`COMPRA AUTORIZADA POR<br>${esc(cli)} · ____/____/______`)}`;
   }
-  return pdfJanela({ emArquivo: !!(opt && opt.arquivo), titulo: tit, sub: `${variosOrc ? 'Orçamentos nº ' + nums.join(', ') : (O.tipo === 'projeto' ? 'Proposta' : 'Orçamento') + ' nº ' + n}${O.validade ? ' · válida até ' + dataBR(O.validade) : ''}`, emissao: dataBR(O.data_orcamento),
+  const pdfR = await pdfJanela({ emArquivo: !!(opt && opt.arquivo), titulo: tit, sub: `${variosOrc ? 'Orçamentos nº ' + nums.join(', ') : (O.tipo === 'projeto' ? 'Proposta' : 'Orçamento') + ' nº ' + n}${O.validade ? ' · válida até ' + dataBR(O.validade) : ''}`, emissao: dataBR(O.data_orcamento),
     faixa, corpo, direita: variosOrc ? `Nº ${nums[0]} a ${nums[nums.length - 1]}` : `Nº ${n}`,
     arquivo: orcNomeArquivo(OS, G, orcNomeCli(O, pg, ob, cli), opt && opt.sufixo) });   /* 07/12: sufixo = _R01, _R02… (revisão) */
+  if(!(opt && opt.arquivo) || pdfR) orcPdfEnviado(OS);
+  return pdfR;
+}
+/* 18/12 (Júlio: "quando gerar o pdf muda o status de em elaboração para enviado"): vale para o PDF da ficha, o PDF na pasta e os PDFs do
+   Express. Só muda quem estava Em elaboração e quem pode mexer no orçamento; a data de envio é carimbada pelo banco (enviado_em). */
+async function orcPdfEnviado(OS){
+  const ids = (OS || []).filter(o => o && o.id && o.etapa === 'elaboracao' && podeOrc(o.tipo)).map(o => o.id); if(!ids.length) return;
+  let r; try{ r = await sb.from('orcamentos').update({ etapa: 'enviado' }).in('id', ids).eq('etapa', 'elaboracao').select('id,numero'); }catch(e){ return; }
+  if(!r || r.error || !(r.data || []).length) return;
+  OS.forEach(o => { if(r.data.some(x => x.id === o.id)) o.etapa = 'enviado'; });
+  toast(r.data.length > 1 ? `${r.data.length} orçamentos passaram para Enviado ao cliente.` : `Orçamento ${numOrc(r.data[0].numero)} passou para Enviado ao cliente.`);
+  const f = ST._orcFicha; if(f && r.data.some(x => x.id === f.id)) try{ f.enviado(); }catch(e){}
 }
 /* ============ 07/12 (Júlio): "se for uma revisão de uma proposta que já tem emissão de pdf, adicionar _R01, _R02, _R03… no fim do nome" ============
    Cada PDF gravado na pasta fica registrado (orcamento_pdfs, script 125) com uma "impressão digital" do conteúdo do orçamento
