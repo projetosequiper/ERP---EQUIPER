@@ -6168,6 +6168,8 @@ async function telaPagar(){
   const r = await sb.from('titulos_pagar').select('*').order('vencimento');
   if(r.error) return aviso('Erro ao carregar', esc(erroBanco(r.error)));
   const hoje = hojeISO(), em7 = somaDias(hoje, 7), mes = hoje.slice(0,7), f = ST.pag, todos = (r.data || []).filter(x => x.situacao !== 'cancelado' && (!f.emp || x.empresa === f.emp));
+  const nConf = todos.filter(x => x.situacao === 'conferir').length;
+  if(f.sit === 'conferir' && !nConf && !f.ultimo) f.sit = 'aberto';
   const l = todos.filter(x => (f.sit === 'todos' || x.situacao === f.sit) && (!ST.busca || norm(x.favorecido + ' ' + (x.descricao||'') + ' ' + x.categoria).temTudo(ST.busca)))
     .sort((a, b) => f.sit === 'pago' ? String(b.pago_em).localeCompare(String(a.pago_em)) : a.vencimento.localeCompare(b.vencimento));
   const soma = fn => todos.filter(fn).reduce((s, x) => s + Number(x.valor), 0);
@@ -6175,15 +6177,17 @@ async function telaPagar(){
       <div class="kpi v"><span class="muted">Vencidas</span><b>${R$(soma(x => x.situacao === 'aberto' && x.vencimento < hoje))}</b></div>
       <div class="kpi"><span class="muted">Próximos 7 dias</span><b>${R$(soma(x => x.situacao === 'aberto' && x.vencimento >= hoje && x.vencimento <= em7))}</b></div>
       <div class="kpi"><span class="muted">Em aberto (total)</span><b>${R$(soma(x => x.situacao === 'aberto'))}</b></div>
-      <div class="kpi"><span class="muted">Pago no mês</span><b style="color:var(--verde)">${R$(soma(x => x.situacao === 'pago' && String(x.pago_em).slice(0,7) === mes))}</b></div></div>
+      <div class="kpi"><span class="muted">Pago no mês</span><b style="color:var(--verde)">${R$(soma(x => x.situacao === 'pago' && String(x.pago_em).slice(0,7) === mes))}</b></div>
+      ${nConf ? `<div class="kpi" id="pKConf" style="cursor:pointer" title="Contas do CIGAM vencidas, sem saber se foram pagas: confira"><span class="muted">CIGAM a conferir (${nConf})</span><b style="color:#b45309">${R$(soma(x => x.situacao === 'conferir'))}</b></div>` : ''}</div>
     <div class="card"><h2>Lançamentos</h2>
     <div class="barra"><input type="search" id="busca" placeholder="Buscar empresa, descrição, categoria…" value="${esc(ST.busca)}"><label style="display:none"><input type="checkbox" id="vInat"></label>
       <select id="pEmp" style="max-width:170px"><option value="">EQP + Equiper</option><option ${f.emp==='EQP'?'selected':''}>EQP</option><option ${f.emp==='Equiper'?'selected':''}>Equiper</option></select>
-      <select id="pSit" style="max-width:150px">${[['aberto','Em aberto'],['pago','Pagas'],['todos','Todas']].map(([k,r]) => `<option value="${k}" ${f.sit===k?'selected':''}>${r}</option>`).join('')}</select>
+      <select id="pSit" style="max-width:150px">${[['aberto','Em aberto'],...(nConf || f.sit === 'conferir' ? [['conferir','CIGAM a conferir']] : []),['pago','Pagas'],['todos','Todas']].map(([k,r]) => `<option value="${k}" ${f.sit===k?'selected':''}>${r}</option>`).join('')}</select>
       ${typeof formRecorrentes === 'function' ? '<button class="btn" id="pFixas">Contas fixas</button>' : ''}<button class="btn pri" id="btnNovo">+ Lançamento</button></div>
+    ${f.sit === 'conferir' ? avisoConfPagar(l) : ''}
     <table class="reg"><thead><tr><th>Vencimento</th><th>Empresa</th><th>Descrição</th><th>Categoria</th><th>Empresa</th><th style="text-align:right">Valor</th><th></th></tr></thead><tbody>
-    ${l.map(x => `<tr data-sel="pagar|${x.id}|${x.situacao==='aberto'&&!x.valor_estimado?1:0}"><td style="${x.situacao==='aberto'&&x.vencimento<hoje?'color:var(--verm);font-weight:600':''}">${x.situacao==='pago'?'✓ '+dataBR(x.pago_em):dataBR(x.vencimento)}</td><td data-tp="${x.id}" style="cursor:pointer"><b>${esc(x.favorecido)}</b></td><td>${esc(x.descricao||'')}${x.nota_recebida_id && typeof verRecebida === 'function' ? ` <span class="tag" data-nrp="${x.nota_recebida_id}" style="cursor:pointer" title="Ver a nota do fornecedor">🧾 nota</span>` : ''}${/Vencimento estimado/.test(x.observacao || '') ? ' <span class="tag" style="background:#f59e0b22;color:#b45309" title="A nota não trazia as parcelas: confira o vencimento">venc. estimado</span>' : ''}${typeof tagEstimado === 'function' ? tagEstimado(x) : ''}</td><td>${esc(x.categoria)}</td><td>${x.empresa||''}</td>
-      <td style="text-align:right;white-space:nowrap">${x.valor_estimado&&x.situacao==='aberto'?'~ ':''}${R$(x.valor)}</td><td style="white-space:nowrap">${x.situacao==='aberto'&&x.valor_estimado?`<button class="btn peq pri" data-lvp="${x.id}">Lançar valor</button>`:''}${x.situacao==='aberto'&&!x.valor_estimado?`<button class="btn peq" data-pg="${x.id}">Pago</button>`:''}</td></tr>`).join('') || '<tr><td colspan="7" class="vazio">Nada aqui.</td></tr>'}</tbody>
+    ${l.map(x => `<tr data-sel="pagar|${x.id}|${x.situacao==='aberto'&&!x.valor_estimado?1:0}"><td style="${x.situacao==='aberto'&&x.vencimento<hoje?'color:var(--verm);font-weight:600':x.situacao==='conferir'?'color:#b45309;font-weight:600':''}">${x.situacao==='pago'?'✓ '+dataBR(x.pago_em):dataBR(x.vencimento)}</td><td data-tp="${x.id}" style="cursor:pointer"><b>${esc(x.favorecido)}</b></td><td>${esc(x.descricao||'')}${x.nota_recebida_id && typeof verRecebida === 'function' ? ` <span class="tag" data-nrp="${x.nota_recebida_id}" style="cursor:pointer" title="Ver a nota do fornecedor">🧾 nota</span>` : ''}${/Vencimento estimado/.test(x.observacao || '') ? ' <span class="tag" style="background:#f59e0b22;color:#b45309" title="A nota não trazia as parcelas: confira o vencimento">venc. estimado</span>' : ''}${typeof tagEstimado === 'function' ? tagEstimado(x) : ''}${x.situacao === 'conferir' ? ' <span class="tag" style="background:#b4530922;color:#b45309" title="Conta do CIGAM vencida: confira se já foi paga">CIGAM · conferir</span>' : ''}</td><td>${esc(x.categoria)}</td><td>${x.empresa||''}</td>
+      <td style="text-align:right;white-space:nowrap">${x.valor_estimado&&x.situacao==='aberto'?'~ ':''}${R$(x.valor)}</td><td style="white-space:nowrap">${x.situacao==='aberto'&&x.valor_estimado?`<button class="btn peq pri" data-lvp="${x.id}">Lançar valor</button>`:''}${x.situacao==='aberto'&&!x.valor_estimado?`<button class="btn peq" data-pg="${x.id}">Pago</button>`:''}${x.situacao==='conferir'?`<button class="btn peq pri" data-cpp="${x.id}" title="Já foi paga pelo CIGAM: fica paga sem lançar no caixa do ERP">Já pago</button> <button class="btn peq" data-cpa="${x.id}" title="Ainda não foi paga: volta para Em aberto">A pagar</button>`:''}</td></tr>`).join('') || '<tr><td colspan="7" class="vazio">Nada aqui.</td></tr>'}</tbody>
     <tfoot><tr><td colspan="5" style="text-align:right"><b>Total da lista</b></td><td style="text-align:right"><b>${R$(l.reduce((s, x) => s + Number(x.valor), 0))}</b></td><td></td></tr></tfoot></table></div>`;
   ligaBarra(() => formPagar(null));
   if($('#pFixas')) $('#pFixas').onclick = formRecorrentes;
@@ -6191,9 +6195,46 @@ async function telaPagar(){
   $('#pEmp').onchange = e => { f.emp = e.target.value; telaPagar(); }; $('#pSit').onchange = e => { f.sit = e.target.value; telaPagar(); };
   document.querySelectorAll('[data-tp]').forEach(t => t.onclick = () => formPagar(t.dataset.tp));
   document.querySelectorAll('[data-lvp]').forEach(b => b.onclick = () => lancarValorMes(l.find(y => y.id === b.dataset.lvp), () => telaPagar()));
+  if($('#pKConf')) $('#pKConf').onclick = () => { f.sit = 'conferir'; telaPagar(); };
+  const confPag = async (ts, acao) => { if(!ts.length) return; const n = await conferirPagar(ts, acao); if(n){ f.ultimo = acao === 'voltar' ? null : { ids: ts.map(x => x.id), acao }; telaPagar(); } };
+  document.querySelectorAll('[data-cpp]').forEach(b => b.onclick = () => confPag([l.find(y => y.id === b.dataset.cpp)], 'pago'));
+  document.querySelectorAll('[data-cpa]').forEach(b => b.onclick = () => confPag([l.find(y => y.id === b.dataset.cpa)], 'pagar'));
+  if($('#cpTudoPago')) $('#cpTudoPago').onclick = () => confPag(l.filter(x => x.situacao === 'conferir'), 'pago');
+  if($('#cpTudoPagar')) $('#cpTudoPagar').onclick = () => confPag(l.filter(x => x.situacao === 'conferir'), 'pagar');
+  if($('#cpDesf')) $('#cpDesf').onclick = () => confPag(f.ultimo.ids.map(id => ({ id, valor: 0 })), 'voltar');
   document.querySelectorAll('[data-pg]').forEach(b => b.onclick = async () => { const x = l.find(y => y.id === b.dataset.pg);
     if(typeof baixarTitulo === 'function' && x.lancamento !== undefined){ await carregaFin(); if(temFin()) return baixarTitulo('pagar', x, () => telaPagar()); }
     try{ await exec(sb.from('titulos_pagar').update({ situacao:'pago' }).eq('id', b.dataset.pg), 'Marcada como paga.'); telaPagar(); }catch(e){} });
+}
+/* script 197: conta do CIGAM a conferir no A pagar (vencida no CIGAM, sem saber se foi paga). "Já pago" deixa paga SEM lançar no
+   caixa do ERP (o dinheiro saiu pelo CIGAM); "A pagar" volta para Em aberto; "Desfazer" volta a última marcação para conferir. */
+function avisoConfPagar(l){
+  const c = l.filter(x => x.situacao === 'conferir'), u = ST.pag.ultimo;
+  return `<div class="card" style="background:#fff7ed;border-color:#f59e0b55;font-size:13px;margin-bottom:10px">
+    Contas do CIGAM <b>vencidas</b> que ninguém baixou lá: confira se já foram pagas. <b>Já pago</b> deixa paga sem lançar no caixa do ERP (o dinheiro saiu pelo CIGAM); <b>A pagar</b> volta para Em aberto.
+    ${c.length > 1 ? `<div style="margin-top:8px"><button class="btn peq pri" id="cpTudoPago">Toda a lista já paga (${c.length})</button> <button class="btn peq" id="cpTudoPagar">Toda a lista a pagar</button></div>` : ''}
+    ${u ? `<div style="margin-top:8px">Última marcação: ${u.ids.length} conta(s) como <b>${u.acao === 'pago' ? 'já paga(s)' : 'a pagar'}</b>. <button class="btn peq" id="cpDesf">Desfazer</button></div>` : ''}</div>`;
+}
+async function conferirPagar(ts, acao){
+  const tot = ts.reduce((s, x) => s + Number(x.valor || 0), 0), um = ts.length === 1;
+  const pergunta = (tit, html) => new Promise(ok => { $('#mTit').textContent = tit; $('#mTxt').innerHTML = html;
+    const bt = $('#mBtns'); bt.innerHTML = ''; [['Cancelar', 0, ''], ['Confirmar', 1, 'pri']].forEach(([r, v, c]) => { const e = document.createElement('button'); e.className = 'btn ' + c; e.textContent = r;
+      e.onclick = () => { const d = $('#mData') ? $('#mData').value : ''; $('#modal').classList.add('hidden'); ok(v ? { d } : null); }; bt.appendChild(e); });
+    $('#modal').classList.remove('hidden'); });
+  let data = null;
+  if(acao === 'pago'){
+    const r = await pergunta(um ? 'Já pago (saiu pelo CIGAM)' : `Marcar ${ts.length} contas como já pagas`,
+      (um ? `${esc(ts[0].favorecido || '')} · <b>${R$(tot)}</b>` : `<b>${R$(tot)}</b> no total`) +
+      `<p class="muted" style="font-size:13px;margin:8px 0 4px">Fica como paga, sem lançar no caixa do ERP (o dinheiro já saiu pelo CIGAM).</p>` +
+      `<label class="campo">Data do pagamento ${um ? '' : '(em branco: o vencimento de cada uma)'}<input id="mData" type="date" value="${um ? (ts[0].vencimento || hojeISO()) : ''}"></label>`);
+    if(!r) return 0; data = r.d || null;
+  } else if(acao === 'pagar' && !um){
+    if(!await pergunta(`${ts.length} contas a pagar`, `<b>${R$(tot)}</b> voltam para Em aberto (a pagar).`)) return 0;
+  }
+  const r = await sb.rpc('fin_conferir_pagar', { p_ids: ts.map(x => x.id), p_acao: acao, p_data: data });
+  if(r.error){ aviso('Não foi possível alterar', esc(erroBanco(r.error))); return 0; }
+  toast(acao === 'pago' ? `${r.data} marcada(s) como já paga(s).` : acao === 'pagar' ? `${r.data} voltou(aram) para Em aberto.` : `${r.data} voltou(aram) para conferir.`);
+  return r.data;
 }
 async function formPagar(id){
   let T = { categoria:'Fornecedor', situacao:'aberto', vencimento: hojeISO() };
@@ -14821,7 +14862,7 @@ async function telaLancJuntos(){
   const [e, c] = await Promise.all([ qe.order('vencimento', { ascending: false }).limit(lim), qc.order('data', { ascending: false }).limit(lim) ]);
   if(seq !== ST._ljSeq || ST.lancVis !== 'juntos') return;
   const L = [...(e.data || []).map(x => ({ o: 'ERP', id: x.id, n: x.lancamento, data: x.situacao === 'pago' && x.pago_em ? x.pago_em : x.vencimento, venc: x.vencimento, nome: x.favorecido, hist: [x.categoria, x.descricao].filter(Boolean).join(' · '),
-        valor: -Number(x.valor), sit: x.situacao === 'pago' ? 'Pago' : 'Aberto', emp: x.empresa, pid: x.pessoa_id, doc: x.documento })),
+        valor: -Number(x.valor), sit: x.situacao === 'pago' ? 'Pago' : x.situacao === 'conferir' ? 'Conferir' : 'Aberto', emp: x.empresa, pid: x.pessoa_id, doc: x.documento })),
     ...(c.data || []).map(x => ({ o: 'CIGAM', id: x.lancamento, n: x.lancamento, data: x.data, venc: x.vencimento, nome: x.cliente_nome, hist: [x.historico, x.tipo].filter(Boolean).join(' · '),
         valor: Number(x.valor), sit: x.situacao, emp: x.empresa, pid: x.pessoa_id, doc: [x.nf && x.nf !== '0' ? 'NF ' + x.nf : '', x.documento && x.documento !== '0' ? (x.tipo_documento === 'Ordem' ? 'OC ' : x.tipo_documento === 'Pedido' ? 'Ped. ' : 'Doc. ') + x.documento : ''].filter(Boolean).join(' · ') }))]
     .sort((a, b2) => String(b2.data || '').localeCompare(String(a.data || '')) || (b2.n || 0) - (a.n || 0));
