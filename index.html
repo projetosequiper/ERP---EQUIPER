@@ -8366,16 +8366,19 @@ function gpsConfigurar(a){
       <h3 style="margin-top:0">No celular (Android)</h3>
       <ol style="padding-left:20px;line-height:1.55;margin:0">
         <li>Na <b>Play Store</b>, instale o app gratuito <b>Traccar Client</b> (do Traccar).</li>
-        <li>Abra o app, toque em <b>Configurações</b> e preencha:
-          <div style="margin-top:6px">Identificador do dispositivo:</div>${copia(a.identificador, 'gpsCpId')}
-          <div>URL do servidor:</div>${copia(url, 'gpsCpUrl')}
-          <div>Precisão: <b>alta</b> · Intervalo (frequência): <b>300</b> segundos · Distância: <b>0</b> · Ângulo: <b>0</b> · Guardar sem internet (buffer): <b>ligado</b>.</div></li>
+        <li>Abra o app, toque em <b>Configurações</b> e preencha (entre parênteses, o nome no app em inglês):
+          <div style="margin-top:6px">Identificador do dispositivo (<i>Device identifier</i>):</div>${copia(a.identificador, 'gpsCpId')}
+          <div>URL do servidor (<i>Server URL</i>):</div>${copia(url, 'gpsCpUrl')}
+          <div>Precisão (<i>Location accuracy</i>): <b>alta</b> (<i>High</i>) · Distância (<i>Distance</i>): <b>0</b> · Intervalo (<i>Interval</i>): <b>300</b> segundos · Ângulo (<i>Angle</i>): <b>0</b>.</div>
+          <div style="margin-top:4px">Em <b>Avançado</b> (<i>Advanced</i>): Guardar sem internet (<i>Offline buffering</i>): <b>ligado</b> · Detecção de parada (<i>Stop detection</i>): <b>desligada</b> · <i>Wake lock</i>: <b>ligado</b>.</div>
+          <div class="muted" style="font-size:12px;margin-top:4px">A distância tem que ser 0: com outro valor o app não respeita o intervalo de 5 minutos. A detecção de parada vem ligada: com ela, o celular quase não manda posição enquanto o técnico está parado no cliente, e o ERP não consegue registrar a chegada e a saída.</div></li>
         <li style="margin-top:8px">Ligue o <b>rastreamento</b> na tela inicial do app. Aparece um aviso fixo na barra do celular dizendo que a localização está sendo enviada.</li>
-        <li>Nas configurações do Android, no app Traccar Client: <b>Localização → Permitir o tempo todo</b> e <b>Bateria → Sem restrição</b> (senão o celular para de mandar com a tela apagada).</li>
+        <li>Nas configurações do Android, no app Traccar Client: <b>Localização → Permitir o tempo todo</b> e <b>Bateria → Sem restrição</b> (senão o celular para de mandar com a tela apagada). Em alguns celulares também é preciso permitir o <b>início automático</b> ou tirar o app da lista de <b>apps em suspensão</b> (o nome muda conforme a marca).</li>
         <li>Pronto: em até 5 minutos o técnico aparece no mapa (das ${C.hora_ini}h às ${C.hora_fim}h).</li>
       </ol>
       <p class="muted" style="font-size:12px;margin:10px 0 0">Os nomes dos botões podem mudar um pouco conforme a versão do app. O identificador funciona como a senha deste celular: não mande para fora da empresa.
-        Se o celular for perdido ou trocado, use <b>Trocar identificador</b> abaixo (o antigo deixa de valer na hora).</p>
+        Se o celular for perdido ou trocado, use <b>Trocar identificador</b> abaixo (o antigo deixa de valer na hora).
+        Se o app for desinstalado e instalado de novo (ou os dados dele forem apagados), ele cria outro identificador sozinho e o ERP deixa de aceitar: copie de novo o identificador daqui.</p>
     </div>
     <div class="card">
       <h3 style="margin-top:0">Cadastro</h3>
