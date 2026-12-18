@@ -8364,6 +8364,7 @@ async function telaProdutos(){
   if($('#pImp')) $('#pImp').onclick = importarProdutos;
 }
 async function formProduto(id){
+  if(typeof mgCarregar === 'function') await mgCarregar([]);   // 18/12: lista de garantias (mod/40b)
   let P = { tipo:'equipamento', unidade:'UN', ativo:true, preco:0, estrutura:false }, C = [];
   if(id){ const [r, c] = await Promise.all([ sb.from('produtos').select('*').eq('id', id).single(), sb.from('produto_componentes').select('*').eq('kit_id', id).order('ordem') ]);
     P = r.data; const ids = (c.data || []).map(x => x.componente_id), ps = ids.length ? ((await sb.from('produtos').select('id,codigo,descricao,unidade,preco,tipo').in('id', ids)).data || []) : [];
@@ -8377,7 +8378,7 @@ async function formProduto(id){
       <label class="campo">Unidade<input id="prUn" value="${esc(P.unidade)}"></label>
       <label class="campo">Preço de venda (R$ por unidade)<input id="prPreco" inputmode="decimal" value="${fmt3(P.preco)}"><span class="muted" id="prCigam" style="font-size:11px;font-weight:400">${P.preco_cigam != null ? `Tabela de preços (venda): <b>${R$(P.preco_cigam)}</b>` : (id ? 'Fora da tabela de preços de venda' : '')}${P.custo != null && P.custo_tabela ? ` · compra <b>${R$(P.custo)}</b> (${esc(String(P.custo_tabela).split(' · ')[0])}${P.margem != null ? ', margem ' + (1 + Number(P.margem) / 100).toFixed(2).replace('.', ',') : ''})` : (id ? ' · sem preço na tabela de compra' : '')}</span></label>
       <label class="campo">Grupo / subgrupo<input id="prGrupo" value="${esc([P.grupo, P.subgrupo].filter(Boolean).join('/'))}"></label>
-      <label class="campo">Fabricante / marca<input id="prMarca" value="${esc(P.marca)}"></label>
+      <label class="campo">Fabricante / marca<input id="prMarca" value="${esc(P.marca)}"></label>${typeof mgCamposProduto === 'function' ? mgCamposProduto(P) : ''}
       <label class="campo">Referência do fabricante<input id="prRef" value="${esc(P.referencia)}"></label>
       <label class="campo">NCM<input id="prNcm" value="${esc(P.ncm)}" inputmode="numeric"></label>
       <label class="campo">IPI (%)<input id="prIpi" inputmode="decimal" value="${P.ipi != null ? String(P.ipi).replace('.', ',') : ''}"></label>
@@ -8426,7 +8427,7 @@ async function formProduto(id){
     const r = await buscaProdutos(q, null); $('#prCompSug').innerHTML = r.filter(p => p.id !== id).map(p => `<div class="sug" data-cp='${esc(JSON.stringify({ id:p.id, codigo:p.codigo, descricao:p.descricao, unidade:p.unidade }))}'><b>${esc(p.codigo)}</b> · ${esc(p.descricao)}</div>`).join('');
     $('#prCompSug').querySelectorAll('[data-cp]').forEach(x => x.onclick = () => { const p = JSON.parse(x.dataset.cp); if(!C.some(c => c.componente_id === p.id)) C.push({ componente_id: p.id, quantidade: 1, multiplica: String(p.unidade).toUpperCase() === String($('#prUn').value).toUpperCase(), p }); $('#prCompSug').innerHTML = ''; $('#prCompBusca').value = ''; desComp(); }); }, 250); };
   $('#bSalvar').onclick = async () => { const [g1, g2] = $('#prGrupo').value.split('/').map(x => x.trim());
-    const d = { codigo: $('#prCod').value.trim(), descricao: $('#prDesc').value.trim(), tipo: $('#prTipo').value, ...('tem_st' in P || $('#prSt').value ? { tem_st: $('#prSt').value === '' ? null : $('#prSt').value === '1' } : {}), grupo: g1 || null, subgrupo: g2 || null, marca: $('#prMarca').value.trim() || null,
+    const d = { codigo: $('#prCod').value.trim(), descricao: $('#prDesc').value.trim(), tipo: $('#prTipo').value, ...('tem_st' in P || $('#prSt').value ? { tem_st: $('#prSt').value === '' ? null : $('#prSt').value === '1' } : {}), grupo: g1 || null, subgrupo: g2 || null, marca: $('#prMarca').value.trim() || null, ...(typeof mgDadosProduto === 'function' ? mgDadosProduto() : {}),
       referencia: $('#prRef').value.trim() || null, ncm: $('#prNcm').value.replace(/\D/g,'') || null, unidade: $('#prUn').value.trim().toUpperCase() || 'UN', preco: num($('#prPreco').value),
       disciplina: $('#prDisc').value || null, escopo: $('#prEsc').value.trim() || null, estrutura: $('#prKit').checked, ativo: $('#prAtivo').checked, ipi: $('#prIpi').value.trim() ? num($('#prIpi').value) : null, peso: $('#prPeso').value.trim() ? num($('#prPeso').value) : null,
       ...(() => { const n = k => $(k).value.trim() ? num($(k).value) : null; return 'potencia_w' in P || !id ? { tensao: $('#prTensao').value.trim() || null, fases: $('#prFases').value || null, potencia_w: n('#prPot'), ruido_db: n('#prRuido'),
@@ -8437,6 +8438,7 @@ async function formProduto(id){
     if(!['projeto','consultoria','visita'].includes(d.tipo)) d.disciplina = null;
     try{ let pid = id;
       if(id) await exec(sb.from('produtos').update(d).eq('id', id)); else pid = (await exec(sb.from('produtos').insert(d).select('id').single())).id;
+      if(typeof MG === 'object') delete MG.prod[pid];
       if(d.estrutura || id){ await exec(sb.from('produto_componentes').delete().eq('kit_id', pid));
         if(d.estrutura && C.length) await exec(sb.from('produto_componentes').insert(C.map((c, i) => ({ kit_id: pid, componente_id: c.componente_id, ordem: i + 1, quantidade: c.quantidade, multiplica: c.multiplica })))); }
       toast('Produto salvo.'); fecharPainel(); telaProdutos(); }catch(e){} };
@@ -8844,7 +8846,7 @@ async function formOrc(id, pre){
         ${g.aprovado === true ? '<span class="tag ok">aprovado</span>' : g.aprovado === false ? '<span class="tag inat">não aprovado</span>' : ''}${travado||G.length===1?'':`<button class="btn peq" data-gx="${gi}" type="button">✕</button>`}</div>` : ''}
       <div style="overflow:auto"><table class="reg ocItens"><thead><tr><th style="width:30px">#</th><th style="width:90px">Código</th><th>Descrição</th><th style="width:70px">Qtd</th><th style="width:120px">Unitário</th><th style="width:110px;text-align:right">Total</th><th style="width:30px"></th></tr></thead><tbody>
       ${g.itens.map((it, ii) => it.tipo === 'titulo' ? `<tr style="background:#f0f0f2"><td></td><td style="font-size:11px" class="muted">título</td><td colspan="4"><input data-id="${gi}-${ii}" value="${esc(it.descricao)}" style="font-weight:700;background:transparent" ${travado?'disabled':''}></td><td>${travado?'':`<span style="white-space:nowrap"><button class="btn peq" data-iup="${gi}-${ii}" type="button" title="Subir este item" ${ii === 0 ? "disabled" : ""}>↑</button> <button class="btn peq" data-idn="${gi}-${ii}" type="button" title="Descer este item" ${ii === g.itens.length - 1 ? "disabled" : ""}>↓</button> <button class="btn peq" data-ix="${gi}-${ii}" type="button" title="Tirar este item">✕</button></span>`}</td></tr>` : `<tr><td>${ii+1}</td><td style="font-size:12px">${esc(it.codigo||'')}<div class="muted" style="font-size:10px">${TIPOS_PROD[it.tipo]||''}${it.kit_codigo?' · kit':''}</div></td>
-        <td><input data-id="${gi}-${ii}" value="${esc(it.descricao)}" ${travado?'disabled':''}>${T==='projeto'?`<textarea data-ie="${gi}-${ii}" rows="2" placeholder="escopo (um item por linha)" style="margin-top:4px;font-size:12px" ${travado?'disabled':''}>${esc(it.escopo||'')}</textarea>`:''}</td>
+        <td><input data-id="${gi}-${ii}" value="${esc(it.descricao)}" ${travado?'disabled':''}>${typeof mgLinha === 'function' ? mgLinha(it, gi + '-' + ii, travado) : ''}${T==='projeto'?`<textarea data-ie="${gi}-${ii}" rows="2" placeholder="escopo (um item por linha)" style="margin-top:4px;font-size:12px" ${travado?'disabled':''}>${esc(it.escopo||'')}</textarea>`:''}</td>
         <td data-rot="Quantidade"><input data-iq="${gi}-${ii}" inputmode="decimal" value="${String(Number(it.quantidade)).replace('.',',')}" ${travado?'disabled':''}><div class="muted" style="font-size:10px;text-align:center">${unidadeTxt(it.unidade)}</div></td>
         <td data-rot="Unitário"><input data-iu="${gi}-${ii}" inputmode="decimal" value="${fmt3(it.preco_unit)}" ${travado?'disabled':''}></td>
         <td style="text-align:right" data-it="${gi}-${ii}">${R$(Number(it.quantidade) * Number(it.preco_unit))}</td>
@@ -8852,6 +8854,7 @@ async function formOrc(id, pre){
       </tbody></table></div>
       ${travado ? '' : `<div style="position:relative;margin-top:8px">${troca && troca.gi == gi && g.itens[troca.ii] ? `<div style="font-size:13px;margin-bottom:4px;color:#b45309">⇄ Trocando o item <b>${troca.ii + 1}</b> · ${esc(g.itens[troca.ii].codigo || '')} ${esc(g.itens[troca.ii].descricao || '')} — escolha o novo abaixo. <button class="btn peq" data-itrx="1" type="button">Cancelar troca</button></div>` : ''}<input data-busca="${gi}" placeholder="${troca && troca.gi == gi ? '⇄ Novo item no lugar do ' + (troca.ii + 1) + ': código ou palavras da descrição…' : '🔎 Adicionar item: código ou palavras da descrição, em qualquer ordem, sem precisar de acento…'}" autocomplete="off" ${troca && troca.gi == gi ? 'style="border-color:#b45309"' : ''}><div data-sug="${gi}" class="sugestoes"></div></div>`}
       <div style="text-align:right;margin-top:6px;font-size:13px" data-gtot="${gi}">${linhaTotG(g)}</div></div>`).join('');
+    if(typeof mgLigar === 'function') mgLigar(G, travado);   // 18/12: marca e garantia embaixo de cada equipamento (mod/40b)
     $('#ocGrupos').querySelectorAll('[data-iq],[data-iu]').forEach(e => e.oninput = () => { lerItens(); const [gi, ii] = (e.dataset.iq || e.dataset.iu).split('-'); const it = G[gi].itens[ii];
       document.querySelector(`[data-it="${gi}-${ii}"]`).textContent = R$(it.quantidade * it.preco_unit);
       const lt = document.querySelector(`[data-gtot="${gi}"]`); if(lt) lt.innerHTML = linhaTotG(G[gi]); resumo(); });
@@ -8995,7 +8998,8 @@ async function formOrc(id, pre){
         const ng = await exec(sb.from('orcamento_grupos').insert({ orcamento_id: oid, ordem, titulo: multi ? (g.titulo || 'ITENS').toUpperCase() : (g.titulo || 'Projetos'), empresa: g.empresa || null }).select('id').single());
         await exec(sb.from('orcamento_itens').insert(g.itens.map((it, i) => ({ grupo_id: ng.id, ordem: i + 1, produto_id: it.produto_id || null, codigo: it.codigo || null, descricao: it.descricao,
           tipo: it.tipo || 'equipamento', disciplina: it.disciplina || null, escopo: it.escopo || null, unidade: it.unidade || null, kit_codigo: it.kit_codigo || null,
-          quantidade: it.tipo === 'titulo' ? 1 : (Number(it.quantidade) || 1), preco_unit: it.tipo === 'titulo' ? 0 : (Number(it.preco_unit) || 0) }))));
+          quantidade: it.tipo === 'titulo' ? 1 : (Number(it.quantidade) || 1), preco_unit: it.tipo === 'titulo' ? 0 : (Number(it.preco_unit) || 0),
+          ...(it.marca != null || it.garantia != null ? { marca: it.marca ?? null, garantia: it.garantia ?? null } : {}) }))));
       }
       if(!rtSem && rtAt !== rtGrav){ const q = sb.schema('privado').from('orcamento_taxas');
         const t = rtAt ? await q.upsert({ orcamento_id: oid, rt: rtAt, em: new Date().toISOString() }) : await q.delete().eq('orcamento_id', oid);
@@ -9065,7 +9069,7 @@ async function formOrc(id, pre){
   if($('#ocEnv')) $('#ocEnv').onclick = async () => { const oid = await salvar(true); if(!oid) return; try{ await exec(sb.from('orcamentos').update({ etapa:'enviado' }).eq('id', oid), 'Marcado como enviado ao cliente.'); fecharPainel(); telaOrc(); }catch(e){} };
   if($('#ocCrm')) $('#ocCrm').onclick = () => formContatoCRM({ pessoa_id: O.pagador_id, obra_id: O.obra_id, orcamento_id: id, assunto: 'Orçamento' }, () => formOrc(id));
   if($('#ocOnline')) $('#ocOnline').onclick = async () => { if(!travado){ const oid = await salvar(true); if(!oid) return; } abrirPropostaOnline(id); };
-  if($('#ocDup')) $('#ocDup').onclick = () => { const copia = G.map(g => ({ titulo: g.titulo, empresa: g.empresa, itens: g.itens.map(i => ({ produto_id: i.produto_id, codigo: i.codigo, descricao: i.descricao, tipo: i.tipo, disciplina: i.disciplina, escopo: i.escopo, unidade: i.unidade, kit_codigo: i.kit_codigo, quantidade: i.quantidade, preco_unit: i.preco_unit })) }));
+  if($('#ocDup')) $('#ocDup').onclick = () => { const copia = G.map(g => ({ titulo: g.titulo, empresa: g.empresa, itens: g.itens.map(i => ({ produto_id: i.produto_id, codigo: i.codigo, descricao: i.descricao, tipo: i.tipo, disciplina: i.disciplina, escopo: i.escopo, unidade: i.unidade, kit_codigo: i.kit_codigo, quantidade: i.quantidade, preco_unit: i.preco_unit, marca: i.marca ?? null, garantia: i.garantia ?? null })) }));
     fecharPainel(); formOrc(null, { tipo: T, obra_id: O.obra_id, pagador_id: O.pagador_id, copiaGrupos: copia, area_m2: O.area_m2, rt: rtAt }); toast('Cópia aberta — troque o cliente se for para outro e salve.'); };
   if($('#ocPerd')) $('#ocPerd').onclick = async () => { const m = await pedirTexto('Orçamento perdido', 'Por que o cliente não fechou? (preço, prazo, desistiu, fechou com outro…)'); if(m === null) return;
     try{ await exec(sb.from('orcamentos').update({ etapa:'perdido', motivo_perda: m || null }).eq('id', id), 'Marcado como perdido.'); fecharPainel(); telaOrc(); }catch(e){} };
@@ -9159,6 +9163,7 @@ async function pdfOrcamento(id, juntos, opt){   // opt.arquivo: devolve o arquiv
     O.frete = OS.reduce((t, o) => t + Number(o.frete || 0), 0); O.referencia = '';   // os títulos já aparecem em cada pedido
   }
   G.forEach(g => { const o = OS.find(x => x.id === g.orcamento_id); g._aq = o && o.textos && o.textos.aquec; });   // 14/12: aquecimento do auxiliado
+  if(typeof mgCarregar === 'function') await mgCarregar(G.flatMap(g => g.itens.map(i => i.produto_id)));   // 18/12: marca e garantia (mod/40b)
   const variosOrc = OS.length > 1, nums = OS.map(o => numOrc(o.numero));
   let end = '', doc = null;
   if(['diretoria','administrativo','projetos','servicos'].includes(ST.eu.perfil)){
@@ -9230,7 +9235,7 @@ async function pdfOrcamento(id, juntos, opt){   // opt.arquivo: devolve o arquiv
       G.map((g, gi) => { let k = 0; const tg = g.itens.reduce((s, it) => s + Number(it.total), 0);
         return `<h2>Pedido ${variosOrc ? numOrc(g._num) : seq ? n + '-' + (gi + 1) : n} · ${esc(g.titulo)}${g.empresa && g.empresa !== O.empresa ? ` <span style="font-weight:400;opacity:.75;text-transform:none">· faturado por ${g.empresa}</span>` : ''}</h2>
         ${pdfTabela([{ t:'Item', w:'34px' }, { t:'Código', w:'58px' }, 'Descrição', { t:'Qtd.', w:'58px', num:true }, { t:'Unitário', num:true, w:'88px' }, { t:'Total', num:true, w:'96px' }],
-          g.itens.map(it => it.tipo === 'titulo' ? { tit: it.descricao } : [String(++k).padStart(2, '0'), esc(it.codigo || '·'), esc(it.descricao) + (it.tipo === 'mao_obra' ? ' <small>mão de obra</small>' : it.tipo === 'material' ? ' <small>material auxiliar</small>' : ''), qtdTxt(it.quantidade, it.unidade), fmt3(it.preco_unit), R$(it.total)]),
+          g.itens.map(it => it.tipo === 'titulo' ? { tit: it.descricao } : [String(++k).padStart(2, '0'), esc(it.codigo || '·'), esc(it.descricao) + (it.tipo === 'mao_obra' ? ' <small>mão de obra</small>' : it.tipo === 'material' ? ' <small>material auxiliar</small>' : '') + (typeof mgPdf === 'function' ? mgPdf(it) : ''), qtdTxt(it.quantidade, it.unidade), fmt3(it.preco_unit), R$(it.total)]),
           ['Total do pedido', null, `<span style="font-weight:400;color:#555">Equipamentos ${ou(soma(g.itens, 'eq'))} · Mão de obra ${ou(soma(g.itens, 'mo'))} · Material ${ou(soma(g.itens, 'mat'))}</span>`, null, null, R$(tg)])}${aqPdf(g._aq)}`; }).join('') +
       `<h2>Resumo geral</h2>${resumoTot([['Equipamentos', R$(soma(todos, 'eq'))], ['Mão de obra', R$(soma(todos, 'mo'))], ['Material', R$(soma(todos, 'mat'))]])}
       <h2>Condição de pagamento</h2>${parcTab}
@@ -9250,9 +9255,9 @@ const sufRev = r => r > 0 ? '_R' + String(r).padStart(2, '0') : '';
 async function orcAssinatura(id){
   const [a, b] = await Promise.all([
     sb.from('orcamentos').select('numero,tipo,obra_id,pagador_id,empresa,aos_cuidados,referencia,data_orcamento,validade,desconto_tipo,desconto_valor,desconto_percentual,total_bruto,total,parcelas,prazo_texto,frete,observacoes,textos,vendedor,area_m2,condicao_pagamento_id').eq('id', id).single(),
-    sb.from('orcamento_grupos').select('ordem,titulo,empresa,orcamento_itens(ordem,codigo,descricao,tipo,escopo,quantidade,preco_unit,unidade)').eq('orcamento_id', id).order('ordem') ]);
+    sb.from('orcamento_grupos').select('ordem,titulo,empresa,orcamento_itens(ordem,codigo,descricao,tipo,escopo,quantidade,preco_unit,unidade,marca,garantia)').eq('orcamento_id', id).order('ordem') ]);
   if(a.error || b.error) return null;
-  const G = (b.data || []).map(g => ({ ...g, orcamento_itens: (g.orcamento_itens || []).slice().sort((x, y) => x.ordem - y.ordem).map(({ ordem, ...r }) => r) }));
+  const G = (b.data || []).map(g => ({ ...g, orcamento_itens: (g.orcamento_itens || []).slice().sort((x, y) => x.ordem - y.ordem).map(({ ordem, ...r }) => { if(r.marca == null) delete r.marca; if(r.garantia == null) delete r.garantia; return r; }) }));   // 18/12: marca/garantia só entram quando o item trocou (as assinaturas antigas não mudam)
   const txt = JSON.stringify([a.data, G]);
   try{ const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(txt)); return [...new Uint8Array(d)].map(x => x.toString(16).padStart(2, '0')).join(''); }
   catch(e){ let h = 0; for(let i = 0; i < txt.length; i++) h = (h * 31 + txt.charCodeAt(i)) | 0; return 's' + h + '_' + txt.length; }
@@ -9332,6 +9337,75 @@ Object.assign(TELAS, { orc: telaOrc, produtos: telaProdutos });
   .ocItens td:nth-child(4):last-child{grid-column:2/4;grid-row:1;text-align:right}
   .ocItens td[colspan="7"]{grid-column:1/-1;display:block!important}
 }`; document.head.appendChild(c); })();
+
+/* =================== 40b — Marca e garantia embaixo de cada equipamento do orçamento (18/12, script 171) ===================
+   Júlio: "preciso adicionar ao orçamento a marca de cada equipamento e tempo de garantia dos principais equipamento, já temos a lista de garantias
+   que utilizamos nos manuais de operação. pensei de ficar uma observação embaixo de cada descrição de equipamento, um pouco menor Marca:xxxxx Garantia:xxxx".
+   - A garantia vem da lista dos manuais (tabela garantias_equip = catálogo GAR83 do app de Serviços), ligada a cada produto (produtos.garantia_k).
+   - A marca é produtos.marca_nome: o nome que o cliente conhece ("Grundfos"), não o fabricante do CIGAM ("Bombas Grundfos do Brasil Ltda").
+   - Cada item do orçamento pode trocar as duas só naquele orçamento (orcamento_itens.marca / .garantia: vazio no banco = vale o do produto;
+     texto vazio gravado = não mostrar).
+   Sai embaixo da descrição no editor do orçamento, no PDF (mod/40) e na proposta online (mod/42). No cadastro do produto: "Marca no orçamento" e "Garantia". */
+const MG = { prod: {}, gar: null };
+async function mgCarregar(pids){
+  try{
+    if(!MG.gar){ const r = await sb.from('garantias_equip').select('k,fabricante,nome,resumo,ativo,ordem').order('ordem'); MG.gar = r.error ? [] : (r.data || []); }
+    const falta = [...new Set((pids || []).filter(Boolean))].filter(id => !(id in MG.prod));
+    for(let i = 0; i < falta.length; i += 100){
+      const lote = falta.slice(i, i + 100), r = await sb.from('produtos').select('id,marca_nome,garantia_k').in('id', lote);
+      if(r.error) break;   // banco sem o script 171: não sai nada
+      lote.forEach(id => MG.prod[id] = null); (r.data || []).forEach(p => MG.prod[p.id] = p);
+    }
+  }catch(e){ console.error(e); }
+}
+const mgEquip = it => !!it && it.tipo === 'equipamento';
+function mgItem(it){
+  if(!mgEquip(it)) return { marca: '', garantia: '' };
+  const p = it.produto_id ? MG.prod[it.produto_id] : null, g = p && p.garantia_k ? (MG.gar || []).find(x => x.k === p.garantia_k) : null;
+  return { marca: it.marca != null ? it.marca : (p && p.marca_nome) || '', garantia: it.garantia != null ? it.garantia : (g && g.resumo) || '' };
+}
+function mgTexto(it){ const m = mgItem(it); return [m.marca ? 'Marca: ' + m.marca : '', m.garantia ? 'Garantia: ' + m.garantia : ''].filter(Boolean).join(' · '); }
+/* PDF: um pouco menor, embaixo da descrição */
+const mgPdf = it => { const t = mgTexto(it); return t ? `<div style="font-size:8.5px;color:#666;font-weight:400;margin-top:1px">${esc(t)}</div>` : ''; };
+
+/* editor do orçamento: a linha pequena embaixo da descrição (clicar troca só neste orçamento) */
+function mgLinha(it, k, travado){
+  if(!mgEquip(it)) return '';
+  return `<div class="muted" data-mg="${k}" data-mgtrav="${travado ? 1 : ''}" style="font-size:11px;margin-top:2px;${travado ? '' : 'cursor:pointer'}"${travado ? '' : ' title="Marca e garantia que saem no PDF e na proposta online. Clique para mudar só neste orçamento."'}>${esc(mgTexto(it))}</div>`;
+}
+function mgPinta(el, it){ const t = mgTexto(it), trav = !!el.dataset.mgtrav;
+  el.innerHTML = t ? esc(t) + (trav ? '' : ' <span style="opacity:.55">✎</span>') : trav ? '' : '<span style="opacity:.7">+ marca e garantia</span>'; }
+async function mgLigar(G, travado){
+  const els = [...document.querySelectorAll('#ocGrupos [data-mg]')]; if(!els.length) return;
+  const it = el => { const [gi, ii] = el.dataset.mg.split('-').map(Number); return ((G[gi] || {}).itens || [])[ii]; };
+  await mgCarregar(els.map(el => (it(el) || {}).produto_id));
+  els.forEach(el => { const i = it(el); if(!i || !el.isConnected) return; mgPinta(el, i);
+    if(travado) return;
+    el.onclick = async () => {
+      const m = mgItem(i), p = i.produto_id ? MG.prod[i.produto_id] : null, gp = p && p.garantia_k ? (MG.gar || []).find(x => x.k === p.garantia_k) : null;
+      const pr = modal('Marca e garantia deste item', `<div style="text-align:left;font-size:13px">
+        <div style="margin-bottom:8px"><b>${esc(i.descricao || '')}</b><div class="muted" style="font-size:12px">Muda só neste orçamento. Para mudar em todos, troque no cadastro do produto.</div></div>
+        <label class="campo">Marca<input id="mgMarca" value="${esc(m.marca)}" placeholder="${esc((p && p.marca_nome) || 'ex.: Grundfos')}"></label>
+        <label class="campo" style="margin-top:6px">Garantia<input id="mgGar" list="mgGarLista" value="${esc(m.garantia)}" placeholder="${esc((gp && gp.resumo) || 'ex.: 24 meses')}"></label>
+        <datalist id="mgGarLista">${[...new Set((MG.gar || []).map(g => g.resumo))].map(r => `<option value="${esc(r)}">`).join('')}</datalist>
+        <div class="muted" style="font-size:12px;margin-top:6px">Deixe em branco o que não deve sair.${p ? ` Do produto: ${esc([p.marca_nome ? 'marca ' + p.marca_nome : '', gp ? 'garantia ' + gp.resumo : ''].filter(Boolean).join(' · ') || 'nada cadastrado')}.` : ''}</div></div>`,
+        [['Cancelar', false], ...(i.marca != null || i.garantia != null ? [['Voltar ao do produto', 'p']] : []), ['Aplicar', true, 'pri']]);
+      const v = await pr; if(!v) return;
+      if(v === 'p'){ i.marca = null; i.garantia = null; }
+      else { const ma = $('#mgMarca').value.trim(), ga = $('#mgGar').value.trim();
+        i.marca = p && ma === (p.marca_nome || '') ? null : ma; i.garantia = p && ga === ((gp && gp.resumo) || '') ? null : ga; }
+      ST._painelSujo = true; mgPinta(el, i);
+    };
+  });
+}
+/* cadastro do produto (mod/40 formProduto): "Marca no orçamento" e "Garantia (lista dos manuais)" */
+function mgCamposProduto(P){
+  if(!('marca_nome' in P) && P.id) return '';   // banco sem o script 171
+  const fabs = [...new Set((MG.gar || []).map(g => g.fabricante))];
+  return `<label class="campo" title="O nome da marca como o cliente conhece. Sai embaixo da descrição no orçamento.">Marca no orçamento<input id="prMarcaNome" value="${esc(P.marca_nome || '')}" placeholder="ex.: Grundfos"></label>
+    <label class="campo" title="Prazo da lista de garantias dos manuais de operação. Sai embaixo da descrição no orçamento.">Garantia (lista dos manuais)<select id="prGarK"><option value="">— sem garantia no orçamento —</option>${fabs.map(f => `<optgroup label="${esc(f)}">${MG.gar.filter(g => g.fabricante === f && (g.ativo || g.k === P.garantia_k)).map(g => `<option value="${esc(g.k)}" ${g.k === P.garantia_k ? 'selected' : ''}>${esc(g.nome)} — ${esc(g.resumo)}</option>`).join('')}</optgroup>`).join('')}</select></label>`;
+}
+const mgDadosProduto = () => $('#prMarcaNome') ? { marca_nome: $('#prMarcaNome').value.trim() || null, garantia_k: $('#prGarK').value || null } : {};
 
 /* ================== Orçamentos · Excel no padrão "Planilha de cotação" ==================
    10/12 (Júlio, com foto da planilha de cotação de um cliente): "cria a opção de eu baixar todos em Excel para facilitar os orçamentistas,
@@ -10240,7 +10314,7 @@ function poLinhasEquip(itens, c, marcas){
   const L = [], mats = []; let ma = 0;
   itens.forEach(it => { const v = Math.round(Number(it.quantidade) * Number(it.preco_unit) * 100);
     if(it.tipo === 'titulo') return L.push(['#', it.descricao]);
-    const q = Number(it.quantidade), det = [q !== 1 ? q.toLocaleString('pt-BR') + ' ' + String(it.unidade || 'un').toLowerCase() : '', marcas[it.produto_id] || ''].filter(Boolean).join(' · ');
+    const q = Number(it.quantidade), det = [q !== 1 ? q.toLocaleString('pt-BR') + ' ' + String(it.unidade || 'un').toLowerCase() : '', typeof mgTexto === 'function' ? mgTexto(it) : (marcas[it.produto_id] || '')].filter(Boolean).join(' · ');   // 18/12: Marca: … · Garantia: … (mod/40b)
     if(it.tipo === 'material'){ ma += v; mats.push(it.descricao); return; }
     if(it.tipo === 'mao_obra') return L.push([it.descricao, det, 0, v, 0]);
     L.push([it.descricao, det, v, 0, 0]); });
@@ -10333,7 +10407,9 @@ async function abrirPropostaOnline(id, auto){
   const pids = [...new Set(G.flatMap(g => g.itens.map(i => i.produto_id)).filter(Boolean))], marcas = {};
   const REG = Object.fromEntries(((await sb.from('proposta_regras').select('*')).data || []).map(x => [x.area, x]));
   const end = O.obra_id ? ((await sb.schema('privado').from('obras_endereco').select('logradouro,numero').eq('obra_id', O.obra_id).maybeSingle()).data || null) : null;
-  if(pids.length){ const p = await sb.from('produtos').select('id,marca').in('id', pids); (p.data || []).forEach(x => { if(x.marca) marcas[x.id] = cap(x.marca); }); }
+  /* 18/12 (script 171): a marca que o cliente conhece (produtos.marca_nome), não o fabricante do CIGAM; a garantia vem junto (mod/40b) */
+  if(pids.length && typeof mgCarregar === 'function'){ await mgCarregar(pids); pids.forEach(id => { const x = MG.prod[id]; if(x && x.marca_nome) marcas[id] = x.marca_nome; }); }
+  else if(pids.length){ const p = await sb.from('produtos').select('id,marca').in('id', pids); (p.data || []).forEach(x => { if(x.marca) marcas[x.id] = cap(x.marca); }); }
   const cfg = JSON.parse(JSON.stringify(R?.config || {})); cfg.sist = cfg.sist || {}; delete cfg.opd; cfg.pis = cfg.pis || {};
   /* 02/12: piscina — troca de aquecedor pelo cliente (só equipamento). Os dados vêm do dimensionamento da obra; sem ele, vale o volume digitado aqui. */
   let PDIM = null; const temBC = T !== 'projeto' && typeof pisOpcoes === 'function' && G.some(g => g.itens.some(i => PIS_BC.some(b => b.cod === (PIS_BC_ALT[i.codigo] || i.codigo))));
