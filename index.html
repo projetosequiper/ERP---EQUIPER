@@ -5815,7 +5815,7 @@ async function escolherEquipCliente(pid, oid, aoEscolher, opt){
       <b>${esc(e.descricao)}</b> · nº de série <b>${esc(e.numero_serie || '—')}</b><div class="muted" style="font-size:12px">${esc(e.obra_id ? eqLocalRot(e.obra_id) : 'sem local')}${e.instalado_em ? ' · instalado em ' + dataBR(e.instalado_em) : ''}${e.obra_id && e.obra_id === oid ? ' · <b>local desta OS</b>' : ''}</div></button>`).join('')}</div>
     ${estoque ? '<button type="button" class="btn" id="eqeEstoque" style="display:block;width:100%;text-align:left;margin:8px 0 0;padding:6px 10px;border-style:dashed">📦 <b>Tirar do estoque (nº de série)</b><div class="muted" style="font-size:12px">peça nova: sai do estoque e vira equipamento deste cliente</div></button>' : ''}`, [['Cancelar', false]]);
   document.querySelectorAll('[data-eqe]').forEach(b => b.onclick = () => { $('#modal').classList.add('hidden'); aoEscolher(ativos[+b.dataset.eqe]); });
-  if($('#eqeEstoque')) $('#eqeEstoque').onclick = () => { $('#modal').classList.add('hidden'); serEscolherDoEstoque(pid, oid, opt.os || null, aoEscolher); };
+  if($('#eqeEstoque')) $('#eqeEstoque').onclick = () => { $('#modal').classList.add('hidden'); serEscolherDoEstoque(pid, oid, opt.os || null, aoEscolher, opt); };
   if($('#eqeBusca')) $('#eqeBusca').oninput = ev => { const t = ev.target.value.trim().toLowerCase(); document.querySelectorAll('[data-eqe]').forEach(b => b.style.display = !t || b.textContent.toLowerCase().includes(t) ? '' : 'none'); };
   await pr;
 }
@@ -6015,7 +6015,8 @@ async function serBaixaCliente(s, pre){
   }catch(err){ return null; }
 }
 /* lista das peças no estoque para escolher (usada pelo "📦 do cliente" → "Tirar do estoque", mod/22e) */
-async function serEscolherDoEstoque(pid, oid, os, aoEscolher){
+async function serEscolherDoEstoque(pid, oid, os, aoEscolher, opt){
+  opt = opt || {};
   const r = await sb.from('estoque_series').select('*').eq('situacao', 'estoque').order('descricao').order('numero_serie');
   if(r.error) return aviso('Estoque de nº de série', esc(erroBanco(r.error)));
   const l = r.data || [];
@@ -6025,7 +6026,8 @@ async function serEscolherDoEstoque(pid, oid, os, aoEscolher){
       <b>${esc(s.descricao)}</b> · nº de série <b>${esc(s.numero_serie)}</b><div class="muted" style="font-size:12px">${esc(s.produto_codigo || '')}${s.entrada_em ? ' · entrou em ' + dataBR(s.entrada_em) : ''}${s.empresa ? ' · ' + esc(s.empresa) : ''}</div></button>`).join('')}</div>`, [['Cancelar', false]]);
   document.querySelectorAll('[data-sest]').forEach(b => b.onclick = async () => {
     const s = l[+b.dataset.sest]; $('#modal').classList.add('hidden');
-    const ok = await modal('Dar baixa no estoque?', `<b>${esc(s.descricao)}</b> · nº de série <b>${esc(s.numero_serie)}</b><br><br>A peça sai do estoque agora e vira equipamento deste cliente${os ? ' (OS ' + os + ')' : ''}.`, [['Cancelar', false], ['Dar baixa e usar', true, 'pri']]);
+    const ok = await modal('Dar baixa no estoque?', `<b>${esc(s.descricao)}</b> · nº de série <b>${esc(s.numero_serie)}</b><br><br>A peça sai do estoque agora e vira equipamento deste cliente${os ? ' (OS ' + os + ')' : ''}.`
+      + (!os && opt.pedeOs ? '<br><br><span style="color:#b45309">Esta atividade ainda não tem nº de OS: o equipamento fica sem a OS. Para ligar, cancele, gere o número (ou junte a uma OS) e tire do estoque de novo.</span>' : ''), [['Cancelar', false], ['Dar baixa e usar', true, 'pri']]);
     if(!ok) return;
     try{ const e = await exec(sb.rpc('serie_baixa', { p_serie: s.id, p_pessoa: pid, p_obra: oid || null, p_os: os || null, p_data: hojeISO() }), 'Baixa feita no estoque.'); if(e) aoEscolher(e); }catch(err){}
   });

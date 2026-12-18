@@ -27833,7 +27833,9 @@ async function osEquipCliente(bt, novo){
   const box = bt.closest('[data-os-dados]');
   const poe = e => { const d = decRasc[k] = decRasc[k] || {}; d.osEquip = e.descricao || ''; d.osSerie = e.numero_serie || ''; d.osCod = e.produto_codigo || '';
     const a = box && box.querySelector('[data-os-equip]'), s = box && box.querySelector('[data-os-serie]'); if(a) a.value = d.osEquip; if(s) s.value = d.osSerie; };
-  if(!novo) return T.escolherEquipCliente(cli.pid, cli.oid, poe);
+  /* 18/12 (frente OS): a peça tirada do estoque de nº de série vira equipamento do cliente com o nº da OS deste cartão */
+  const nCampo = campoNumero(bt.closest('.os-row')), nOS = nCampo ? (parseInt(String(nCampo.value || '').trim(), 10) || null) : null;
+  if(!novo) return T.escolherEquipCliente(cli.pid, cli.oid, poe, { os: nOS, pedeOs: true });
   if(typeof T.formEquipInstalado !== 'function') return;
   const antes = new Date(Date.now() - 5000).toISOString();
   await T.formEquipInstalado({ pessoa_id: cli.pid, obra_id: cli.oid }, cli.oid, async () => {
