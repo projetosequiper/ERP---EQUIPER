@@ -8554,6 +8554,13 @@ const ETAPAS_ORC = { elaboracao:['Em elaboração','#6e6e73'], enviado:['Enviado
 const orcVencido = (etapa, validade) => etapa === 'enviado' && !!validade && String(validade).slice(0, 10) < hojeISO();
 const etapaVis = (etapa, sit, validade) => /^aprovado/.test(etapa) && (sit === 'a_faturar' || sit === 'faturado') ? sit : orcVencido(etapa, validade) ? 'vencido' : etapa;
 const tagOrc = e => `<span class="tag" style="background:${ETAPAS_ORC[e][1]}1a;color:${ETAPAS_ORC[e][1]}">${ETAPAS_ORC[e][0]}</span>`;
+/* 18/12 (Júlio: "tudo" — situação dos pedidos, script 188): depois de aprovado, a etapa do pedido é a de pedidos_servico (etapa interna e
+   etapa da obra), a mesma de Serviços → Pedidos e de Compras; nada novo é gravado no orçamento. As trocas de situação ficam em
+   orcamento_situacoes (histórico na ficha) e a aprovação pode ser desfeita enquanto o pedido não tem nota nem recebimento. */
+const PED_ETAPAS_ORC = () => [...(typeof AND_INT !== 'undefined' ? AND_INT : []).map(([k, r]) => [k, r, 'interna']),
+  ...(typeof AND_OBRA !== 'undefined' ? AND_OBRA : []).map(([k, r]) => [k, 'Obra · ' + r.toLowerCase(), 'obra'])];
+const pedEtapaRot = k => (PED_ETAPAS_ORC().find(x => x[0] === k) || [k, k])[1];
+const tagPedEtapa = k => k ? `<div><span class="tag" style="background:#0e74901a;color:#0e7490;font-size:11px" title="Etapa do pedido (a mesma de Serviços → Pedidos)">${esc(pedEtapaRot(k))}</span></div>` : '';
 const fmt3 = n => Number(n || 0).toLocaleString('pt-BR', { minimumFractionDigits:2, maximumFractionDigits:3 });
 const numOrc = n => String(n || '').padStart(6, '0');
 const podeOrc = t => nivelTela('orc') >= 3 && (nivelTela('orc') === 4 || (t === 'projeto' ? ['pj_propostas','pj_projetos','pj_cal','pj_visitas','pj_art','pj_dim'] : ['sv_agenda','sv_os','sv_orc','sv_pedidos','sv_manut','sv_oficina']).some(x => nivelTela(x) >= 1));
@@ -8960,7 +8967,7 @@ async function telaOrc(){
     <div class="card"><h2>Orçamentos</h2>
     <div class="chips" style="margin-bottom:10px">${[['','Todos'],...Object.entries(TIPOS_ORC).map(([k,[r,i]]) => [k, i + ' ' + r])].map(([k,r]) => `<button class="chip ${f.tipo===k?'on':''}" data-ft="${k}">${r}</button>`).join('')}</div>
     <div class="barra"><input type="search" id="busca" placeholder="Buscar nº, cliente, sistema…" value="${esc(ST.busca)}">
-      <select id="oEtapa" style="max-width:200px" title="Situação">${[['todos','Todas as situações'],['abertos','Em aberto'],['elaboracao','Em elaboração'],['enviado','Enviados (na validade)'],['vencidos','Vencidos'],['aprovados','Aprovados (todos)'],['aprov_sem_nota','Aprovados · sem nota'],['a_faturar','A faturar'],['faturado','Faturados'],['perdido','Perdidos'],['cancelados','Cancelados'],['perdidos','Perdidos / cancelados']].map(([k,r]) => `<option value="${k}" ${f.etapa===k?'selected':''}>${r}</option>`).join('')}</select>
+      <select id="oEtapa" style="max-width:200px" title="Situação">${[['todos','Todas as situações'],['abertos','Em aberto'],['elaboracao','Em elaboração'],['enviado','Enviados (na validade)'],['vencidos','Vencidos'],['aprovados','Aprovados (todos)'],['aprov_sem_nota','Aprovados · sem nota'],['a_faturar','A faturar'],['faturado','Faturados'],['perdido','Perdidos'],['cancelados','Cancelados'],['perdidos','Perdidos / cancelados']].map(([k,r]) => `<option value="${k}" ${f.etapa===k?'selected':''}>${r}</option>`).join('')}${PED_ETAPAS_ORC().length ? `<optgroup label="Etapa do pedido (aprovados)">${PED_ETAPAS_ORC().map(([k, r]) => `<option value="pe:${k}" ${f.etapa === 'pe:' + k ? 'selected' : ''}>${esc(r)}</option>`).join('')}</optgroup>` : ''}</select>
       <select id="oEmp" style="max-width:170px" title="Unidade de negócio">${[['','Todas as unidades'],['Equiper','Equiper'],['EQP','EQP'],['-','A definir']].map(([k,r]) => `<option value="${k}" ${(f.emp||'')===k?'selected':''}>${r}</option>`).join('')}</select>
       <label class="muted" style="display:flex;gap:6px;align-items:center;font-size:13px;white-space:nowrap"><input type="checkbox" id="vInat" style="width:auto" ${ST.mostrarInativos?'checked':''}> inativos</label>
       ${nivelTela('orc') === 4 ? '<button class="btn" id="btnRegPO" title="Aumento por item retirado na proposta online">⚙ Regras da proposta online</button>' : ''}<button class="btn pri" id="btnNovo">+ Novo orçamento</button></div>
@@ -8977,7 +8984,7 @@ async function telaOrc(){
     <p class="muted" id="orcResumo" style="font-size:12px;margin:0 0 6px"><b>${totalL.toLocaleString('pt-BR')}</b> orçamento(s) encontrado(s) · soma dos valores ${R$(soma)}${f.de || f.ate ? ` · ${ORC_DCAMPO.find(x => x[0] === f.dcampo)[1].toLowerCase()} ${f.de ? 'de ' + dataBR(f.de) : ''} ${f.ate ? 'até ' + dataBR(f.ate) : ''}` : ''} · ${ORC_ORDEM.find(x => x[0] === f.ordem)[1].toLowerCase()}</p>
     <table class="reg"><thead><tr><th>Nº</th><th>Tipo</th><th>Unidade</th><th>Cliente · obra</th><th>Título do pedido</th><th>Data</th><th style="text-align:right">Total</th><th>Situação</th></tr></thead><tbody>
     ${l.map(o => `<tr data-orc2="${o.id}" style="cursor:pointer"><td><b>${numOrc(o.numero)}</b></td><td>${TIPOS_ORC[o.tipo][1]} ${TIPOS_ORC[o.tipo][0]}</td><td>${o.empresa ? `<span class="tag" style="margin:0;${o.empresa === 'EQP' ? 'background:#1d4ed8;color:#fff' : 'background:var(--verm);color:#fff'}">${esc(o.empresa)}</span>` : '<span class="muted" style="font-size:12px">a definir</span>'}</td><td><b>${esc(o.pagador || o.obra)}</b>${tagStatus(o.status)}${o.obra && o.pagador ? `<div class="muted" style="font-size:12px">🏠 ${esc(o.obra)}</div>` : !o.obra ? '<div class="muted" style="font-size:12px">obra criada ao aprovar</div>' : ''}</td>
-      <td style="font-size:12px;font-weight:600">${(o.gruposHtml ? o.grupos : esc(o.grupos||'')).replace(/^Itens$/i, '<span class="muted" style="font-weight:400">sem título</span>')}</td><td>${dataBR(o.data_orcamento)}${dcCol && o[dcCol] ? `<div class="muted" style="font-size:11px">${dcRot} ${dataBR(String(o[dcCol]).slice(0, 10))}</div>` : ''}${orcVencido(o.etapa, o.validade)?`<div style="color:#c2410c;font-size:11px">venceu em ${dataBR(String(o.validade).slice(0, 10))}</div>`:''}</td><td style="text-align:right">${R$(o.total)}${o.orcado != null ? '<div class="muted" style="font-size:11px">valor aprovado</div>' : ''}</td><td>${tagOrc(etapaVis(o.etapa, o.sit_fat, o.validade))}${PO[o.id] && PO[o.id].situacao !== 'rascunho' && (PO[o.id].situacao !== 'confirmada' || !o.etapa.startsWith('aprovado')) ? '<div>' + tagPO(PO[o.id].situacao) + '</div>' : ''}</td></tr>`).join('') || '<tr><td colspan="8" class="vazio">Nenhum orçamento.</td></tr>'}</tbody></table>${totalL > l.length ? `<p class="muted" style="font-size:12px" id="orcResto">${filtroAtivo ? `Mostrando os ${l.length} primeiros (${ORC_ORDEM.find(x => x[0] === f.ordem)[1].toLowerCase()}) de ${totalL.toLocaleString('pt-BR')} orçamentos encontrados.` : `Mostrando os ${l.length} mais recentes de ${totalL.toLocaleString('pt-BR')} orçamentos. Para achar os outros, pesquise pelo nº, cliente, obra ou título, ou use o período.`} <button class="btn peq" id="orcMais">Mostrar mais ${Math.min(200, totalL - l.length)}</button></p>` : `<p class="muted" style="font-size:12px">${l.length.toLocaleString('pt-BR')} orçamento(s).</p>`}</div>`;
+      <td style="font-size:12px;font-weight:600">${(o.gruposHtml ? o.grupos : esc(o.grupos||'')).replace(/^Itens$/i, '<span class="muted" style="font-weight:400">sem título</span>')}</td><td>${dataBR(o.data_orcamento)}${dcCol && o[dcCol] ? `<div class="muted" style="font-size:11px">${dcRot} ${dataBR(String(o[dcCol]).slice(0, 10))}</div>` : ''}${orcVencido(o.etapa, o.validade)?`<div style="color:#c2410c;font-size:11px">venceu em ${dataBR(String(o.validade).slice(0, 10))}</div>`:''}</td><td style="text-align:right">${R$(o.total)}${o.orcado != null ? '<div class="muted" style="font-size:11px">valor aprovado</div>' : ''}</td><td>${tagOrc(etapaVis(o.etapa, o.sit_fat, o.validade))}${/^aprovado/.test(o.etapa) ? tagPedEtapa(o.ped_etapa) : ''}${PO[o.id] && PO[o.id].situacao !== 'rascunho' && (PO[o.id].situacao !== 'confirmada' || !o.etapa.startsWith('aprovado')) ? '<div>' + tagPO(PO[o.id].situacao) + '</div>' : ''}</td></tr>`).join('') || '<tr><td colspan="8" class="vazio">Nenhum orçamento.</td></tr>'}</tbody></table>${totalL > l.length ? `<p class="muted" style="font-size:12px" id="orcResto">${filtroAtivo ? `Mostrando os ${l.length} primeiros (${ORC_ORDEM.find(x => x[0] === f.ordem)[1].toLowerCase()}) de ${totalL.toLocaleString('pt-BR')} orçamentos encontrados.` : `Mostrando os ${l.length} mais recentes de ${totalL.toLocaleString('pt-BR')} orçamentos. Para achar os outros, pesquise pelo nº, cliente, obra ou título, ou use o período.`} <button class="btn peq" id="orcMais">Mostrar mais ${Math.min(200, totalL - l.length)}</button></p>` : `<p class="muted" style="font-size:12px">${l.length.toLocaleString('pt-BR')} orçamento(s).</p>`}</div>`;
   if($('#orcMais')) $('#orcMais').onclick = () => { f.lim = l.length + 200; telaOrc(); };
   ligaBarra(() => novoOrcamento(null));
   if($('#btnRegPO')) $('#btnRegPO').onclick = formRegrasProposta;
@@ -9049,7 +9056,7 @@ async function formOrc(id, pre){
     if(ok && venc()) L.push(['renovar', 'Renovar validade…']);
     if(ok && ['elaboracao','enviado','perdido'].includes(e)){ if(e !== 'elaboracao') L.push(['elaboracao', e === 'perdido' ? 'Reabrir · em elaboração' : 'Em elaboração']); if(e !== 'enviado') L.push(['enviado', e === 'perdido' ? 'Reabrir · enviado ao cliente' : 'Enviado ao cliente']); }
     if(ok && ['elaboracao','enviado','aprovado_parcial'].includes(e)) L.push(['aprovar', e === 'aprovado_parcial' ? 'Aprovar mais partes…' : 'Aprovado pelo cliente…'], ['perdido', e === 'aprovado_parcial' ? 'Perdido (o restante)…' : 'Perdido…']);
-    if(ok && nivelTela('orc') >= 3 && /^aprovado/.test(e)) L.push(['cancelar', 'Cancelar o pedido…']);
+    if(ok && nivelTela('orc') >= 3 && /^aprovado/.test(e)) L.push(['desfazer', 'Desfazer a aprovação (volta a Enviado)…'], ['cancelar', 'Cancelar o pedido…']);
     return L; };
   const sitOpcoes = () => sitLista().map(([v, r]) => `<option value="${v}" ${v === O.etapa ? 'selected' : ''}>${esc(r)}</option>`).join('');
   const sitInfo = () => [O.enviado_em ? 'Enviado em ' + dataBR(O.enviado_em) : '', venc() ? 'validade venceu em ' + dataBR(String(O.validade).slice(0, 10)) : '', O.aprovado_em ? 'Aprovado em ' + dataBR(O.aprovado_em) : ''].filter(Boolean).join(' · ');
@@ -9098,12 +9105,12 @@ async function formOrc(id, pre){
         <div class="grade" style="margin-top:8px">${Object.entries(ROT_TEXTOS).map(([k, r]) => `<label class="campo largo">${r}<textarea data-tx="${k}" rows="${k==='apresentacao'||k==='vencimento'?2:4}">${esc(O.textos[k])}</textarea>${k === 'nao_incluso' ? '<span id="ocNaoTxt" class="muted" style="font-size:12.5px"></span>' : ''}</label>`).join('')}</div></details>` : ''}
       ${O.etapa === 'perdido' && O.motivo_perda ? `<p style="color:var(--verm)">Motivo da perda: ${esc(O.motivo_perda)}</p>` : ''}
       ${O.etapa === 'cancelado' && O.motivo_perda ? `<p style="color:#6e6e73">Motivo do cancelamento: ${esc(O.motivo_perda)}</p>` : ''}
-      <div id="ocPedVenda"></div><div id="ocDestinos"></div></div>
+      <div id="ocPedVenda"></div><div id="ocDestinos"></div>${id ? '<div id="ocHist" style="grid-column:1/-1"></div>' : ''}</div>
     <div class="rodape">${id ? '<button class="btn" id="ocPdf">📄 PDF</button>' + (typeof pdfPastaPode === 'function' && pdfPastaPode() ? '<button class="btn" id="ocPdfPasta" title="Grava o PDF direto na pasta (uma para projetos, outra para equipamentos), já com o nome no padrão">💾 PDF na pasta</button>' : '') + (T !== 'servico' && typeof excelCotacao === 'function' ? '<button class="btn" id="ocXls" title="Excel no padrão planilha de cotação com este orçamento e as subdivisões dele (o mesmo do orçamento express). No computador, grava na mesma pasta do PDF na pasta">📊 Excel</button>' : '') + '<button class="btn" id="ocOnline">🌐 Proposta online</button>' + (typeof formContatoCRM === 'function' && nivelTela('crm') >= 2 ? '<button class="btn" id="ocCrm" title="Registrar uma ligação ou conversa sobre este orçamento">📞 Contato</button>' : '') + '<button class="btn" id="ocDup">Duplicar</button>' : ''}
       ${travado ? '' : '<button class="btn pri" id="bSalvar">Salvar</button>'}</div>`);
   $('#folha').style.width = 'min(1000px,100%)';
   if(id && /^aprovado/.test(O.etapa)) (async () => { try{ const r = await sb.rpc('_orc_fat_sit', { p_ids: [id] }); const s = ((r && r.data) || [])[0];
-    if(s && $('#ocSitTag')) $('#ocSitTag').innerHTML = tagOrc(etapaVis(O.etapa, s.sit, O.validade)); if(s && s.sit !== 'aprovado' && $('#ocSit')){ const op = $('#ocSit').querySelector('option[value="cancelar"]'); if(op) op.remove(); $('#ocSit').disabled = $('#ocSit').options.length < 2; } }catch(e){} })();
+    if(s && $('#ocSitTag')) $('#ocSitTag').innerHTML = tagOrc(etapaVis(O.etapa, s.sit, O.validade)); if(s && s.sit !== 'aprovado' && $('#ocSit')){ $('#ocSit').querySelectorAll('option[value="cancelar"],option[value="desfazer"]').forEach(op => op.remove()); $('#ocSit').disabled = $('#ocSit').options.length < 2; } }catch(e){} })();
   /* 10/12 (Júlio: "tem que ter a opção de cancelado"): cancelar pedido aprovado sem nota (script 137) */
   const cancelarPedido = async () => {
     const m = await pedirTexto('Cancelar o pedido ' + numOrc(O.numero), 'Motivo do cancelamento (o cliente desistiu, trocou o projeto…). As parcelas que ainda não foram recebidas saem do A receber; nada é apagado.');
@@ -9115,6 +9122,49 @@ async function formOrc(id, pre){
       + (Number(d.recebido) > 0 ? `<br><br><b style="color:var(--verm)">Atenção: já tinha sido recebido ${R$(d.recebido)} deste pedido.</b> Combine com o cliente a devolução ou o acerto.` : '')
       + (Number(d.os) > 0 ? `<br><br>Este pedido tem ${d.os} ordem(ns) de serviço: confira se precisam ser canceladas.` : ''));
     fecharPainel(); telaOrc(); };
+  /* 18/12 (Júlio: "tudo" — B, script 188): desfazer a aprovação. Volta a Enviado e pode ser aprovado de novo. Só sem nota, sem cobrança
+     enviada nem recebimento, e com o pedido parado; nada é apagado (o que a aprovação criou fica cancelado/inativo). O banco confere tudo. */
+  const desfazerAprovacao = async () => {
+    const criou = T === 'projeto' ? 'a proposta de projeto fica inativa e o sinal sai do A receber' : T === 'servico' ? 'a ordem de serviço que ainda não foi atribuída fica inativa'
+      : 'o pedido de serviço fica cancelado e as parcelas em aberto saem do A receber';
+    const ok = await modal('Desfazer a aprovação do ' + numOrc(O.numero), `O orçamento volta a <b>Enviado ao cliente</b> e pode ser aprovado de novo depois (com outras partes, outra condição…).<br><br>
+      O que a aprovação criou <b>não é apagado</b>: ${criou}. O motivo fica no histórico da situação.<br><br>
+      <span class="muted" style="font-size:12.5px">Só dá enquanto o pedido não tem nota fiscal, cobrança enviada nem recebimento, e ainda não andou (compra, estoque, instalação ou OS começada). Se já andou, use "Cancelar o pedido".</span>`,
+      [['Voltar', false], ['Continuar', true, 'pri']]);
+    if(!ok) return;
+    const m = await pedirTexto('Desfazer a aprovação', 'Por que a aprovação vai ser desfeita? (aprovado por engano, o cliente quer mudar o orçamento…)');
+    if(m === null) return; if(!m.trim()) return aviso('Falta o motivo', 'Diga por que a aprovação vai ser desfeita.');
+    let r; try{ r = await sb.rpc('orc_desfazer_aprovacao', { p_id: id, p_motivo: m.trim() }); }catch(e){ r = { error: e }; }
+    if(r.error) return aviso('Não deu para desfazer a aprovação', esc(erroBanco(r.error)));
+    const d = r.data || {};
+    await aviso('Aprovação desfeita', `O orçamento ${esc(numOrc(O.numero))} voltou a <b>Enviado ao cliente</b>.`
+      + (Number(d.pedidos) > 0 ? `<br>${d.pedidos} pedido(s) de serviço ficaram cancelados.` : '') + (Number(d.titulos) > 0 ? `<br>${d.titulos} conta(s) a receber em aberto foram canceladas.` : '')
+      + (Number(d.propostas) > 0 ? `<br>${d.propostas} proposta(s) de projeto ficaram inativas.` : '') + (Number(d.atividades) > 0 ? `<br>${d.atividades} ordem(ns) de serviço não atribuída(s) ficaram inativas.` : ''));
+    fecharPainel(); if(ST.aba === 'orc') telaOrc(); else desenhar(); formOrc(id); };
+  /* 18/12 (Júlio: "tudo" — A, script 188): histórico da situação — as trocas gravadas em orcamento_situacoes (desde 04/12 pela auditoria;
+     antes disso, só as datas do próprio orçamento) e as etapas dos pedidos que a aprovação criou */
+  const HIST_CAMPO = { etapa: 'Situação', validade: 'Validade', interna: 'Pedido · etapa interna', obra: 'Pedido · etapa da obra', pedido: 'Pedido' };
+  const histRot = (campo, k) => !k ? '—' : campo === 'etapa' || campo === 'validade' ? (ETAPAS_ORC[k] ? ETAPAS_ORC[k][0] : k)
+    : campo === 'pedido' ? ({ nao_comecou: 'Não começou', em_andamento: 'Em andamento', finalizada: 'Finalizado', cancelada: 'Cancelado' }[k] || k)
+    : campo === 'obra' ? ((typeof AND_OBRA !== 'undefined' && (AND_OBRA.find(x => x[0] === k) || [])[1]) || k) : ((typeof AND_INT !== 'undefined' && (AND_INT.find(x => x[0] === k) || [])[1]) || k);
+  const carregaHist = async () => {
+    const box = $('#ocHist'); if(!box || !id) return;
+    let r; try{ r = await sb.from('orcamento_situacoes').select('em,por_nome,campo,de,para,detalhe,origem').eq('orcamento_id', id).order('em').order('id'); }catch(e){ r = { error: e }; }
+    if(!document.body.contains(box)) return;
+    const H = (r && !r.error && r.data) || [];
+    const dia = x => x ? dataBR(String(x).slice(0, 10)) : '';
+    const fixos = [O.data_orcamento ? [O.data_orcamento, 'Orçamento feito'] : null,
+      O.importado_cigam || O.pedido_cigam ? [null, 'Veio do CIGAM' + (O.pedido_cigam ? ' · pedido ' + esc(O.pedido_cigam) : '')] : null,
+      O.enviado_em ? [O.enviado_em, 'Enviado ao cliente'] : null, O.aprovado_em ? [O.aprovado_em, 'Aprovado' + (O.aprovado_reg_em ? ' (registrado no ERP em ' + dia(O.aprovado_reg_em) + ')' : '')] : null].filter(Boolean);
+    const linhas = H.map(h => `<tr><td style="white-space:nowrap">${dia(h.em)} <span class="muted" style="font-size:11px">${new Date(h.em).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</span></td>
+      <td>${esc(HIST_CAMPO[h.campo] || h.campo)}</td><td>${esc(histRot(h.campo, h.de))} → <b>${esc(histRot(h.campo, h.para))}</b>${h.detalhe ? `<div class="muted" style="font-size:12px">${esc(h.detalhe)}</div>` : ''}</td>
+      <td>${esc(h.por_nome || (h.origem === 'auditoria' ? '' : '—'))}${h.origem === 'auditoria' ? '<div class="muted" style="font-size:11px">recuperado da auditoria</div>' : ''}</td></tr>`).join('');
+    const aberto = !!($('#ocHistDet') && $('#ocHistDet').open);
+    box.innerHTML = `<details class="secao-sens" id="ocHistDet" ${aberto ? 'open' : ''}><summary style="cursor:pointer;font-weight:600">Histórico da situação${H.length ? ` <span class="muted" style="font-weight:400">(${H.length} mudança${H.length > 1 ? 's' : ''})</span>` : ''}</summary>
+      <div class="muted" style="font-size:12.5px;margin:8px 0">${fixos.map(([d, t]) => (d ? '<b>' + dia(d) + '</b> · ' : '') + t).join(' &nbsp;·&nbsp; ')}</div>
+      ${H.length ? `<table class="reg" style="font-size:13px"><thead><tr><th>Quando</th><th>O quê</th><th>De → para</th><th>Quem</th></tr></thead><tbody>${linhas}</tbody></table>`
+        : '<p class="muted" style="font-size:12.5px;margin:0">Nenhuma mudança de situação registrada ainda (o registro começou em 04/12/2026).</p>'}</details>`; };
+  carregaHist();
 
   /* cliente (empresa do cadastro de Empresas) e obra/local */
   let cliId = O.pagador_id || null, cliDados = null, jaEscolheu = !!cliId;
@@ -9519,19 +9569,20 @@ async function formOrc(id, pre){
     O.validade = nv; if($('#ocVal')) $('#ocVal').value = nv;
     if($('#ocSitTag')) $('#ocSitTag').innerHTML = tagOrc(etapaVis(O.etapa, null, O.validade));
     if($('#ocSit')){ $('#ocSit').innerHTML = sitOpcoes(); $('#ocSit').disabled = sitLista().length < 2; } if($('#ocSitInfo')) $('#ocSitInfo').textContent = sitInfo();
-    if(ST.aba === 'orc') telaOrc(); };
+    carregaHist(); if(ST.aba === 'orc') telaOrc(); };
   if($('#ocSit')) $('#ocSit').onchange = async () => { const sel = $('#ocSit'), v = sel.value, volta = () => { if(document.body.contains(sel)) sel.value = O.etapa; };
     if(v === O.etapa) return;
     if(v === 'aprovar'){ await aprovar(); return volta(); }
     if(v === 'perdido'){ await marcarPerdido(); return volta(); }
     if(v === 'cancelar'){ await cancelarPedido(); return volta(); }
+    if(v === 'desfazer'){ await desfazerAprovacao(); return volta(); }
     if(v === 'renovar'){ await renovarValidade(); return volta(); }
     if(!travado){ const oid = await salvar(true); if(!oid) return volta(); }
     try{ await exec(sb.from('orcamentos').update({ etapa: v }).eq('id', id), v === 'enviado' ? 'Marcado como enviado ao cliente.' : O.etapa === 'perdido' ? 'Orçamento reaberto.' : 'Voltou para em elaboração.'); }catch(e){ return volta(); }
     fecharPainel(); telaOrc(); formOrc(id); };
   /* o PDF gerado marca Enviado: a ficha aberta acompanha */
-  ST._orcFicha = { id, enviado: () => { if(O.etapa !== 'elaboracao') return; O.etapa = 'enviado'; O.enviado_em = O.enviado_em || hojeISO();
-    if($('#ocSitTag')) $('#ocSitTag').innerHTML = tagOrc(etapaVis('enviado', null, O.validade)); if($('#ocSit')){ $('#ocSit').innerHTML = sitOpcoes(); $('#ocSit').disabled = sitLista().length < 2; } if($('#ocSitInfo')) $('#ocSitInfo').textContent = sitInfo(); } };
+  ST._orcFicha = { id, hist: carregaHist, enviado: () => { if(O.etapa !== 'elaboracao') return; O.etapa = 'enviado'; O.enviado_em = O.enviado_em || hojeISO();
+    if($('#ocSitTag')) $('#ocSitTag').innerHTML = tagOrc(etapaVis('enviado', null, O.validade)); if($('#ocSit')){ $('#ocSit').innerHTML = sitOpcoes(); $('#ocSit').disabled = sitLista().length < 2; } if($('#ocSitInfo')) $('#ocSitInfo').textContent = sitInfo(); carregaHist(); } };
 }
 
 /* =================== PDF do orçamento =================== */
@@ -15205,7 +15256,8 @@ async function pedidoVenda(O){
   const gr = ((await sb.from('orcamento_grupos').select('id,titulo,ordem,aprovado').eq('orcamento_id', O.id).order('ordem')).data || []).filter(g => g.aprovado !== false);
   const [det, oi, ps] = await Promise.all([ nivelTela('fn_pedidos') >= 1 ? sb.rpc('pedido_conta_detalhe', { p_id: O.id }) : { data: null },
     gr.length ? sb.from('orcamento_itens').select('id,grupo_id,ordem,produto_id,codigo,descricao,tipo,unidade,quantidade,preco_unit').in('grupo_id', gr.map(g => g.id)) : { data: [] },
-    sb.from('pedidos_servico').select('id,numero').eq('orcamento_origem_id', O.id) ]);
+    // 18/12 (script 188): pedido cancelado (aprovação desfeita ou pedido cancelado) não entra nas parcelas nem nas etapas
+    sb.from('pedidos_servico').select('id,numero,descricao,andamento_interno,andamento_obra,situacao').eq('orcamento_origem_id', O.id).or('situacao.is.null,situacao.neq.cancelada').order('numero') ]);
   const D = (!det.error && det.data) ? det.data : null, FQ = Object.fromEntries(((D && D.itens) || []).map(i => [i.id, Number(i.fat_qtd || 0)]));
   if(!D && (oi.data || []).length){ const fi = await sb.from('pedido_fatura_itens').select('item_id,quantidade').in('item_id', oi.data.map(i => i.id)); (fi.data || []).forEach(f => FQ[f.item_id] = (FQ[f.item_id] || 0) + Number(f.quantidade || 0)); }
   const fator = Number(O.total_bruto) > 0 ? Number(O.total) / Number(O.total_bruto) : 1, GO = Object.fromEntries(gr.map(g => [g.id, g.ordem]));
@@ -15224,6 +15276,16 @@ async function pedidoVenda(O){
   const sitTxt = { a_cobrar: 'a cobrar', nao_liberado: 'aguardando', recebido: 'recebido', pago: 'recebido', cobrado: 'cobrado' };
   const tipoOpts = '<option value="">A definir</option>' + (ST.tiposOp || []).map(t => `<option value="${esc(t.codigo)}" ${O.tipo_operacao === t.codigo ? 'selected' : ''}>${esc(t.codigo)} · ${esc(t.descricao)}</option>`).join('');
   const dis = podeEd ? '' : 'disabled';
+  /* 18/12 (Júlio: "tudo" — C, script 188): etapas do pedido depois de aprovado = as do pedido de serviço (as mesmas de Serviços → Pedidos
+     e de Compras). Muda aqui quem altera os pedidos de Serviços (sv_pedidos ≥ 3); cada troca entra no histórico da situação do orçamento. */
+  const PSV = ps.data || [], podeEt = nivelTela('sv_pedidos') >= 3, abrePed = nivelTela('sv_pedidos') >= 1 && typeof formPedido === 'function';
+  const etapasHtml = PSV.length && typeof AND_INT !== 'undefined' && typeof AND_OBRA !== 'undefined' ? `<div style="margin-top:10px;font-size:13px" id="pvEtapas"><b>Etapas do pedido</b>
+      <span class="muted">(as mesmas de Serviços → Pedidos e de Compras${podeEt ? '' : ' · só leitura para o seu perfil'})</span>
+      <div style="overflow-x:auto"><table class="reg" style="margin-top:4px"><thead><tr><th>Pedido</th><th>Etapa interna (compras)</th><th>Etapa da obra (instalação)</th>${abrePed ? '<th></th>' : ''}</tr></thead><tbody>
+      ${PSV.map(p => `<tr><td><b>${esc(p.numero || '')}</b>${p.descricao ? `<div class="muted" style="font-size:12px">${esc(p.descricao)}</div>` : ''}${p.situacao === 'finalizada' ? ' <span class="tag ok">finalizado</span>' : ''}</td>
+        <td><select data-pvint="${p.id}" style="width:auto" ${podeEt ? '' : 'disabled'}>${AND_INT.map(([k, r]) => `<option value="${k}" ${p.andamento_interno === k ? 'selected' : ''}>${esc(r)}</option>`).join('')}</select></td>
+        <td><select data-pvobr="${p.id}" style="width:auto" ${podeEt ? '' : 'disabled'}><option value="">—</option>${AND_OBRA.map(([k, r]) => `<option value="${k}" ${p.andamento_obra === k ? 'selected' : ''}>${esc(r)}</option>`).join('')}</select></td>
+        ${abrePed ? `<td><button class="btn peq" data-pvped="${p.id}" title="Abre a ficha do pedido em Serviços → Pedidos">Abrir</button></td>` : ''}</tr>`).join('')}</tbody></table></div></div>` : '';
   box.innerHTML = `<div class="secao-sens" data-nao-suja="1" id="pvCard"><h3 style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">🧾 Pedido de venda ${numOrc(O.numero)}
       ${c ? `<span class="muted" style="font-weight:400;font-size:13px">vendido ${R$(c.vendido)} · faturado ${R$(c.faturado)} · <b style="color:${Number(c.a_faturar) > 0.009 ? '#b45309' : '#16a34a'}">falta faturar ${R$(c.a_faturar)}</b></span>` : ''}</h3>
     <div class="grade">
@@ -15245,6 +15307,7 @@ async function pedidoVenda(O){
           <td style="text-align:right">${Number(i.fat_qtd) ? Number(i.fat_qtd).toLocaleString('pt-BR') : ''}</td><td style="text-align:right;font-weight:600;color:${i.falta > 0.0005 ? '#b45309' : '#16a34a'}">${i.falta > 0.0005 ? i.falta.toLocaleString('pt-BR') : '✓'}</td>
           <td style="text-align:right">${!bem ? '' : e == null ? '<span class="muted">—</span>' : `<span style="color:${e >= i.falta ? '#16a34a' : '#b91c1c'};font-weight:600" title="${e >= i.falta ? 'Tem em estoque' : 'Falta no estoque'}">${e.toLocaleString('pt-BR')}</span>`}</td></tr>`; }).join('')}</tbody></table></div>` : ''}
     ${(pa.data || []).length ? `<div style="margin-top:8px;font-size:13px"><b>Parcelas a receber</b> <span class="muted">(geradas na aprovação pela condição)</span>${pa.data.map(p => `<div style="margin:2px 0">${esc(p.tipo || (p.ordem + 'ª parcela'))} · ${p.vencimento ? dataBR(p.vencimento) : 'sem data'} · <b>${R$(p.valor)}</b> <span class="tag ${p.situacao === 'recebido' || p.recebido_em ? 'ok' : ''}">${esc(sitTxt[p.situacao] || p.situacao || '')}</span></div>`).join('')}</div>` : ''}
+    ${etapasHtml}
     <div class="barra" style="margin-top:10px;flex-wrap:wrap;gap:6px">
       ${podeEd ? '<button class="btn pri" id="pvSalvar">Salvar dados do pedido</button>' : ''}
       ${nivelTela('fn_notas') >= 3 && itens.some(i => i.falta > 0.0005) ? '<button class="btn" id="pvNF" title="Abre a nota fiscal já preenchida com os itens que faltam faturar">🧾 Gerar nota fiscal</button>' : ''}
@@ -15268,6 +15331,19 @@ async function pedidoVenda(O){
   if($('#pvConta')) $('#pvConta').onclick = () => { fecharPainel(); fichaContaPedido(O.id); };
   if($('#pvRep')) $('#pvRep').onclick = () => $('#ocDup').click();
   if($('#pvNF')) $('#pvNF').onclick = () => pvGerarNF(O, itens, PR);
+  const mudaEtapa = async (sel, campo) => {
+    const p = PSV.find(x => x.id === (sel.dataset.pvint || sel.dataset.pvobr)); if(!p) return;
+    const v = sel.value || null, antes = p[campo] || '';
+    if(campo === 'andamento_interno' && v === 'entregue' && antes !== 'entregue' && !await modal('Pedido entregue',
+        `Marcar o pedido ${esc(p.numero || '')} como <b>entregue</b>? O material separado para ele sai do estoque e a OS de instalação vai para a agenda (como em Compras).`,
+        [['Voltar', false], ['Marcar entregue', true, 'pri']])){ sel.value = antes; return; }
+    let r; try{ r = await sb.from('pedidos_servico').update({ [campo]: v }).eq('id', p.id).select('id'); }catch(e){ r = { error: e }; }
+    if(r.error || !(r.data || []).length){ sel.value = antes; return aviso('Não foi possível mudar a etapa', r.error ? esc(erroBanco(r.error)) : 'Seu perfil não altera pedidos de Serviços.'); }
+    p[campo] = v; toast('Etapa do pedido ' + (p.numero || '') + ' salva.');
+    if(ST._orcFicha && ST._orcFicha.id === O.id && typeof ST._orcFicha.hist === 'function') ST._orcFicha.hist(); };
+  document.querySelectorAll('[data-pvint]').forEach(s => s.onchange = () => mudaEtapa(s, 'andamento_interno'));
+  document.querySelectorAll('[data-pvobr]').forEach(s => s.onchange = () => mudaEtapa(s, 'andamento_obra'));
+  document.querySelectorAll('[data-pvped]').forEach(b => b.onclick = () => { fecharPainel(); formPedido(b.dataset.pvped); });
 }
 
 /* Gerar a nota fiscal do pedido: NF-e com os produtos que faltam faturar, ou NFS-e com os serviços. A nota guarda de que item do pedido
