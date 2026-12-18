@@ -2018,7 +2018,8 @@ table.r-t{width:100%;border-collapse:collapse;font-size:8.8pt;break-inside:auto}
       <article class="etapa">
         <div class="num">4</div>
         <div>
-          <div class="etapa-cab"><h3>Quadro de diâmetros</h3></div>
+          <div class="etapa-cab"><h3>Quadro de diâmetros e medidor</h3><span class="nbr">vazão pela planilha de gás · medidores do catálogo LAO</span></div>
+          <div id="g-medidor" style="margin-bottom:12px"></div>
           <div class="rolar" id="g-quadro"></div>
         </div>
       </article>
@@ -2957,6 +2958,18 @@ function potAdotada(pc){
   return {pa:Math.min(r[1], pc), linha: r[0]===pc ? `linha Pc = ${fmt(r[0])}` : `linha imediatamente superior, Pc = ${fmt(r[0])}`};
 }
 const rotTr = (t,k) => `${nomeNo(Math.max(0,num(t.de)))}-${nomeNo(k+1)}`;
+// 18/12 (Júlio): vazão e medidor. Planilha "GLP - NBR 13932 (rev.5)", aba Aux: vazão (m³/h) = potência adotada (kcal/h) ÷ PCI (GN 9.000, GLP 24.000 kcal/m³).
+// Medidores: catálogo LAO (4502009, rev. 2015), vazão máxima em m³/h de gás natural e de GLP.
+const GAS_PCI_M3 = {GN:9000, GLP:24000};
+const MEDIDORES = [{g:"G0,6",GN:1.25,GLP:0.8},{g:"G1",GN:2.3,GLP:1.4},{g:"G1,6",GN:3.2,GLP:2},{g:"G2,5",GN:5,GLP:3.2},{g:"G4",GN:7.5,GLP:4.8},
+  {g:"G6",GN:12.5,GLP:8},{g:"G10",GN:20,GLP:13},{g:"G16",GN:31,GLP:20}];
+const gasVazao = pa => pa>0 ? pa*60/GAS_PCI_M3[S.gas.gas==="GLP"?"GLP":"GN"] : 0;      // pa em kcal/min → m³/h
+function gasMedidor(){                                      // medidor no ponto A: toda a potência instalada, com a potência adotada da tabela
+  const G = S.gas, gas = G.gas==="GLP" ? "GLP" : "GN", pc = G.pontos.reduce((s,p)=>s + kTot(p), 0), {pa, linha} = potAdotada(pc);
+  const Q = gasVazao(pa), m = Q>0 ? MEDIDORES.find(x=>x[gas] >= Q - 1e-9) : null;
+  return {gas, pc, pa, linha, Q, m, max: m ? m[gas] : null, acima: Q>0 && !m};
+}
+function medidorTxt(md){ return !(md.Q>0) ? "—" : md.m ? `${md.m.g} (até ${fmt(md.max,md.max<10?2:1)} m³/h de ${md.gas})` : `acima do G16 (${fmt(MEDIDORES[7][md.gas],0)} m³/h): consultar a concessionária`; }
 const Ltotal = () => S.gas.trechos.reduce((s,t)=>s + Math.max(0,num(t.L)), 0) + S.gas.pontos.reduce((s,p)=>s + Math.max(0,num(p.ramal)), 0);
 function parcelasL(){
   const G = S.gas, arr = G.trechos.map((t,k)=>({rot:rotTr(t,k), L:num(t.L)}));
@@ -3100,13 +3113,19 @@ function atualizarGas(){
         <strong>${falha ? "—" : rotDiam(r.d)}</strong><em>${falha ? "" : rotPol(r.d)}</em></div>`;
     el.querySelector("[data-alim]").innerHTML = `<span>Alimenta:</span> ${r.pts.length ? r.pts.map(p=>`<span class="chip on" style="cursor:default">${esc(p.nome||"—")} <small style="opacity:.7">em ${nomeNo(noPonto(p))}</small></span>`).join("") : `<span>nenhum ponto a jusante</span>`}`;
   });
-  $("g-quadro").innerHTML = res.length ? `<table class="quadro"><thead><tr><th>Trecho</th><th>Pavimento</th><th class="n">Compr.</th><th class="n">Pc</th><th class="n">Pa</th><th class="n">L cálc.</th><th>Diâmetro</th></tr></thead><tbody>
+  $("g-quadro").innerHTML = res.length ? `<table class="quadro"><thead><tr><th>Trecho</th><th>Pavimento</th><th class="n">Compr.</th><th class="n">Pc</th><th class="n">Pa</th><th class="n">Vazão</th><th class="n">L cálc.</th><th>Diâmetro</th></tr></thead><tbody>
     ${res.map(r=>`<tr${r.tipo==="ramal"?' style="color:var(--cinza-4)"':""}><td>${r.tipo==="ramal"?"&nbsp;&nbsp;↳ ":""}${esc(r.rot)}${r.tipo==="principal"&&r.dir!=="h"?" "+DIR_TXT[r.dir]:""}</td>
       <td>${r.tipo==="principal" ? (r.dir==="h" ? nomePav(r.pavAte) : r.dir==="su"||r.dir==="sd" ? `${nomePav(r.pavAte)} (${r.dir==="su"?"sobe":"desce"} de nível)` : `${nomePav(r.pavDe)} ${DIR_TXT[r.dir]} ${nomePav(r.pavAte)}`) : nomePav(nos[r.no]?.pav||0)}</td>
-      <td class="n">${r.Lseg>0?fmt(r.Lseg,1)+" m":"—"}</td><td class="n">${fmt(r.pc)}</td><td class="n">${fmt(r.pa)}</td><td class="n">${r.Ltab!=null?fmt(r.Ltab)+" m":"—"}</td>
+      <td class="n">${r.Lseg>0?fmt(r.Lseg,1)+" m":"—"}</td><td class="n">${fmt(r.pc)}</td><td class="n">${fmt(r.pa)}</td><td class="n">${r.pa>0?fmt(gasVazao(r.pa),2)+" m³/h":"—"}</td><td class="n">${r.Ltab!=null?fmt(r.Ltab)+" m":"—"}</td>
       <td class="d ${r.erro?"falha":""}">${r.erro?`<span style="font:600 14px var(--sans)">${r.erro}</span>`:`${rotDiam(r.d)} <span style="font-family:var(--sans);font-weight:400;font-size:14px;color:var(--cinza-4)">${rotPol(r.d)}</span>`}</td></tr>`).join("")}
-    </tbody></table><p class="fonte">↳ = ramal em T até o ponto de consumo; ↑ ↓ = prumada entre pavimentos. Pc e Pa em kcal/min. L de cálculo = soma de todos os trechos e ramais (${fmt(Ltotal(),1)} m), arredondada para a linha imediatamente superior da tabela de diâmetros.</p>`
+    </tbody></table><p class="fonte">↳ = ramal em T até o ponto de consumo; ↑ ↓ = prumada entre pavimentos. Pc e Pa em kcal/min. L de cálculo = soma de todos os trechos e ramais (${fmt(Ltotal(),1)} m), arredondada para a linha imediatamente superior da tabela de diâmetros. Vazão = Pa × 60 ÷ ${fmt(GAS_PCI_M3[G.gas==="GLP"?"GLP":"GN"])} kcal/m³.</p>`
     : `<p class="vazio">Cadastre trechos para ver o quadro.</p>`;
+  { const md = gasMedidor(); $("g-medidor").innerHTML = md.Q>0 ? `<div class="params p4"><div class="param"><small>Potência adotada (medidor)</small><strong>${fmt(md.pa)}</strong><em>kcal/min</em></div>
+      <div class="param"><small>Vazão no medidor</small><strong>${fmt(md.Q,2)}</strong><em>m³/h de ${md.gas}</em></div>
+      <div class="param"${md.acima?' style="color:var(--vermelho,#c00)"':""}><small>Medidor indicado</small><strong>${md.m ? md.m.g : "—"}</strong><em>${md.m ? `até ${fmt(md.max,md.max<10?2:1)} m³/h` : "acima do G16"}</em></div></div>
+      ${md.acima ? `<p class="dica" style="border-color:var(--vermelho,#c00);color:var(--vermelho,#c00)">A vazão passa do maior medidor do catálogo (G16, ${fmt(MEDIDORES[7][md.gas],0)} m³/h de ${md.gas}): consultar a concessionária.</p>` : ""}
+      <p class="fonte">Medidor no ponto A, com toda a potência instalada (${fmt(md.pc)} kcal/min) e a potência adotada da tabela. Vazões máximas do catálogo LAO: ${MEDIDORES.map(x=>`${x.g} ${fmt(x[md.gas],x[md.gas]<10?2:1)}`).join(" · ")} m³/h de ${md.gas}.</p>`
+      : `<p class="vazio">Ligue pontos de consumo para ver a vazão e o medidor.</p>`; }
   $("g-memorial").innerHTML = memorialGas(res);
   $("g-diagrama").innerHTML = diagramaGasLivre(res, true); zoomGasAplicar();
   renderGasPavs(nos);
@@ -3227,6 +3246,13 @@ function memorialGas(res){
       <p class="mc-l"><b>3.</b> Menor diâmetro com capacidade ≥ Pa (${fmt(r.pa)} kcal/min) para L = ${r.Ltab!=null?fmt(r.Ltab):"—"} m <em>(✓ atende, ✗ não atende)</em>:</p>${tab}
       <p class="mc-l fim">${r.erro ? `<span class="mc-aviso">${r.erro}</span>` : `Diâmetro adotado: <b>${rotDiam(r.d)} (${rotPol(r.d)})</b>${G.material==="multicamada"?` <em>(equivalente ao cobre ${r.d} mm)</em>`:` <em>— tubo ${r.d} × ${ESPESS[r.d][G.classe]} mm, classe ${G.classe}</em>`}`}</p></div>`;
   }).join("");
+  const md = gasMedidor();
+  if(md.pc > 0) h += `<div class="mc-bloco"><h4>Medidor<span>ponto A · toda a potência instalada</span></h4>
+      <p class="mc-l"><b>1.</b> Potência instalada: Pc = <b>${fmt(md.pc)} kcal/min</b> · potência adotada: Pa = <b>${fmt(md.pa)} kcal/min</b> <em>(${md.linha||"—"})</em></p>
+      <p class="mc-l"><b>2.</b> Vazão = Pa × 60 ÷ PCI = ${fmt(md.pa)} × 60 ÷ ${fmt(GAS_PCI_M3[md.gas])} kcal/m³ = <b>${fmt(md.Q,2)} m³/h de ${md.gas}</b></p>
+      <div class="mc-rolar"><table class="mc-tab"><tr><th>Medidor</th>${MEDIDORES.map(x=>`<th style="text-align:right">${x.g}</th>`).join("")}</tr>
+        <tr><th>Vazão máx. (m³/h)</th>${MEDIDORES.map(x=>`<td class="${md.m&&x.g===md.m.g?"sel":x[md.gas]<md.Q?"no":""}">${fmt(x[md.gas],x[md.gas]<10?2:1)} ${x[md.gas]>=md.Q?"✓":"✗"}</td>`).join("")}</tr></table></div>
+      <p class="mc-l fim">${md.m ? `Medidor indicado: <b>${md.m.g}</b> <em>(menor medidor com vazão máxima ≥ ${fmt(md.Q,2)} m³/h · catálogo LAO)</em>` : `<span class="mc-aviso">Vazão acima do G16: consultar a concessionária.</span>`}</p></div>`;
   return h;
 }
 
@@ -3724,14 +3750,15 @@ function relGas(){
       ${td("Densidade", `${fmt(DENS[G.gas],2)} kg/m³`)}
       ${td("Material da tubulação", matTxt)}
       ${td("Comprimento de cálculo (L)", `${Lsoma()} = ${fmt(Ltotal(),1)} m (soma de todos os trechos e ramais)`)}
-      ${td("Potência instalada total", `${fmt(total)} kcal/min`)}</tbody></table>`)}
+      ${td("Potência instalada total", `${fmt(total)} kcal/min`)}
+      ${(()=>{ const md = gasMedidor(); return md.Q>0 ? td("Vazão no medidor (ponto A)", `${fmt(md.pa)} kcal/min × 60 ÷ ${fmt(GAS_PCI_M3[md.gas])} kcal/m³ = ${fmt(md.Q,2)} m³/h de ${md.gas}`) + td("Medidor indicado", medidorTxt(md)) : ""; })()}</tbody></table>`)}
     ${sec("Pontos de consumo", `<table class="r-t"><thead><tr><th>Ponto</th><th>Equipamento</th><th class="c">Qtd.</th><th class="n">Consumo unit. (kcal/min)</th><th class="n">Total (kcal/min)</th><th class="c">Ligado em</th><th class="n">Ramal (m)</th></tr></thead><tbody>
       ${G.pontos.map(p=>`<tr><td>${esc(p.nome)||"—"}</td><td>${esc(p.equip)||"Informado"}</td><td class="c">${fmt(num(p.qtd))}</td><td class="n">${fmt(kPonto(p),1)}</td><td class="n">${fmt(kTot(p))}</td><td class="c">${nomeNo(noPonto(p))} · ${nomePav(rede()[noPonto(p)]?.pav||0)}</td><td class="n">${num(p.ramal)>0?fmt(num(p.ramal),1):"—"}</td></tr>`).join("")}
       <tr class="tot"><td colspan="4">Potência instalada total</td><td class="n">${fmt(total)}</td><td colspan="2"></td></tr></tbody></table>`)}
     ${sec("Metodologia", `<p>A rede parte do medidor (ponto A) e segue em trechos identificados por letras (A-B, B-C…), no mesmo pavimento ou em prumadas que sobem ou descem para outros pavimentos; cada ponto de consumo é ligado em T a uma letra por meio de um ramal. A potência computada (Pc) de um trecho da linha principal é a soma dos consumos de todos os pontos ligados a jusante dele; a de um ramal é o consumo do próprio ponto. A potência adotada (Pa) considera a simultaneidade de uso e é obtida na tabela de potência adotada no dimensionamento (para Pc &lt; 350 kcal/min, Pa = Pc; para Pc &gt; 70.000 kcal/min, Pa = 0,095 × Pc). O comprimento de cálculo L é a soma dos comprimentos de todos os trechos e ramais da rede e é o mesmo para todos. O diâmetro de cada trecho é o menor da tabela de dimensionamento cuja capacidade, para o comprimento L, seja igual ou superior à sua Pa.</p>`)}
     ${sec("Dimensionamento por trecho e ramal", calcTr || "<p>Nenhum trecho cadastrado.</p>")}
-    ${sec("Quadro de diâmetros", `<div class="r-resumo"><table class="r-t"><thead><tr><th>Trecho</th><th class="n">Compr. (m)</th><th class="n">Pc (kcal/min)</th><th class="n">Pa (kcal/min)</th><th class="n">L tab. (m)</th><th class="n">Capac. (kcal/min)</th><th>Diâmetro</th>${!mc?`<th>Tubo (mm)</th>`:""}</tr></thead><tbody>
-      ${res.map(r=>`<tr><td>${r.tipo==="ramal"?"↳ ":""}${esc(r.rot)}${r.tipo==="principal"&&r.dir!=="h"?" "+DIR_TXT[r.dir]:""}</td><td class="n">${r.Lseg>0?fmt(r.Lseg,1):"—"}</td><td class="n">${fmt(r.pc)}</td><td class="n">${fmt(r.pa)}</td><td class="n">${r.Ltab!=null?fmt(r.Ltab):"—"}</td><td class="n">${r.erro?"—":fmt(r.cap)}</td>
+    ${sec("Quadro de diâmetros", `<div class="r-resumo"><table class="r-t"><thead><tr><th>Trecho</th><th class="n">Compr. (m)</th><th class="n">Pc (kcal/min)</th><th class="n">Pa (kcal/min)</th><th class="n">Vazão (m³/h)</th><th class="n">L tab. (m)</th><th class="n">Capac. (kcal/min)</th><th>Diâmetro</th>${!mc?`<th>Tubo (mm)</th>`:""}</tr></thead><tbody>
+      ${res.map(r=>`<tr><td>${r.tipo==="ramal"?"↳ ":""}${esc(r.rot)}${r.tipo==="principal"&&r.dir!=="h"?" "+DIR_TXT[r.dir]:""}</td><td class="n">${r.Lseg>0?fmt(r.Lseg,1):"—"}</td><td class="n">${fmt(r.pc)}</td><td class="n">${fmt(r.pa)}</td><td class="n">${r.pa>0?fmt(gasVazao(r.pa),2):"—"}</td><td class="n">${r.Ltab!=null?fmt(r.Ltab):"—"}</td><td class="n">${r.erro?"—":fmt(r.cap)}</td>
         <td>${r.erro?`<span class="r-no">${r.erro}</span>`:`<b>${rotDiam(r.d)}</b> (${rotPol(r.d)})`}</td>${!mc?`<td>${r.erro?"—":`${r.d} × ${ESPESS[r.d][G.classe]} (classe ${G.classe})`}</td>`:""}</tr>`).join("")}
       </tbody></table>
       <div class="r-concl ${ok?"":"falha"}"><b>Conclusão:</b> ${ok?"todos os trechos foram dimensionados dentro dos limites da tabela de dimensionamento para a potência adotada e o comprimento de cálculo.":"há trechos sem dimensionamento válido. Revisar os itens indicados em vermelho antes da emissão."}</div></div>`)}
