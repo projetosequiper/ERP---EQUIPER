@@ -12794,8 +12794,11 @@ async function verOSCigam(numero){
   const opts = (lista, atual) => [...new Set([...(atual ? [atual] : []), ...lista])].map(x => `<option ${x === atual ? 'selected' : ''}>${esc(x)}</option>`).join('');
   const doApp = i => i.fonte === 'app';
   // linha de serviço (editável)
-  const svLinha = (s, app) => `<tr data-sv="${s.id || ''}" data-app="${app ? 1 : ''}" data-ref="${esc(s.app_ref || '')}" data-cod="${esc(s.atividade_cod || '')}">
-      <td>${app ? esc(s.atividade || '') : `<input class="svAtiv" list="oscAtivL" value="${esc(s.atividade || '')}" style="min-width:200px">`}</td>
+  /* 18/12 (script 175): serviço que veio de Serviços (app_ref) pode estar num item do CIGAM/ERP: fica como no app (técnico, data e valor mudam lá;
+     a comissão mudada aqui volta para o app); complemento = texto da atividade */
+  const svLinha = (s, app0) => { const app = app0 || !!s.app_ref; return `<tr data-sv="${s.id || ''}" data-app="${app ? 1 : ''}" data-ref="${esc(s.app_ref || '')}" data-cod="${esc(s.atividade_cod || '')}" data-c0="${num(s.comissao_valor)}|${s.comissao_ativa ? 1 : 0}">
+      <td>${app ? esc(s.atividade || '') + (s.app_ref && !app0 ? ' <span class="tag" title="Atividade lançada em Serviços → Cadastros e OS">Serviços</span>' : '') + (s.complemento ? `<div class="muted" style="font-size:11.5px;white-space:normal;max-width:320px">${esc(s.complemento)}</div>` : '')
+        : `<input class="svAtiv" list="oscAtivL" value="${esc(s.atividade || '')}" style="min-width:200px"><input class="svCompl" value="${esc(s.complemento || '')}" placeholder="complemento (opcional)" style="display:block;min-width:200px;margin-top:3px;font-size:12px">`}</td>
       <td>${app ? esc(s.tecnico || '') : `<input class="svTec" list="oscTecL" value="${esc(s.tecnico || '')}" style="max-width:130px">`}</td>
       <td>${app ? esc(dataBR(dia(s.inicio))) : `<input type="date" class="svDia" value="${dia(s.inicio)}">`}</td>
       <td style="white-space:nowrap">${app ? hora(s.inicio) + '–' + hora(s.fim) : `<input type="time" class="svIni" value="${hora(s.inicio)}" style="max-width:96px">–<input type="time" class="svFim" value="${hora(s.fim)}" style="max-width:96px">`}</td>
@@ -12804,8 +12807,8 @@ async function verOSCigam(numero){
       <td><input class="svCom" inputmode="decimal" placeholder="R$ 0,00" value="${num(s.comissao_valor)}" style="max-width:100px;text-align:right">${s.comissao_pct ? `<div class="muted" style="font-size:11px">CIGAM: ${String(s.comissao_pct).replace('.', ',')}%</div>` : ''}</td>
       <td style="text-align:center"><input type="checkbox" class="svComAt" ${s.comissao_ativa ? 'checked' : ''}></td>
       <td>${app ? esc(dataBR(s.garantia_ate) || '') : `<input type="date" class="svGar" value="${s.garantia_ate || ''}" title="Garantia do serviço até">`}</td>
-      <td>${app ? '' : '<button type="button" class="btn peq svTira" title="Tirar este serviço">✕</button>'}</td></tr>`;
-  const svLeitura = s => `<tr><td>${esc(s.atividade || '')}${s.garantia_ate ? `<div class="muted" style="font-size:11px">garantia até ${dataBR(s.garantia_ate)}</div>` : ''}</td><td>${esc(s.tecnico || '')}</td><td>${esc(dataBR(dia(s.inicio)))}</td><td>${hora(s.inicio)}–${hora(s.fim)}</td><td style="text-align:right">${R$(s.total || 0)}</td><td>${s.faturar ? 'sim' : 'não'}</td>
+      <td>${app ? '' : '<button type="button" class="btn peq svTira" title="Tirar este serviço">✕</button>'}</td></tr>`; };
+  const svLeitura = s => `<tr><td>${esc(s.atividade || '')}${s.complemento ? `<div class="muted" style="font-size:11.5px">${esc(s.complemento)}</div>` : ''}${s.garantia_ate ? `<div class="muted" style="font-size:11px">garantia até ${dataBR(s.garantia_ate)}</div>` : ''}</td><td>${esc(s.tecnico || '')}</td><td>${esc(dataBR(dia(s.inicio)))}</td><td>${hora(s.inicio)}–${hora(s.fim)}</td><td style="text-align:right">${R$(s.total || 0)}</td><td>${s.faturar ? 'sim' : 'não'}</td>
       <td style="text-align:right">${s.comissao_valor ? R$(s.comissao_valor) : s.comissao_pct ? String(s.comissao_pct).replace('.', ',') + '%' : ''}</td><td>${s.comissao_valor ? (s.comissao_ativa ? 'ativa' : 'desligada') : ''}</td></tr>`;
   const itemHtml = i => { const S = servs.filter(s => s.item === i.item), M = mats.filter(m => m.item === i.item), app = doApp(i);
     const encerrado = /^encerrad/i.test(i.situacao || '');
@@ -12918,6 +12921,7 @@ async function verOSCigam(numero){
           observacao: $('#oscObs').value.trim() || null, empresa: $('#oscUN').value || null, contato: $('#oscContato').value.trim() || null, obra_id: $('#oscObra').value || null,
           atualizado_em: new Date().toISOString(), atualizado_por: ST.eu && ST.eu.id || null }).eq('numero', numero));
       }
+      const comApp = {};   // 18/12: linhas do app (dentro de itens do CIGAM/ERP) com comissão mudada
       for(const c of document.querySelectorAll('.oscItem')){
         const q = s => c.querySelector(s), app = !!c.dataset.app;
         if(app){   // linha do app: vai para o app (o banco refaz esta listagem)
@@ -12935,16 +12939,26 @@ async function verOSCigam(numero){
         if(c.dataset.it) await exec(sb.from('os_cigam_itens').update(reg).eq('id', c.dataset.it)); else await exec(sb.from('os_cigam_itens').insert(Object.assign(reg, { fonte: 'erp' })));
         for(const tr of c.querySelectorAll('tr[data-sv]')){
           const g = s => tr.querySelector(s);
+          if(tr.dataset.app){   // 18/12: veio de Serviços para dentro deste item — a comissão mudada vai para o app (o banco refaz a linha)
+            const cv = vnum(g('.svCom').value), ca = g('.svComAt').checked && (cv || 0) > 0;
+            if(tr.dataset.ref && tr.dataset.c0 !== num(cv) + '|' + (ca ? 1 : 0)) comApp[tr.dataset.ref] = true;
+            continue; }
           if(tr.dataset.tirar){ await exec(sb.from('os_cigam_servicos').delete().eq('id', tr.dataset.sv)); continue; }
           const s = { os_numero: numero, item: reg.item, atividade: g('.svAtiv').value.trim() || null, tecnico: g('.svTec').value.trim() || null, inicio: ts(g('.svDia').value, g('.svIni').value), fim: ts(g('.svDia').value, g('.svFim').value),
             total: vnum(g('.svVal').value) || 0, valor_unitario: vnum(g('.svVal').value), faturar: g('.svFat').checked, comissao_valor: vnum(g('.svCom').value), comissao_ativa: g('.svComAt').checked && (vnum(g('.svCom').value) || 0) > 0,
-            garantia_ate: g('.svGar') ? g('.svGar').value || null : null };
+            garantia_ate: g('.svGar') ? g('.svGar').value || null : null, complemento: g('.svCompl') ? g('.svCompl').value.trim() || null : null };
           { const a = osCadAtiv(s.atividade); s.atividade_cod = tr.dataset.cod || (a ? a.codigo : null); s.setor = a ? a.setor || null : null; }
           if(!s.atividade && !s.tecnico && !s.total) continue;
           if(tr.dataset.sv) await exec(sb.from('os_cigam_servicos').update(s).eq('id', tr.dataset.sv)); else await exec(sb.from('os_cigam_servicos').insert(s));
         }
       }
+      for(const ref of Object.keys(comApp)){
+        const com = [...document.querySelectorAll('.oscItem:not([data-app="1"]) tr[data-sv][data-app="1"]')].filter(tr => tr.dataset.ref === ref)
+          .map(tr => ({ tecnico: tr.children[1].textContent.trim(), valor: vnum(tr.querySelector('.svCom').value), ativo: tr.querySelector('.svComAt').checked }));
+        await exec(sb.rpc('os_app_alterar_linha', { p_numero: numero, p_ref: ref, p_campos: { comissoes: com } }));
+      }
       await exec(sb.rpc('os_recalcular_total', { p_numero: numero }), 'OS ' + numero + ' salva.');
+      try{ window.dispatchEvent(new CustomEvent('erp-os-salva', { detail: numero })); }catch(e){}   // 18/12: Cadastros e OS (Serviços) lê a OS de novo
       await verOSCigam(numero); if(ST.aba === 'os_cigam') telaOSCigam();
     }catch(e){ console.error(e); bt.disabled = false; }
   };
@@ -12961,7 +12975,7 @@ function oscImprimir(O, itens, servs, mats, nomeCli, localRot, eqRot, codRot){
     return `<h3>Item ${i.item} — ${P(i.descricao || 'Atendimento')}</h3>
       ${dados.length ? `<p>${dados.map(x => `<b>${P(x[0])}:</b> ${P(x[1])}`).join(' · ')}</p>` : ''}
       ${pedido ? `<p><b>Solicitado:</b> ${P(pedido)}</p>` : ''}${feito ? `<p><b>Solução:</b> ${P(feito)}</p>` : ''}
-      ${S.length ? `<table><thead><tr><th>Atividade</th><th>Técnico</th><th>Data</th><th>Horário</th><th style="text-align:right">Valor</th></tr></thead><tbody>${S.map(s => `<tr><td>${P(s.atividade || '')}${s.garantia_ate ? ' (garantia até ' + dataBR(s.garantia_ate) + ')' : ''}</td><td>${P(s.tecnico || '')}</td><td>${dataBR(dia(s.inicio))}</td><td>${hora(s.inicio)}${s.fim ? '–' + hora(s.fim) : ''}</td><td style="text-align:right">${s.faturar === false ? 'sem cobrança' : R$(s.total || 0)}</td></tr>`).join('')}</tbody></table>` : ''}
+      ${S.length ? `<table><thead><tr><th>Atividade</th><th>Técnico</th><th>Data</th><th>Horário</th><th style="text-align:right">Valor</th></tr></thead><tbody>${S.map(s => `<tr><td>${P(s.atividade || '')}${s.garantia_ate ? ' (garantia até ' + dataBR(s.garantia_ate) + ')' : ''}${s.complemento ? '<br><span style="font-size:90%">' + P(s.complemento) + '</span>' : ''}</td><td>${P(s.tecnico || '')}</td><td>${dataBR(dia(s.inicio))}</td><td>${hora(s.inicio)}${s.fim ? '–' + hora(s.fim) : ''}</td><td style="text-align:right">${s.faturar === false ? 'sem cobrança' : R$(s.total || 0)}</td></tr>`).join('')}</tbody></table>` : ''}
       ${M.length ? `<table><thead><tr><th>Material</th><th style="text-align:right">Quant.</th><th style="text-align:right">Unitário</th><th style="text-align:right">Total</th></tr></thead><tbody>${M.map(m => `<tr><td>${P([m.codigo, m.descricao].filter(Boolean).join(' · '))}</td><td style="text-align:right">${Number(m.quantidade || 0).toLocaleString('pt-BR')}</td><td style="text-align:right">${R$(m.valor_unitario || 0)}</td><td style="text-align:right">${R$(m.total || 0)}</td></tr>`).join('')}</tbody></table>` : ''}
       <p style="text-align:right">${Number(i.total_pecas) ? 'Peças ' + R$(i.total_pecas) + ' · ' : ''}${Number(i.total_mao_obra) ? 'Mão de obra ' + R$(i.total_mao_obra) + ' · ' : ''}${Number(i.desconto) ? 'Desconto ' + R$(i.desconto) + ' · ' : ''}<b>Total do item ${R$(i.total || 0)}</b></p>`;
   }).join('');
@@ -18391,9 +18405,9 @@ window.MENU_GUARDADAS = {};
   const GRUPOS = [
     ['', ['inicio']],   // 16/12 (Júlio): "deixa o chat só em projetos" — o Chat geral do ERP (sem nenhuma mensagem) saiu do menu
     ['Cadastros', ['pessoas', 'produtos']],
-    ['Vendas', ['orc', 'vd_express', 'pv_precos', 'vd_express_cfg', 'vd_aux_cfg']],   // 04/12 (Júlio): Configuração do orçamento auxiliado
+    ['Vendas', ['orc', 'vd_express', 'sv_orc_sol', 'pv_precos', 'vd_express_cfg', 'vd_aux_cfg']],   // 18/12 (Júlio): Orçamentos Solicitados logo abaixo do Orçamento Express   // 04/12 (Júlio): Configuração do orçamento auxiliado
     ['Compras', ['cp_compras', 'cp_controle', 'cp_contatos', 'cp_precos', 'es_mov_cigam']],
-    ['Serviços', ['os_cigam', 'os_cadastros', 'sv_rel_os', 'sv_orc_sol', 'sv_gps']],   // 17/12 (Júlio, "Tudo"): Cadastros de OS (script 167)   // 17/12 (Júlio): Localização dos técnicos (script 159, só a diretoria)   // 16/12 (Júlio): Relatórios de ordens de serviço e Orçamentos Solicitados (abas do app de Serviços) também aqui   // 25/11 (Júlio): nada de "Histórico do CIGAM" à parte — as telas fazem parte do ERP
+    ['Serviços', ['os_cigam', 'os_cadastros', 'sv_rel_os', 'sv_gps']],   // 17/12 (Júlio, "Tudo"): Cadastros de OS (script 167)   // 17/12 (Júlio): Localização dos técnicos (script 159, só a diretoria)   // 16/12 (Júlio): Relatórios de ordens de serviço e Orçamentos Solicitados (abas do app de Serviços) também aqui   // 25/11 (Júlio): nada de "Histórico do CIGAM" à parte — as telas fazem parte do ERP
     ['Financeiro', ['fn_receber', 'fn_pedidos', 'fn_pagar', 'fn_fluxo', 'fn_caixa', 'fn_recibos', 'fn_pendencias', 'fin_servicos', 'fin_projetos']],
     ['Fiscal', ['fn_notas_entrada', 'fn_contabil',   // 01/12 (Júlio): um lugar só para nota fiscal — as outras telas viraram abas (NOTAS_ABAS, no fim deste arquivo)
        'adm_fiscal', 'adm_cert', 'adm_regras']],

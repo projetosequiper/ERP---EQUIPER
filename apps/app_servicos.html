@@ -27708,7 +27708,8 @@ function registrar(numero, item){
   if(os.itens[k]) return { os, aviso: '' };                               // a mesma linha já estava nela (reprocessamento): não duplica
   const linha = { origem: item.origem, refId: item.refId, cliente: item.cliente || '', descricao: item.descricao || '', data: item.data || '', tecnicos: (item.tecnicos || []).filter(Boolean), inicio: item.inicio || null, fim: item.fim || null, adicionadoEm: agora, adicionadoPor: quem() || null };
   // 17/12 (Júlio): o que vai na OS é preenchido na hora de gerar — tipo, equipamento, série, atividade, valor do serviço e comissão por técnico
-  ['tipoOS', 'equipamento', 'serie', 'atividade'].forEach(c => { if(item[c]) linha[c] = String(item[c]).trim(); });
+  ['tipoOS', 'equipamento', 'serie', 'atividade', 'codProduto', 'reclamado', 'solucao', 'itemDestinoRef'].forEach(c => { if(item[c]) linha[c] = String(item[c]).trim(); });   // 18/12: + código do produto, textos ajustados e destino
+  if(item.itemDestino) linha.itemDestino = +item.itemDestino;   // 18/12: entra num equipamento que já estava na OS (script 175)
   if(item.valorServico != null) linha.valorServico = item.valorServico;
   if(Array.isArray(item.comissoes) && item.comissoes.length) linha.comissoes = item.comissoes.map(c => Object.assign({}, c, { em: agora, por: quem() || null }));
   const liquidada = os.status === 'cobrar' && os.fin && (os.fin.status === 'cobrada' || os.fin.status === 'agendado' || os.fin.status === 'recebida');
@@ -27749,7 +27750,16 @@ async function mostrarJuntar(bt){
   const card = bt.closest('.os-row'); const box = card && card.querySelector('[data-os-juntar-lista]'); if(!box) return;
   if(box.style.display !== 'none'){ box.style.display = 'none'; return; }
   await garantirCarregado();
-  const cli = card.querySelector('.os-client'); const l = abertasDoCliente(cli ? cli.textContent : '');
+  const cli = card.querySelector('.os-client'); const kc = (card.querySelector('[data-dec-box]') || {}).dataset; const nomeCli = kc && decLinha[kc.decBox] ? decLinha[kc.decBox].cliente : (cli ? cli.textContent : '');
+  const ce = osCliErp(nomeCli); let erpL = null;   // 18/12 (Júlio): todas as OS do cliente no ERP (do CIGAM, do ERP e de Serviços)
+  if(ce.pid){ try{ const r = await erpSb().from('os_cigam').select('numero,data,situacao,origem').eq('pessoa_id', ce.pid).order('numero', { ascending: false }).limit(15); if(!r.error) erpL = r.data || []; }catch(e){} }
+  const l = abertasDoCliente(nomeCli || (cli ? cli.textContent : '')).filter(o => !(erpL || []).some(x => String(x.numero) === String(o.numero).replace(/^0+/, '')));
+  if(erpL && erpL.length){
+    box.innerHTML = '<div class="os-meta" style="margin-bottom:6px;">Ordens de serviço deste cliente (toque para usar o número e ver os equipamentos, atividades e comissões):</div>'
+      + erpL.map(o => `<button type="button" class="btn-ghost" data-os-usar="${esc(o.numero)}" style="display:block; width:100%; text-align:left; margin-bottom:6px;">OS ${esc(o.numero)} — ${esc(fmtD(String(o.data || '').slice(0, 10)))} · ${esc(o.situacao || '')}${o.origem === 'cigam' ? ' · CIGAM' : o.origem === 'app' ? ' · Serviços' : ' · ERP'}</button>`).join('')
+      + l.map(o => `<button type="button" class="btn-ghost" data-os-usar="${esc(o.numero)}" style="display:block; width:100%; text-align:left; margin-bottom:6px;">OS ${esc(o.numero)} — ${esc(ROT_STATUS[o.status] || o.status)} · ${itensDe(o).length} linha(s) (só no app)</button>`).join('');
+    box.style.display = ''; return;
+  }
   box.innerHTML = l.length ? '<div class="os-meta" style="margin-bottom:6px;">Ordens de serviço em aberto deste cliente (toque para usar o número):</div>' + l.map(o => `<button type="button" class="btn-ghost" data-os-usar="${esc(o.numero)}" style="display:block; width:100%; text-align:left; margin-bottom:6px;">OS ${esc(o.numero)} — ${esc(o.cliente)} · ${esc(ROT_STATUS[o.status] || o.status)} · ${itensDe(o).length} linha(s) · criada em ${esc(fmtD(String(o.criadoEm || '').slice(0, 10)))}</button>`).join('')
     : '<div class="os-meta">Nenhuma ordem de serviço em aberto deste cliente. Use "Nova OS" ou digite o número.</div>';
   box.style.display = '';
@@ -27761,6 +27771,89 @@ if(!window._osNumErpLigado){
     const j = e.target.closest('[data-os-juntar]'); if(j){ mostrarJuntar(j); return; }
     const u = e.target.closest('[data-os-usar]'); if(u){ const card = u.closest('.os-row'); porNoCampo(card, u.dataset.osUsar); const b = u.closest('[data-os-juntar-lista]'); if(b) b.style.display = 'none'; }
   });
+}
+/* ===== ERP 18/12 (Júlio): "quando selecionar uma os existente, abrir ali todos os equipamentos e atividades, deixando ele ajustar e inserir a nova
+   atividade dentro de um equipamento que já estava na os, ver tudo que foi preenchido de comissão nessa os, tem que ser bem completo, igual no cigam"
+   e "Pedir para ele puxar os equipamentos/produtos do cliente, também a opção de cadastrarmos um produto manualmente". Script 175. ===== */
+function osTopo(){ try{ return window.top !== window ? window.top : null; }catch(e){ return null; } }
+function osCliErp(nome){ try{ const c = typeof erpClientePorNome === 'function' ? erpClientePorNome(nome || '') : null; const e = c && typeof erpCadDe === 'function' ? erpCadDe(c) : null;
+  return e && e.pessoaId ? { pid: e.pessoaId, oid: e.obraId || null } : { pid: null, oid: null }; }catch(e){ return { pid: null, oid: null }; } }
+function osChaveLinha(k){ return ({ a: 'atividade', q: 'quadro', e: 'equipamento' })[String(k).charAt(0)] + '_' + String(k).slice(1); }
+function destNota(d){ return d && d.osDest ? `<div class="os-meta" style="padding:6px 8px; border-radius:8px; background:var(--bg-soft,#f3f6fb);">➡️ Esta atividade entra no <b>${esc(d.osDest.rot || '')}</b> da OS: vale o equipamento e o nº de série do item; o texto do técnico vai na atividade.</div>` : ''; }
+function osDestPinta(card, k){ const nota = card && card.querySelector(`[data-os-dest-nota="${CSS.escape(k)}"]`); if(nota){ nota.innerHTML = destNota(decRasc[k]); nota.style.display = nota.innerHTML ? '' : 'none'; } }
+const osResumoCache = {}, osResumoTimer = {};
+function osResumoAgenda(card, k, numero){
+  if(!temErp() || !card) return;
+  const n = String(numero || '').trim().replace(/^0+(?=\d)/, '');
+  if(osResumoCache[k] === n) return;
+  clearTimeout(osResumoTimer[k]); osResumoTimer[k] = setTimeout(() => osResumoCarregar(card, k, n), 450);
+}
+async function osResumoCarregar(card, k, n){
+  const box = card && card.querySelector(`[data-os-resumo="${CSS.escape(k)}"]`); if(!box) return;
+  osResumoCache[k] = n; const d = decRasc[k] = decRasc[k] || {};
+  const semDest = () => { if(d.osDest){ delete d.osDest; d.osDestTocado = true; osDestPinta(card, k); } };
+  if(!/^\d{1,7}$/.test(n)){ box.innerHTML = ''; box.style.display = 'none'; semDest(); return; }
+  box.style.display = ''; box.innerHTML = '<div class="os-meta" style="margin:-4px 0 12px;">Lendo a OS ' + esc(n) + ' no ERP…</div>';
+  try{
+    const sb = erpSb();
+    const [o, it, sv] = await Promise.all([sb.from('os_cigam').select('numero,situacao,data,cliente_nome,origem,total').eq('numero', +n).maybeSingle(),
+      sb.from('os_cigam_itens').select('item,descricao,serie,situacao,fonte,app_ref,total').eq('os_numero', +n).order('item'),
+      sb.from('os_cigam_servicos').select('item,atividade,complemento,tecnico,inicio,total,comissao_valor,comissao_pct,comissao_ativa,app_ref').eq('os_numero', +n).order('inicio').order('id')]);
+    if(osResumoCache[k] !== n) return;   // o número mudou enquanto lia
+    if(o.error) throw o.error;
+    if(!o.data){ box.innerHTML = '<div class="os-meta" style="margin:-4px 0 12px;">A OS ' + esc(n) + ' ainda não existe no ERP: será criada com esta atividade.</div>'; semDest(); return; }
+    const O = o.data, eu = osChaveLinha(k), itens = (it.data || []).filter(i => i.app_ref !== eu), servs = (sv.data || []).filter(s => s.app_ref !== eu);
+    if(d.osDest && !itens.some(i => (d.osDest.item && i.fonte !== 'app' && +i.item === +d.osDest.item) || (d.osDest.ref && i.app_ref === d.osDest.ref))) semDest();
+    const dia = v => v ? fmtD(String(v).slice(0, 10)) : '', R = v => Number(v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+    const val = i => i.fonte === 'app' ? 'r:' + i.app_ref : 'i:' + i.item, atual = d.osDest ? (d.osDest.ref ? 'r:' + d.osDest.ref : 'i:' + d.osDest.item) : '';
+    const comTot = {}; servs.forEach(s => { if(s.tecnico && Number(s.comissao_valor) > 0){ const c = comTot[s.tecnico] = comTot[s.tecnico] || { at: 0, des: 0 }; c[s.comissao_ativa ? 'at' : 'des'] += Number(s.comissao_valor); } });
+    const nm = 'osdest_' + k;
+    box.innerHTML = `<div class="os-resumo" style="border:1px solid var(--line,#e3e3e3); border-radius:12px; padding:10px 12px; margin:-4px 0 12px;">
+      <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;"><b>OS ${esc(O.numero)}</b><span class="os-meta">${esc(O.cliente_nome || '')}${O.situacao ? ' · ' + esc(O.situacao) : ''}${O.data ? ' · ' + dia(O.data) : ''}${O.origem === 'cigam' ? ' · do CIGAM' : ''}</span>
+        <span style="margin-left:auto; display:flex; gap:6px;"><button type="button" class="btn-ghost" data-os-res-abrir="${esc(O.numero)}" title="Abre a OS inteira no ERP para ajustar equipamentos, atividades, valores e comissões">✏️ Abrir a OS completa</button><button type="button" class="btn-ghost" data-os-res-atualizar="${esc(k)}" title="Ler a OS de novo">↻</button></span></div>
+      <div class="os-meta" style="margin:8px 0 4px;">Onde esta atividade entra:</div>
+      <label style="display:flex; gap:8px; align-items:center; margin:2px 0; font-weight:400; font-size:13.5px; text-transform:none; letter-spacing:0;"><input type="radio" name="${esc(nm)}" data-os-dest="${esc(k)}" value="" ${atual ? '' : 'checked'}> ＋ Equipamento novo nesta OS (preencha o equipamento abaixo)</label>
+      ${itens.length ? itens.map(i => { const S = servs.filter(s => +s.item === +i.item);
+        return `<div style="border-top:1px solid var(--line,#eee); padding:6px 0 4px; margin-top:4px;">
+          <label style="display:flex; gap:8px; align-items:flex-start; margin:0; font-weight:400; font-size:13.5px; text-transform:none; letter-spacing:0;"><input type="radio" name="${esc(nm)}" data-os-dest="${esc(k)}" value="${esc(val(i))}" data-rot="${esc('item ' + i.item + ' — ' + (i.descricao || ''))}" ${atual === val(i) ? 'checked' : ''}>
+            <span><b>Item ${esc(i.item)} — ${esc(i.descricao || 'sem equipamento')}</b>${i.serie ? ' · nº de série ' + esc(i.serie) : ''}${i.situacao ? ' · ' + esc(i.situacao) : ''}${i.fonte === 'app' ? ' · <span class="os-meta">de Serviços</span>' : ''}</span></label>
+          ${S.length ? `<table class="os-linhas" data-os-res-ativ style="margin:4px 0 0 26px; width:calc(100% - 26px); font-size:12.5px;"><tbody>${S.map(s => `<tr><td>${esc(s.atividade || '')}${s.complemento ? `<div class="os-meta">${esc(s.complemento)}</div>` : ''}</td><td>${esc(s.tecnico || '')}</td><td class="mono">${dia(s.inicio)}</td><td class="mono" style="text-align:right;">${Number(s.total) ? R(s.total) : ''}</td><td class="mono" style="text-align:right;" title="Comissão">${Number(s.comissao_valor) ? '💰 ' + R(s.comissao_valor) + (s.comissao_ativa ? ' ✓' : ' (desligada)') : s.comissao_pct ? '💰 ' + String(s.comissao_pct).replace('.', ',') + '%' : ''}</td></tr>`).join('')}</tbody></table>` : '<div class="os-meta" style="margin-left:26px;">sem atividade lançada</div>'}
+        </div>`; }).join('') : '<div class="os-meta">Esta OS ainda não tem equipamento.</div>'}
+      ${Object.keys(comTot).length ? `<div class="os-meta" data-os-res-com style="margin-top:8px;">💰 Comissões nesta OS: ${Object.entries(comTot).map(([t, c]) => esc(t) + ' ' + R(c.at) + (c.des ? ' (+ ' + R(c.des) + ' desligada)' : '')).join(' · ')}</div>` : ''}
+    </div>`;
+  }catch(e){ console.warn('[ERP] resumo da OS', e); box.innerHTML = '<div class="os-meta" style="margin:-4px 0 12px;">Não foi possível ler a OS ' + esc(n) + ' no ERP.</div>'; osResumoCache[k] = null; }
+}
+async function osEquipCliente(bt, novo){
+  const k = bt.dataset.osEqcli || bt.dataset.osEqnovo, L = decLinha[k] || {}, cli = osCliErp(L.cliente), T = osTopo();
+  if(!cli.pid) return alert('Este cliente do app ainda não está ligado ao cadastro do ERP.');
+  if(!T || typeof T.escolherEquipCliente !== 'function') return alert('Abra pelo ERP para usar os equipamentos do cliente.');
+  const box = bt.closest('[data-os-dados]');
+  const poe = e => { const d = decRasc[k] = decRasc[k] || {}; d.osEquip = e.descricao || ''; d.osSerie = e.numero_serie || ''; d.osCod = e.produto_codigo || '';
+    const a = box && box.querySelector('[data-os-equip]'), s = box && box.querySelector('[data-os-serie]'); if(a) a.value = d.osEquip; if(s) s.value = d.osSerie; };
+  if(!novo) return T.escolherEquipCliente(cli.pid, cli.oid, poe);
+  if(typeof T.formEquipInstalado !== 'function') return;
+  const antes = new Date(Date.now() - 5000).toISOString();
+  await T.formEquipInstalado({ pessoa_id: cli.pid, obra_id: cli.oid }, cli.oid, async () => {
+    try{ const r = await erpSb().from('equipamentos_instalados').select('descricao,numero_serie,produto_codigo,criado_em').eq('pessoa_id', cli.pid).gte('criado_em', antes).order('criado_em', { ascending: false }).limit(1);
+      if(r.data && r.data[0]) poe(r.data[0]); }catch(e){}
+  }, cli.pid);
+}
+if(!window._osResumoLigado){
+  window._osResumoLigado = true;
+  document.addEventListener('change', (e) => {
+    const r = e.target && e.target.closest ? e.target.closest('[data-os-dest]') : null; if(!r) return;
+    const k = r.dataset.osDest, d = decRasc[k] = decRasc[k] || {}; d.osDestTocado = true;
+    if(!r.value) delete d.osDest; else d.osDest = r.value.startsWith('r:') ? { ref: r.value.slice(2), rot: r.dataset.rot } : { item: +r.value.slice(2), rot: r.dataset.rot };
+    osDestPinta(r.closest('.os-row'), k);
+  });
+  document.addEventListener('click', (e) => {
+    const ab = e.target.closest('[data-os-res-abrir]'); if(ab){ const T = osTopo(); if(T && typeof T.verOSCigam === 'function') T.verOSCigam(+ab.dataset.osResAbrir); else alert('Abra a OS em Administrativo → Ordens de serviço.'); return; }
+    const at = e.target.closest('[data-os-res-atualizar]'); if(at){ const kk = at.dataset.osResAtualizar; osResumoCarregar(at.closest('.os-row'), kk, osResumoCache[kk] || ''); return; }
+    const ec = e.target.closest('[data-os-eqcli]'); if(ec){ osEquipCliente(ec, false); return; }
+    const en = e.target.closest('[data-os-eqnovo]'); if(en){ osEquipCliente(en, true); return; }
+  });
+  try{ const T = osTopo(); if(T) T.addEventListener('erp-os-salva', ev => { const n = String(ev.detail || '');   // a OS foi ajustada na ficha do ERP: lê de novo
+    document.querySelectorAll('.os-row').forEach(card => { const b = card.querySelector('[data-dec-box]'); if(b && osResumoCache[b.dataset.decBox] === n) osResumoCarregar(card, b.dataset.decBox, n); }); }); }catch(e){}
 }
 // ---------- comissão: valor digitado à mão, por técnico, em cada linha da OS; só conta quando está ATIVA ----------
 function comLista(l){ return (Array.isArray(l && l.comissoes) ? l.comissoes : Object.values((l && l.comissoes) || {})).filter(Boolean); }
@@ -27876,14 +27969,22 @@ function dadosHtml(k, linha){
   const d = decRasc[k] = decRasc[k] || {}; const L = linha || {}; decLinha[k] = L;
   if(d.osEquip == null && L.origem === 'equipamento') d.osEquip = String(L.descricao || '').replace(/^Oficina — /, '');
   if(d.osTipo == null) d.osTipo = L.origem === 'quadro' ? 'INSTALACAO EQUIPAMENTOS' : /preventiv/i.test(L.descricao || '') ? 'MANUTENCAO PREVENTIVA' : 'ASSISTENCIA TECNICA';
+  if(d.osRec == null || d.osSol == null){   // 18/12 (Júlio: "Preciso ter a opção de ajustar o texto que os técnicos escrevem")
+    const ps = L.origem === 'atividade' ? problemaSolucao(L) : { problema: String(L.descricao || ''), solucao: String(L.obs || '') };
+    if(d.osRec == null) d.osRec = ps.problema || ''; if(d.osSol == null) d.osSol = ps.solucao || ''; }
+  const cliE = osCliErp(L.cliente);   // 18/12: equipamentos do cliente no cadastro do ERP
   const tecs = (L.tecnicos || []).filter(Boolean), com = d.com || {};
   return `<div class="field os-dados" data-os-dados="${esc(k)}" style="border:1px solid var(--line,#e3e3e3); border-radius:12px; padding:10px 12px; margin-bottom:12px;">
     <label style="font-weight:700;">📋 Dados da OS</label>
     <div class="os-dec-2"><div><label style="display:block;">Tipo de OS</label><select data-os-tipo="${esc(k)}" style="width:100%;">${OS_TIPOS.map(t => `<option ${d.osTipo === t ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></div>
       <div><label style="display:block;">Atividade</label><select data-os-ativ="${esc(k)}" style="width:100%;"><option value="">—</option>${OS_ATIVS.map(a => `<option value="${esc(a[0])}" ${d.osAtiv === a[0] ? 'selected' : ''}>${esc(a[0])}${a[1] ? ' (R$ ' + a[1] + ')' : ''}</option>`).join('')}</select></div></div>
+    <div data-os-dest-nota="${esc(k)}" style="margin-top:8px;${d.osDest ? '' : ' display:none;'}">${destNota(d)}</div>
     <div class="os-dec-2" style="margin-top:8px;"><div><label>Equipamento / serviço</label><input type="text" data-os-equip="${esc(k)}" value="${esc(d.osEquip || '')}" placeholder="ex.: bomba Scala2, gerador de sauna" autocomplete="off"></div>
       <div><label>Nº de série</label><input type="text" data-os-serie="${esc(k)}" value="${esc(d.osSerie || '')}" placeholder="opcional" autocomplete="off"></div></div>
+    ${cliE.pid ? `<div class="os-dec-btns" style="margin-top:6px;"><button type="button" class="os-dec-b" data-os-eqcli="${esc(k)}" title="Escolher entre os equipamentos deste cliente no ERP (nº de série do CIGAM e do ERP)">📦 Equipamento do cliente</button><button type="button" class="os-dec-b" data-os-eqnovo="${esc(k)}" title="Cadastra um equipamento novo na ficha do cliente e usa nesta OS">＋ Cadastrar equipamento</button></div>` : ''}
     <div class="os-dec-2" style="margin-top:8px;"><div><label>Valor do serviço</label><input type="text" inputmode="decimal" data-os-valor="${esc(k)}" value="${esc(d.osValor || '')}" placeholder="R$ 0,00" autocomplete="off"></div><div></div></div>
+    <div style="margin-top:8px;"><label>O que foi pedido (vai para a OS como "reclamado")</label><textarea data-os-rec="${esc(k)}" rows="2" style="width:100%;">${esc(d.osRec || '')}</textarea></div>
+    <div style="margin-top:8px;"><label>Serviço executado — texto do técnico (pode corrigir; vai para a OS como "solução")</label><textarea data-os-sol="${esc(k)}" rows="3" style="width:100%;">${esc(d.osSol || '')}</textarea></div>
     ${tecs.length ? `<label style="margin-top:10px;">💰 Comissão (digite o valor e marque para ativar)</label>${tecs.map(t => { const c = com[t] || {}; return `<div style="display:flex; gap:10px; align-items:center; margin-top:6px;"><span style="min-width:90px;">${esc(t)}</span><input type="text" inputmode="decimal" data-os-com="${esc(k)}" data-tec="${esc(t)}" value="${esc(c.valor || '')}" placeholder="R$ 0,00" autocomplete="off" style="max-width:120px;"><label style="display:inline-flex; align-items:center; gap:6px; white-space:nowrap; margin:0;"><input type="checkbox" data-os-com-at="${esc(k)}" data-tec="${esc(t)}" ${c.ativo ? 'checked' : ''}> ativa</label></div>`; }).join('')}` : ''}
   </div>`;
 }
@@ -27891,13 +27992,18 @@ function dadosOS(k){
   const d = decRasc[k]; if(!d) return null; const L = decLinha[k] || {}; const o = {};
   if(d.osTipo) o.tipoOS = d.osTipo; if(d.osAtiv) o.atividade = d.osAtiv; if((d.osEquip || '').trim()) o.equipamento = d.osEquip.trim(); if((d.osSerie || '').trim()) o.serie = d.osSerie.trim();
   const v = valorNum(d.osValor); if(v != null) o.valorServico = v;
+  if((d.osCod || '').trim()) o.codProduto = d.osCod.trim();
+  if((d.osRec || '').trim()) o.reclamado = d.osRec.trim(); if((d.osSol || '').trim()) o.solucao = d.osSol.trim();   // 18/12: textos ajustados
+  if(d.osDest && d.osDest.item){ o.itemDestino = d.osDest.item; o.itemDestinoRef = null; }   // 18/12: entra num equipamento que já está na OS
+  else if(d.osDest && d.osDest.ref){ o.itemDestinoRef = d.osDest.ref; o.itemDestino = null; }
+  else if(d.osDestTocado){ o.itemDestino = null; o.itemDestinoRef = null; }
   const com = (L.tecnicos || []).map(t => { const c = (d.com || {})[t] || {}; const cv = valorNum(c.valor); return cv != null || c.ativo ? { tecnico: t, valor: cv, ativo: !!c.ativo && cv != null } : null; }).filter(Boolean);
   if(com.length) o.comissoes = com;
   return o;
 }
 function decHtml(k, linha){
   const d = decRasc[k] || {};
-  return `${numErpHtml()}${dadosHtml(k, linha)}<div class="field os-dec" data-dec-box="${esc(k)}"><label>Cobrança</label>
+  return `${numErpHtml()}<div data-os-resumo="${esc(k)}" style="display:none;"></div>${dadosHtml(k, linha)}<div class="field os-dec" data-dec-box="${esc(k)}"><label>Cobrança</label>
     <div class="os-dec-btns"><button type="button" class="os-dec-b ${d.tipo === 'cobrar' ? 'on-cobrar' : ''}" data-dec="cobrar" data-dec-k="${esc(k)}">💲 Cobrar</button><button type="button" class="os-dec-b ${d.tipo === 'nao_cobrar' ? 'on-nao' : ''}" data-dec="nao_cobrar" data-dec-k="${esc(k)}">🚫 Não cobrar</button></div>
     <div class="os-dec-btns" style="margin-top:8px;"><button type="button" class="os-dec-b ${d.tipo === 'aguardando' ? 'on-ag' : ''}" data-dec="aguardando" data-dec-k="${esc(k)}" title="O trabalho desta OS ainda não terminou: o registro vai para a aba OS aguardando">⏳ Não finalizado</button></div>
     <div class="os-dec-extra" data-dec-valor-wrap style="display:${d.tipo === 'cobrar' ? '' : 'none'};"><label>Valor a cobrar</label><input type="text" inputmode="decimal" data-dec-valor="${esc(k)}" value="${esc(d.valor || '')}" placeholder="R$ 0,00" autocomplete="off"></div>
@@ -27909,11 +28015,12 @@ function decisaoDe(k){ const d = decRasc[k]; if(!d) return null; if(!d.tipo) ret
 function pedidoDe(k){ const d = decRasc[k]; return d && d.ped ? { numero: String(d.pedNumero || '').trim(), valor: valorNum(d.pedValor) } : null; }
 function decValida(k){ const d = decisaoDe(k), pd = pedidoDe(k); return !!d && (d.tipo !== 'cobrar' || d.valor != null) && (!pd || (!!pd.numero && pd.valor != null)); }
 // "Gerar pedido de manutenção" sozinho vale como decisão (a OS fica como "não cobrar — gerou pedido de manutenção")
-function decLimpar(k){ delete decRasc[k]; }
+function decLimpar(k){ delete decRasc[k]; delete osResumoCache[k]; }
 // habilita "Cadastro/OS realizado" só com número de OS preenchido + Cobrar/Não cobrar escolhido (e valor, se for cobrar)
 function atualizarCard(card){
   const box = card && card.querySelector('[data-dec-box]'); if(!box) return;
   const k = box.dataset.decBox; const num = card.querySelector('[data-osnumero],[data-qd-osnumero],[data-osof-numero]');
+  try{ osResumoAgenda(card, k, num ? num.value : ''); }catch(e){}   // 18/12: OS existente → equipamentos, atividades e comissões
   const bt = card.querySelector('[data-osdone],[data-qd-osdone],[data-osof-feito]'); if(!bt) return;
   const okNum = !!(num && num.value.trim()), okDec = decValida(k);
   bt.disabled = !(okNum && okDec);
@@ -27940,7 +28047,9 @@ if(!window._osDecLigado){
   const aoDigitar = (e) => {
     const t = e.target; if(!t || !t.dataset) return;
     if(t.dataset.osTipo !== undefined){ (decRasc[t.dataset.osTipo] = decRasc[t.dataset.osTipo] || {}).osTipo = t.value; return; }
-    if(t.dataset.osEquip !== undefined){ (decRasc[t.dataset.osEquip] = decRasc[t.dataset.osEquip] || {}).osEquip = t.value; return; }
+    if(t.dataset.osEquip !== undefined){ const d = decRasc[t.dataset.osEquip] = decRasc[t.dataset.osEquip] || {}; d.osEquip = t.value; d.osCod = ''; return; }
+    if(t.dataset.osRec !== undefined){ (decRasc[t.dataset.osRec] = decRasc[t.dataset.osRec] || {}).osRec = t.value; return; }
+    if(t.dataset.osSol !== undefined){ (decRasc[t.dataset.osSol] = decRasc[t.dataset.osSol] || {}).osSol = t.value; return; }
     if(t.dataset.osSerie !== undefined){ (decRasc[t.dataset.osSerie] = decRasc[t.dataset.osSerie] || {}).osSerie = t.value; return; }
     if(t.dataset.osAtiv !== undefined){ const d = decRasc[t.dataset.osAtiv] = decRasc[t.dataset.osAtiv] || {}; d.osAtiv = t.value; const a = OS_ATIVS.find(x => x[0] === t.value);
       const vi = t.closest('[data-os-dados]').querySelector('[data-os-valor]'); if(a && a[1] && vi && !vi.value.trim()){ vi.value = brl2(a[1]); d.osValor = vi.value; } return; }
