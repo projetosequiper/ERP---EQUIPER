@@ -27851,13 +27851,28 @@ function botaoComissao(box){
 const decRasc = {};     // chave do card → { tipo:'cobrar'|'nao_cobrar', valor:'', motivo:'' } (rascunho; sobrevive às atualizações em tempo real)
 function valorNum(t){ const x = String(t == null ? '' : t).trim().replace(/[R$\s]/g, ''); if(!x) return null; const n = Number(x.indexOf(',') >= 0 ? x.replace(/\./g, '').replace(',', '.') : x); return isFinite(n) && n > 0 ? Math.round(n * 100) / 100 : null; }
 // ---------- 17/12 (Júlio: "tudo isso tem que ser preenchido nesse momento em cadastros e os"): dados da OS no cartão ----------
-const OS_TIPOS = ['ASSISTENCIA TECNICA', 'MANUTENCAO PREVENTIVA', 'MANUTENCAO CORRETIVA', 'INSTALACAO EQUIPAMENTOS', 'ASSISTENCIA EM GARANTIA', 'CONSULTORIA'];
-const OS_ATIVS = [['ASSISTENCIA TECNICA - MANUTENCAO EXTERNO', 300], ['INSTALAÇAO EQUIPAMENTO', 700], ['ASSISTENCIA TECNICA - MANUTENCAO INTERNO', 300], ['HORA OFICINA', 300],
+let OS_TIPOS = ['ASSISTENCIA TECNICA', 'MANUTENCAO PREVENTIVA', 'MANUTENCAO CORRETIVA', 'INSTALACAO EQUIPAMENTOS', 'ASSISTENCIA EM GARANTIA', 'CONSULTORIA'];
+let OS_ATIVS = [['ASSISTENCIA TECNICA - MANUTENCAO EXTERNO', 300], ['INSTALAÇAO EQUIPAMENTO', 700], ['ASSISTENCIA TECNICA - MANUTENCAO INTERNO', 300], ['HORA OFICINA', 300],
   ['MANUTENÇAO EXTERNO - RETIRADA', 300], ['MANUTENCAO EXTERNO - REINSTALACAO', 300], ['DESLOCAMENTO', 120], ['MANUTENCAO PREVENTIVA', 0], ['VISITA TECNICA', 300]];
 const decLinha = {};    // chave do card → técnicos e equipamento da linha (para a comissão)
 function brl2(v){ return v == null || v === '' ? '' : Number(v).toFixed(2).replace('.', ','); }
+// 17/12 (script 167): tipos e atividades vêm dos "Cadastros de OS" do ERP (tipos marcados "Aparece em Serviços"; atividades ativas do setor 3 com o valor padrão)
+let osCadOk = false;
+async function osCadCarrega(){
+  if(osCadOk) return; const sb = typeof erpSb === 'function' ? erpSb() : null; if(!sb) return; osCadOk = true;
+  try{
+    const [t, a] = await Promise.all([sb.from('os_tipos').select('nome,ativo,usos,em_servicos'), sb.from('os_atividades').select('nome,valor,setor,ativo,usos')]);
+    const porUso = (x, y) => (y.usos || 0) - (x.usos || 0);
+    const tl = !t.error && t.data ? t.data.filter(x => x.ativo && x.em_servicos).sort(porUso).map(x => x.nome) : [];
+    if(tl.length) OS_TIPOS = tl;
+    const vis = new Set(), al = !a.error && a.data ? a.data.filter(x => x.ativo && x.setor === '3').sort(porUso).filter(x => !vis.has(x.nome) && vis.add(x.nome)).map(x => [x.nome, Number(x.valor) || 0]) : [];
+    if(al.length) OS_ATIVS = al;
+  }catch(e){ osCadOk = false; }
+}
+setTimeout(osCadCarrega, 2500);
 function dadosHtml(k, linha){
   if(!temErp()) return '';
+  osCadCarrega();
   const d = decRasc[k] = decRasc[k] || {}; const L = linha || {}; decLinha[k] = L;
   if(d.osEquip == null && L.origem === 'equipamento') d.osEquip = String(L.descricao || '').replace(/^Oficina — /, '');
   if(d.osTipo == null) d.osTipo = L.origem === 'quadro' ? 'INSTALACAO EQUIPAMENTOS' : /preventiv/i.test(L.descricao || '') ? 'MANUTENCAO PREVENTIVA' : 'ASSISTENCIA TECNICA';
@@ -28186,7 +28201,7 @@ function abrirNaoCobrar(id){
   ov.classList.add('open');
 }
 function iniciar(){ garantirCarregado().then(renderAba).catch(e => console.error('os: falha ao carregar', e)); }
-window.OS_API = { abrirComissao, botaoComissao, comLinhas, preAba, decHtml, dadosOS, decisaoDe, pedidoDe, decValida, decLimpar, atualizarTodos, iniciar, renderAba, decidir, abrirMigracao, store, hist, itensDe, fmtD, fmtDH, registrarEGravar, linhaDeAtividade, linhaDeQuadro, linhaDeEquipamento, planoMigracao, executarMigracao, normalizarNumero, chaveDe, porNumero, todas, MOTIVOS, garantirCarregado, atualizarTelas };
+window.OS_API = { listasOS: () => ({ tipos: OS_TIPOS, ativs: OS_ATIVS }), abrirComissao, botaoComissao, comLinhas, preAba, decHtml, dadosOS, decisaoDe, pedidoDe, decValida, decLimpar, atualizarTodos, iniciar, renderAba, decidir, abrirMigracao, store, hist, itensDe, fmtD, fmtDH, registrarEGravar, linhaDeAtividade, linhaDeQuadro, linhaDeEquipamento, planoMigracao, executarMigracao, normalizarNumero, chaveDe, porNumero, todas, MOTIVOS, garantirCarregado, atualizarTelas };
 })();
 
 
