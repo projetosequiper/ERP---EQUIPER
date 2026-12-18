@@ -8559,8 +8559,10 @@ const tagOrc = e => `<span class="tag" style="background:${ETAPAS_ORC[e][1]}1a;c
    orcamento_situacoes (histórico na ficha) e a aprovação pode ser desfeita enquanto o pedido não tem nota nem recebimento. */
 const PED_ETAPAS_ORC = () => [...(typeof AND_INT !== 'undefined' ? AND_INT : []).map(([k, r]) => [k, r, 'interna']),
   ...(typeof AND_OBRA !== 'undefined' ? AND_OBRA : []).map(([k, r]) => [k, 'Obra · ' + r.toLowerCase(), 'obra'])];
-const pedEtapaRot = k => (PED_ETAPAS_ORC().find(x => x[0] === k) || [k, k])[1];
-const tagPedEtapa = k => k ? `<div><span class="tag" style="background:#0e74901a;color:#0e7490;font-size:11px" title="Etapa do pedido (a mesma de Serviços → Pedidos)">${esc(pedEtapaRot(k))}</span></div>` : '';
+/* 18/12 (Júlio: "Todas", script 195): pedido que veio do CIGAM em "Aguardando compra" sem nenhuma troca de etapa = etapa não
+   informada (o "Aguardando compra" era só o padrão da importação); some quando alguém escolhe a etapa no quadro Pedido de venda */
+const pedEtapaRot = k => k === 'nao_informada' ? 'Etapa não informada (CIGAM)' : (PED_ETAPAS_ORC().find(x => x[0] === k) || [k, k])[1];
+const tagPedEtapa = k => k ? `<div><span class="tag" style="background:${k === 'nao_informada' ? '#b453091a;color:#b45309' : '#0e74901a;color:#0e7490'};font-size:11px" title="${k === 'nao_informada' ? 'Pedido que veio do CIGAM sem a etapa: escolha a etapa certa no quadro Pedido de venda' : 'Etapa do pedido (a mesma de Serviços → Pedidos)'}">${esc(pedEtapaRot(k))}</span></div>` : '';
 const fmt3 = n => Number(n || 0).toLocaleString('pt-BR', { minimumFractionDigits:2, maximumFractionDigits:3 });
 const numOrc = n => String(n || '').padStart(6, '0');
 const podeOrc = t => nivelTela('orc') >= 3 && (nivelTela('orc') === 4 || (t === 'projeto' ? ['pj_propostas','pj_projetos','pj_cal','pj_visitas','pj_art','pj_dim'] : ['sv_agenda','sv_os','sv_orc','sv_pedidos','sv_manut','sv_oficina']).some(x => nivelTela(x) >= 1));
@@ -8967,7 +8969,7 @@ async function telaOrc(){
     <div class="card"><h2>Orçamentos</h2>
     <div class="chips" style="margin-bottom:10px">${[['','Todos'],...Object.entries(TIPOS_ORC).map(([k,[r,i]]) => [k, i + ' ' + r])].map(([k,r]) => `<button class="chip ${f.tipo===k?'on':''}" data-ft="${k}">${r}</button>`).join('')}</div>
     <div class="barra"><input type="search" id="busca" placeholder="Buscar nº, cliente, sistema…" value="${esc(ST.busca)}">
-      <select id="oEtapa" style="max-width:200px" title="Situação">${[['todos','Todas as situações'],['abertos','Em aberto'],['elaboracao','Em elaboração'],['enviado','Enviados (na validade)'],['vencidos','Vencidos'],['aprovados','Aprovados (todos)'],['aprov_sem_nota','Aprovados · sem nota'],['a_faturar','A faturar'],['faturado','Faturados'],['perdido','Perdidos'],['cancelados','Cancelados'],['perdidos','Perdidos / cancelados']].map(([k,r]) => `<option value="${k}" ${f.etapa===k?'selected':''}>${r}</option>`).join('')}${PED_ETAPAS_ORC().length ? `<optgroup label="Etapa do pedido (aprovados)">${PED_ETAPAS_ORC().map(([k, r]) => `<option value="pe:${k}" ${f.etapa === 'pe:' + k ? 'selected' : ''}>${esc(r)}</option>`).join('')}</optgroup>` : ''}</select>
+      <select id="oEtapa" style="max-width:200px" title="Situação">${[['todos','Todas as situações'],['abertos','Em aberto'],['elaboracao','Em elaboração'],['enviado','Enviados (na validade)'],['vencidos','Vencidos'],['aprovados','Aprovados (todos)'],['aprov_sem_nota','Aprovados · sem nota'],['a_faturar','A faturar'],['faturado','Faturados'],['perdido','Perdidos'],['cancelados','Cancelados'],['perdidos','Perdidos / cancelados']].map(([k,r]) => `<option value="${k}" ${f.etapa===k?'selected':''}>${r}</option>`).join('')}${PED_ETAPAS_ORC().length ? `<optgroup label="Etapa do pedido (aprovados)">${[['nao_informada', 'Etapa não informada (CIGAM)'], ...PED_ETAPAS_ORC()].map(([k, r]) => `<option value="pe:${k}" ${f.etapa === 'pe:' + k ? 'selected' : ''}>${esc(r)}</option>`).join('')}</optgroup>` : ''}</select>
       <select id="oEmp" style="max-width:170px" title="Unidade de negócio">${[['','Todas as unidades'],['Equiper','Equiper'],['EQP','EQP'],['-','A definir']].map(([k,r]) => `<option value="${k}" ${(f.emp||'')===k?'selected':''}>${r}</option>`).join('')}</select>
       <label class="muted" style="display:flex;gap:6px;align-items:center;font-size:13px;white-space:nowrap"><input type="checkbox" id="vInat" style="width:auto" ${ST.mostrarInativos?'checked':''}> inativos</label>
       ${nivelTela('orc') === 4 ? '<button class="btn" id="btnRegPO" title="Aumento por item retirado na proposta online">⚙ Regras da proposta online</button>' : ''}<button class="btn pri" id="btnNovo">+ Novo orçamento</button></div>
@@ -9144,7 +9146,7 @@ async function formOrc(id, pre){
   /* 18/12 (Júlio: "tudo" — A, script 188): histórico da situação — as trocas gravadas em orcamento_situacoes (desde 04/12 pela auditoria;
      antes disso, só as datas do próprio orçamento) e as etapas dos pedidos que a aprovação criou */
   const HIST_CAMPO = { etapa: 'Situação', validade: 'Validade', interna: 'Pedido · etapa interna', obra: 'Pedido · etapa da obra', pedido: 'Pedido' };
-  const histRot = (campo, k) => !k ? '—' : campo === 'etapa' || campo === 'validade' ? (ETAPAS_ORC[k] ? ETAPAS_ORC[k][0] : k)
+  const histRot = (campo, k) => !k ? '—' : k === 'nao_informada' ? 'Etapa não informada (CIGAM)' : campo === 'etapa' || campo === 'validade' ? (ETAPAS_ORC[k] ? ETAPAS_ORC[k][0] : k)
     : campo === 'pedido' ? ({ nao_comecou: 'Não começou', em_andamento: 'Em andamento', finalizada: 'Finalizado', cancelada: 'Cancelado' }[k] || k)
     : campo === 'obra' ? ((typeof AND_OBRA !== 'undefined' && (AND_OBRA.find(x => x[0] === k) || [])[1]) || k) : ((typeof AND_INT !== 'undefined' && (AND_INT.find(x => x[0] === k) || [])[1]) || k);
   const carregaHist = async () => {
@@ -15606,7 +15608,7 @@ async function pedidoVenda(O){
   const [det, oi, ps] = await Promise.all([ nivelTela('fn_pedidos') >= 1 ? sb.rpc('pedido_conta_detalhe', { p_id: O.id }) : { data: null },
     gr.length ? sb.from('orcamento_itens').select('id,grupo_id,ordem,produto_id,codigo,descricao,tipo,unidade,quantidade,preco_unit').in('grupo_id', gr.map(g => g.id)) : { data: [] },
     // 18/12 (script 188): pedido cancelado (aprovação desfeita ou pedido cancelado) não entra nas parcelas nem nas etapas
-    sb.from('pedidos_servico').select('id,numero,descricao,andamento_interno,andamento_obra,situacao').eq('orcamento_origem_id', O.id).or('situacao.is.null,situacao.neq.cancelada').order('numero') ]);
+    sb.from('pedidos_servico').select('id,numero,descricao,andamento_interno,andamento_obra,situacao,origem_app_id').eq('orcamento_origem_id', O.id).or('situacao.is.null,situacao.neq.cancelada').order('numero') ]);
   const D = (!det.error && det.data) ? det.data : null, FQ = Object.fromEntries(((D && D.itens) || []).map(i => [i.id, Number(i.fat_qtd || 0)]));
   if(!D && (oi.data || []).length){ const fi = await sb.from('pedido_fatura_itens').select('item_id,quantidade').in('item_id', oi.data.map(i => i.id)); (fi.data || []).forEach(f => FQ[f.item_id] = (FQ[f.item_id] || 0) + Number(f.quantidade || 0)); }
   const fator = Number(O.total_bruto) > 0 ? Number(O.total) / Number(O.total_bruto) : 1, GO = Object.fromEntries(gr.map(g => [g.id, g.ordem]));
@@ -15628,11 +15630,21 @@ async function pedidoVenda(O){
   /* 18/12 (Júlio: "tudo" — C, script 188): etapas do pedido depois de aprovado = as do pedido de serviço (as mesmas de Serviços → Pedidos
      e de Compras). Muda aqui quem altera os pedidos de Serviços (sv_pedidos ≥ 3); cada troca entra no histórico da situação do orçamento. */
   const PSV = ps.data || [], podeEt = nivelTela('sv_pedidos') >= 3, abrePed = nivelTela('sv_pedidos') >= 1 && typeof formPedido === 'function';
+  /* 18/12 (Júlio: "Todas", script 195): pedido que veio do CIGAM em "Aguardando compra", sem etapa da obra e sem nenhuma troca de
+     etapa no histórico = etapa não informada ("Aguardando compra" era só o padrão da importação). Mostra "Não informada" até alguém
+     escolher; escolher "Aguardando compra" mesmo fica gravado como etapa confirmada (orc_pedido_confirmar_etapa). */
+  const semEt = p => /^cigam-ped:/.test(p.origem_app_id || '') && p.andamento_interno === 'aguardando_compra' && !p.andamento_obra;
+  if(PSV.some(semEt)){
+    let h; try{ h = await sb.from('orcamento_situacoes').select('id').eq('orcamento_id', O.id).in('campo', ['interna', 'obra']).limit(1); }catch(e){ h = { error: e }; }
+    const temHist = !!h.error || !!(h.data || []).length;
+    PSV.forEach(p => { p.semEtapa = !temHist && semEt(p); });
+  }
   const etapasHtml = PSV.length && typeof AND_INT !== 'undefined' && typeof AND_OBRA !== 'undefined' ? `<div style="margin-top:10px;font-size:13px" id="pvEtapas"><b>Etapas do pedido</b>
       <span class="muted">(as mesmas de Serviços → Pedidos e de Compras${podeEt ? '' : ' · só leitura para o seu perfil'})</span>
       <div style="overflow-x:auto"><table class="reg" style="margin-top:4px"><thead><tr><th>Pedido</th><th>Etapa interna (compras)</th><th>Etapa da obra (instalação)</th>${abrePed ? '<th></th>' : ''}</tr></thead><tbody>
       ${PSV.map(p => `<tr><td><b>${esc(p.numero || '')}</b>${p.descricao ? `<div class="muted" style="font-size:12px">${esc(p.descricao)}</div>` : ''}${p.situacao === 'finalizada' ? ' <span class="tag ok">finalizado</span>' : ''}</td>
-        <td><select data-pvint="${p.id}" style="width:auto" ${podeEt ? '' : 'disabled'}>${AND_INT.map(([k, r]) => `<option value="${k}" ${p.andamento_interno === k ? 'selected' : ''}>${esc(r)}</option>`).join('')}</select></td>
+        <td><select data-pvint="${p.id}" style="width:auto" ${podeEt ? '' : 'disabled'}>${p.semEtapa ? '<option value="" selected>Não informada (veio do CIGAM)</option>' : ''}${AND_INT.map(([k, r]) => `<option value="${k}" ${!p.semEtapa && p.andamento_interno === k ? 'selected' : ''}>${esc(r)}</option>`).join('')}</select>
+          ${p.semEtapa ? `<div class="muted" style="font-size:11px;color:#b45309" data-pvsem="${p.id}">Veio do CIGAM sem a etapa${podeEt ? ': escolha a etapa certa' : ''}.</div>` : ''}</td>
         <td><select data-pvobr="${p.id}" style="width:auto" ${podeEt ? '' : 'disabled'}><option value="">—</option>${AND_OBRA.map(([k, r]) => `<option value="${k}" ${p.andamento_obra === k ? 'selected' : ''}>${esc(r)}</option>`).join('')}</select></td>
         ${abrePed ? `<td><button class="btn peq" data-pvped="${p.id}" title="Abre a ficha do pedido em Serviços → Pedidos">Abrir</button></td>` : ''}</tr>`).join('')}</tbody></table></div></div>` : '';
   box.innerHTML = `<div class="secao-sens" data-nao-suja="1" id="pvCard"><h3 style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">🧾 Pedido de venda ${numOrc(O.numero)}
@@ -15682,13 +15694,25 @@ async function pedidoVenda(O){
   if($('#pvNF')) $('#pvNF').onclick = () => pvGerarNF(O, itens, PR);
   const mudaEtapa = async (sel, campo) => {
     const p = PSV.find(x => x.id === (sel.dataset.pvint || sel.dataset.pvobr)); if(!p) return;
-    const v = sel.value || null, antes = p[campo] || '';
-    if(campo === 'andamento_interno' && v === 'entregue' && antes !== 'entregue' && !await modal('Pedido entregue',
+    const v = sel.value || null, antes = campo === 'andamento_interno' && p.semEtapa ? '' : (p[campo] || '');
+    if(campo === 'andamento_interno' && p.semEtapa && !v) return;
+    if(campo === 'andamento_interno' && v === 'entregue' && (p.andamento_interno || '') !== 'entregue' && !await modal('Pedido entregue',
         `Marcar o pedido ${esc(p.numero || '')} como <b>entregue</b>? O material separado para ele sai do estoque e a OS de instalação vai para a agenda (como em Compras).`,
         [['Voltar', false], ['Marcar entregue', true, 'pri']])){ sel.value = antes; return; }
-    let r; try{ r = await sb.from('pedidos_servico').update({ [campo]: v }).eq('id', p.id).select('id'); }catch(e){ r = { error: e }; }
-    if(r.error || !(r.data || []).length){ sel.value = antes; return aviso('Não foi possível mudar a etapa', r.error ? esc(erroBanco(r.error)) : 'Seu perfil não altera pedidos de Serviços.'); }
-    p[campo] = v; toast('Etapa do pedido ' + (p.numero || '') + ' salva.');
+    let r;
+    if(campo === 'andamento_interno' && p.semEtapa && v === p.andamento_interno){   // 195: a mesma etapa → fica como confirmada
+      try{ r = await sb.rpc('orc_pedido_confirmar_etapa', { p_pedido: p.id }); }catch(e){ r = { error: e }; }
+      if(r.error){ sel.value = antes; return aviso('Não foi possível confirmar a etapa', esc(erroBanco(r.error))); }
+    } else {
+      try{ r = await sb.from('pedidos_servico').update({ [campo]: v }).eq('id', p.id).select('id'); }catch(e){ r = { error: e }; }
+      if(r.error || !(r.data || []).length){ sel.value = antes; return aviso('Não foi possível mudar a etapa', r.error ? esc(erroBanco(r.error)) : 'Seu perfil não altera pedidos de Serviços.'); }
+    }
+    p[campo] = v;
+    if(p.semEtapa){   // 195: a etapa passou a ser informada (a troca entrou no histórico)
+      p.semEtapa = false; const si = document.querySelector(`[data-pvint="${p.id}"]`);
+      if(si){ const o0 = si.querySelector('option[value=""]'); if(o0) o0.remove(); si.value = p.andamento_interno || ''; }
+      const dv = document.querySelector(`[data-pvsem="${p.id}"]`); if(dv) dv.remove(); }
+    toast('Etapa do pedido ' + (p.numero || '') + ' salva.');
     if(ST._orcFicha && ST._orcFicha.id === O.id && typeof ST._orcFicha.hist === 'function') ST._orcFicha.hist(); };
   document.querySelectorAll('[data-pvint]').forEach(s => s.onchange = () => mudaEtapa(s, 'andamento_interno'));
   document.querySelectorAll('[data-pvobr]').forEach(s => s.onchange = () => mudaEtapa(s, 'andamento_obra'));
