@@ -16700,6 +16700,22 @@ const tagRec = n => n.situacao !== 'autorizada' ? `<span class="tag" style="back
   : `<span class="tag" style="background:${SIT_NR[n.status][1]}1a;color:${SIT_NR[n.status][1]}">${SIT_NR[n.status][0]}</span>`
     + (/^Lida do DANFE/.test(n.mensagem || '') ? ' <span class="tag" style="background:#f59e0b22;color:#b45309" title="Lida do PDF: o XML completa quando chegar">do DANFE</span>' : '');
 const semScript21 = e => /notas_recebidas|fiscal_sincronia|recebidas|does not exist|schema cache/i.test(erroBanco(e));
+/* 18/12 (script 196): o que gera conta a pagar e o que o ERP lança sozinho — igual a _recebida_compra e _recebida_auto_motivo do banco */
+const CFOP_PAGA = c => /^([567][14]\d\d|[56]65[1-6]|[56]667|[56]9(22|29|33)|[56]551)$/.test(c || '') && !/^[567]11[67]$/.test(c || '');
+const CFOP_COMBUSTIVEL = c => /^[56]6(5[1-6]|67)$/.test(c || '');
+const FORMA_NF = { '01':'dinheiro', '02':'cheque', '03':'cartão de crédito', '04':'cartão de débito', '05':'crédito na loja (conta no fornecedor)', '10':'vale-alimentação',
+  '11':'vale-refeição', '12':'vale-presente', '13':'vale-combustível', '14':'duplicata mercantil', '15':'boleto', '16':'depósito bancário', '17':'PIX',
+  '18':'transferência bancária', '19':'fidelidade ou cashback', '20':'PIX', '90':'sem pagamento', '99':'outros' };
+const recAutoMotivo = d => {
+  if((d.modelo || 'nfe') !== 'nfe') return null;
+  const fs = [...new Set((d.pagamentos || []).map(p => p.forma).filter(Boolean))], nomes = () => [...new Set(fs.filter(f => f !== '90').map(f => FORMA_NF[f] || f))].join(', ');
+  if((d.itens || []).some(i => CFOP_COMBUSTIVEL(i.cfop))) return 'é nota de combustível (o posto costuma cobrar numa fatura): lance esta nota ou a fatura do posto no a pagar';
+  if((d.duplicatas || []).length || !fs.length || fs.some(f => ['14','15','16'].includes(f))) return null;
+  if(!fs.some(f => f !== '90')) return 'a nota diz “sem pagamento”';
+  if(fs.includes('05')) return 'a compra ficou na conta do fornecedor (crédito na loja) e a nota não traz parcelas: lance quando chegar a fatura, ou lance esta nota';
+  if(fs.some(f => ['01','02','03','04','10','11','12','13','17','18','19','20'].includes(f))) return `foi paga na hora da compra (${nomes()}): confira se o pagamento já está no financeiro`;
+  return `a nota não traz parcelas e a forma de pagamento é “${nomes()}”: confira com o fornecedor`;
+};
 
 async function telaRecebidas(){
   carregandoTela();
@@ -16781,9 +16797,19 @@ async function verRecebida(id){
   const cor = n.situacao !== 'autorizada' ? '#d0151b' : SIT_NR[n.status][1];
   const tom = d.tomador || {}, paga = n.tipo === 'cte' && !!dig(tom.doc || '') && dig(tom.doc) === dig((emitente(n.empresa) || {}).cnpj || '');   // CT-e: a empresa paga o frete?
   const nomeDoc = p => p ? [p.nome, p.doc ? docFmt(p.doc) : ''].filter(Boolean).join(' · ') : '';
-  const compra = n.tipo === 'nfse' || n.tipo === 'cte' || (String(d.tipo_nf ?? '1') === '1' && its.some(i => /^([567][14]\d\d|[56]933)$/.test(i.cfop || '')));
+  const compra = n.tipo === 'nfse' || n.tipo === 'cte' || (String(d.tipo_nf ?? '1') === '1' && its.some(i => CFOP_PAGA(i.cfop)));
+  const mercadoria = n.tipo === 'nfe' && String(d.tipo_nf ?? '1') === '1' && its.some(i => /^[567][14]\d\d$/.test(i.cfop || ''));   // inclui a remessa da entrega futura
   const cfops = [...new Set(its.map(i => i.cfop).filter(Boolean))].join(', ');
-  const naoCompra = async (acao) => compra || await modal('Esta nota não parece compra', `Os produtos vêm com CFOP <b>${esc(cfops || '—')}</b> (remessa, conserto, comodato, devolução…), que normalmente não vira conta a pagar nem estoque da empresa.<br><br>${acao} mesmo assim?`, [['Cancelar', false], [acao + ' mesmo assim', true, 'pri']]);
+  const motivoAuto = n.tipo === 'nfe' ? recAutoMotivo(d) : null;
+  const confirmaLancar = async () => {
+    if(!compra) return await modal('Esta nota não parece compra', `Os produtos vêm com CFOP <b>${esc(cfops || '—')}</b> (remessa, conserto, bonificação, devolução…), que normalmente não vira conta a pagar.<br><br>Lançar no a pagar mesmo assim?`, [['Cancelar', false], ['Lançar mesmo assim', true, 'pri']]);
+    if(motivoAuto) return await modal('Confira antes de lançar', `O ERP não lançou esta nota sozinho porque ${esc(motivoAuto)}.<br><br>Lançar no a pagar agora?`, [['Cancelar', false], ['Lançar', true, 'pri']]);
+    return true;
+  };
+  const confirmaEstoque = async () => mercadoria || await modal('Esta nota não parece mercadoria que chegou', `Os produtos vêm com CFOP <b>${esc(cfops || '—')}</b>, que normalmente não entra no estoque da empresa.<br><br>Dar entrada no estoque mesmo assim?`, [['Cancelar', false], ['Dar entrada mesmo assim', true, 'pri']]);
+  const pags = d.pagamentos || [], pagTxt = n.tipo !== 'nfe' || !n.dados ? '' : [pags.map(p => (FORMA_NF[p.forma] || p.forma || '?') + (Number(p.valor) && pags.length > 1 ? ' ' + R$(p.valor) : '')).join(' + '),
+    dups.length ? `${dups.length} parcela(s) na nota` : 'sem parcelas na nota'].filter(Boolean).join(' · ');
+  const cartas = d.cartas_correcao || [];
   abrirPainel(`<div class="cab"><h2>${TIPO_NF[n.tipo]} ${esc(n.numero || '')}${n.serie ? ` <span class="muted" style="font-weight:400;font-size:14px">série ${esc(n.serie)}</span>` : ''} ${tagRec(n)}</h2><button class="btn peq" style="margin-left:auto" data-fechar>Fechar</button></div>
     <div class="card" style="border-left:4px solid ${cor}"><div style="font-weight:600;color:${cor}">${esc(n.mensagem || (n.dados ? 'XML recebido.' : 'Aguardando o XML completo.'))}</div>
       ${n.manifestacao ? `<div class="muted" style="font-size:12px;margin-top:4px">Manifestação na SEFAZ: ${MAN_REC[n.manifestacao]}</div>` : ''}</div>
@@ -16791,7 +16817,8 @@ async function verRecebida(id){
       ${linha('Fornecedor', esc(em.nome || n.emitente_nome || '—'))}${linha('CPF/CNPJ', docFmt(em.doc || n.emitente_doc || ''))}
       ${linha('Endereço', esc([em.logradouro, em.numero, em.bairro, [em.municipio, em.uf].filter(Boolean).join(' - ')].filter(Boolean).join(', ')))}
       ${linha('Emissão', n.data_emissao ? fmtData(n.data_emissao) : '')}${linha('Valor', R$(n.valor || 0))}${linha('Empresa', esc(n.empresa))}
-      ${linha('Natureza', esc(d.natureza || ''))}${linha('Protocolo', esc(d.protocolo || ''))}${linha('Chave de acesso', esc(n.chave))}</div></div>
+      ${linha('Natureza', esc(d.natureza || ''))}${linha('Protocolo', esc(d.protocolo || ''))}${linha('Chave de acesso', esc(n.chave))}
+      ${linha('Pagamento na nota', esc(pagTxt))}${(d.pedidos || []).length ? linha('Pedido de compra citado', `${esc(d.pedidos.join(', '))} <span id="rvOcCit"></span>`) : ''}</div></div>
     ${n.tipo === 'nfe' && its.length ? `<div class="card"><h2 style="font-size:15px">Produtos</h2><div style="overflow:auto"><table class="reg"><thead><tr><th>Código</th><th>Descrição</th><th>NCM</th><th>CFOP</th><th style="text-align:right">Qtd</th><th style="text-align:right">Unitário</th><th style="text-align:right">Total</th></tr></thead><tbody>
       ${its.map(i => `<tr><td>${esc(i.codigo || '')}</td><td>${esc(i.descricao || '')}${entrou.has(i.codigo) ? ' <span class="tag ok">no estoque</span>' : naoEntra(i.codigo) ? ' <span class="tag inat">não entra no estoque</span>' : ''}</td><td>${esc(i.ncm || '')}</td><td>${esc(i.cfop || '')}</td><td style="text-align:right;white-space:nowrap">${esc(String(i.quantidade ?? '').replace('.', ','))} ${esc(i.unidade || '')}</td>
         <td style="text-align:right">${R$(i.valor_unitario || 0)}</td><td style="text-align:right">${R$(i.valor || 0)}</td></tr>`).join('')}</tbody>
@@ -16809,6 +16836,7 @@ async function verRecebida(id){
     ${dups.length || tits.length ? `<div class="card"><h2 style="font-size:15px">Parcelas e contas a pagar</h2>
       ${dups.length ? `<div class="muted" style="font-size:12px;margin-bottom:6px">Na nota: ${dups.map(x => `${esc(x.numero || '')} · ${x.vencimento ? dataBR(x.vencimento) : '—'} · ${R$(x.valor || 0)}`).join(' &nbsp;|&nbsp; ')}</div>` : ''}
       ${tits.length ? `<table class="reg"><tbody>${tits.map(x => `<tr><td>${dataBR(x.vencimento)}</td><td>${esc(x.descricao || '')}</td><td style="text-align:right">${R$(x.valor)}</td><td>${x.situacao === 'aberto' ? '<span class="tag">em aberto</span>' : x.situacao === 'pago' ? '<span class="tag ok">paga</span>' : '<span class="tag inat">cancelada</span>'}</td></tr>`).join('')}</tbody></table>` : '<p class="muted" style="font-size:13px">Nenhuma conta a pagar lançada para esta nota.</p>'}</div>` : ''}
+    ${cartas.length ? `<div class="card"><h2 style="font-size:15px">Cartas de correção do fornecedor</h2>${cartas.map(c => `<div style="font-size:13px;margin:4px 0"><b>nº ${esc(c.seq || '')}</b>${c.data ? ' · ' + fmtData(c.data) : ''}: ${esc(c.texto || '')}</div>`).join('')}</div>` : ''}
     ${d.info ? `<div class="card"><h2 style="font-size:15px">Informações complementares</h2><div style="white-space:pre-wrap;font-size:13px">${esc(d.info)}</div></div>` : ''}
     <div class="rodape">
       ${n.dados ? '<button class="btn" id="rvXml">Baixar XML</button>' : ''}
@@ -16822,16 +16850,25 @@ async function verRecebida(id){
     const m = {}; (a.data || []).forEach(x => m[x.chave] = `NF-e ${x.numero || ''} recebida de ${x.emitente_nome || '—'}`); (b.data || []).forEach(x => m[x.chave] = `NF-e ${x.numero || ''} emitida para ${x.tomador_nome || '—'}`);
     if($('#rvNfes')) $('#rvNfes').innerHTML = d.nfes.map(c => m[c] ? `<div>${esc(m[c])}</div>` : `<div class="muted">${esc(c)} <span style="font-size:11px">(ainda não está no ERP)</span></div>`).join('');
   }
+  if((d.pedidos || []).length && $('#rvOcCit')){   // a OC do ERP que o fornecedor citou (só mostra; quem liga a nota à OC é o "Conferir recebimento")
+    const nums = [...new Set(d.pedidos.flatMap(p => (String(p).match(/\d+/g) || []).map(Number)).filter(x => x > 0 && x < 1e9))];
+    const o = nums.length ? await sb.from('compras_ordens').select('numero,fornecedor_id,fornecedor_nome,situacao,empresa').in('numero', nums) : { data: [] };
+    const oc = (o.data || []).filter(x => x.empresa === n.empresa);
+    if($('#rvOcCit')) $('#rvOcCit').innerHTML = oc.map(x => n.fornecedor_id && x.fornecedor_id !== n.fornecedor_id
+        ? `<span class="muted" style="font-size:11px">(a OC ${x.numero} do ERP é de outro fornecedor: ${esc(x.fornecedor_nome || '')})</span>`
+        : `<span class="tag${n.fornecedor_id ? ' ok' : ''}">OC ${x.numero} no ERP · ${esc(x.fornecedor_nome || '')} · ${esc(x.situacao || '')}</span>`).join(' ')
+      || '<span class="muted" style="font-size:11px">(nenhuma OC do ERP com esse número)</span>';
+  }
   if(n.tipo === 'nfe' && its.length) $('#folha').style.width = 'min(860px,100%)';
   const depois = () => { verRecebida(id); if(ST.aba === 'fn_recebidas') telaRecebidas(); atualizaSino(); };
-  if($('#rvLancar')) $('#rvLancar').onclick = async () => { if(!await naoCompra('Lançar no a pagar')) return; const x = await sb.rpc('fiscal_lancar_recebida', { p_id: id }); if(x.error) return aviso('Não foi possível lançar', esc(erroBanco(x.error))); toast(x.data.mensagem || 'Lançada.'); depois(); };
+  if($('#rvLancar')) $('#rvLancar').onclick = async () => { if(!await confirmaLancar()) return; const x = await sb.rpc('fiscal_lancar_recebida', { p_id: id }); if(x.error) return aviso('Não foi possível lançar', esc(erroBanco(x.error))); toast(x.data.mensagem || 'Lançada.'); depois(); };
   if($('#rvIgnorar')) $('#rvIgnorar').onclick = async () => { const mot = await pedirTexto('Ignorar a nota', 'Ela fica na lista como ignorada e não vai para o “a pagar”. Motivo (opcional):', ''); if(mot === null) return;
     const x = await sb.rpc('fiscal_ignorar_recebida', { p_id: id, p_motivo: mot }); if(x.error) return aviso('Erro', esc(erroBanco(x.error))); depois(); };
   if($('#rvReabrir')) $('#rvReabrir').onclick = async () => { const x = await sb.rpc('fiscal_reabrir_recebida', { p_id: id }); if(x.error) return aviso('Erro', esc(erroBanco(x.error))); depois(); };
   if($('#rvXml')) $('#rvXml').onclick = async () => { const x = await sb.from('notas_recebidas_xml').select('xml').eq('nota_id', id).single(); if(x.error || !x.data) return aviso('XML', 'O XML não foi encontrado.');
     const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([x.data.xml], { type:'application/xml' })); a.download = `${n.chave}.xml`; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500); };
   if($('#rvConferir')) $('#rvConferir').onclick = () => conferirRecebimento(n.id, n.ordem_id || null);
-  if($('#rvEstoque')) $('#rvEstoque').onclick = async () => { if(await naoCompra('Dar entrada no estoque')) formEstoqueRecebida(n, pend); };
+  if($('#rvEstoque')) $('#rvEstoque').onclick = async () => { if(await confirmaEstoque()) formEstoqueRecebida(n, pend); };
   if($('#rvManif')) $('#rvManif').onclick = async () => {
     const tipo = await modal('Manifestar na SEFAZ', `Diga à SEFAZ o que aconteceu com a ${TIPO_NF[n.tipo]} ${esc(n.numero || '')} de ${esc(n.emitente_nome || '')}.<br><br>
       <b>Confirmar operação</b>: a compra aconteceu e a mercadoria chegou.<br><b>Desconhecer</b>: a empresa não fez esta compra (nota indevida).<br><b>Não realizada</b>: a compra foi combinada mas não aconteceu (ex.: mercadoria devolvida no ato).<br><br>
@@ -16895,25 +16932,28 @@ Object.assign(TELAS, { fn_recebidas: telaRecebidas });
 async function importarXmlRecebidas(){
   const ok = await new Promise(res => {
     $('#mTit').textContent = 'Importar XML de notas recebidas';
-    $('#mTxt').innerHTML = `<p style="margin-top:0">Escolha um ou mais arquivos <b>.xml</b> de NF-e, NFS-e (padrão nacional) ou CT-e (frete) emitidos <b>para a EQP ou a Equiper</b> — do e-mail do fornecedor ou exportados do CIGAM.</p>
+    $('#mTxt').innerHTML = `<p style="margin-top:0">Escolha um ou mais arquivos <b>.xml</b> de NF-e, NFS-e (padrão nacional) ou CT-e (frete) emitidos <b>para a EQP ou a Equiper</b> — do e-mail do fornecedor ou exportados do CIGAM.
+      Também entra o XML de <b>cancelamento</b> ou de <b>carta de correção</b> de uma nota que já está no ERP.</p>
       <input type="file" id="ixArq" accept=".xml,text/xml,application/xml" multiple>
       <label style="display:flex;gap:6px;align-items:center;margin-top:10px"><input type="checkbox" id="ixLanc" checked style="width:auto"> lançar já (cadastra o fornecedor e cria as contas em Lançamentos)</label>
-      <p class="muted" style="font-size:12px">A nota passa pelo mesmo caminho da busca automática. Nota que já está no ERP não entra de novo. <b>No ERP de verdade</b>, nota que já foi lançada no CIGAM deve entrar <b>sem</b> "lançar já", para não duplicar os lançamentos.</p>`;
+      <p class="muted" style="font-size:12px">A nota passa pelo mesmo caminho da busca automática: com "lançar já", entram sozinhas as compras com parcelas, boleto ou depósito; as outras (paga na hora, sem pagamento, combustível, remessa, conserto…) ficam <b>Para conferir</b>, com o motivo.
+      Nota que já está no ERP não entra de novo. <b>No ERP de verdade</b>, nota que já foi lançada no CIGAM deve entrar <b>sem</b> "lançar já", para não duplicar os lançamentos.</p>`;
     const bt = $('#mBtns'); bt.innerHTML = '';
     [['Cancelar', false, ''], ['Importar', true, 'pri']].forEach(([r, v, c]) => { const e = document.createElement('button'); e.className = 'btn ' + c; e.textContent = r;
       e.onclick = () => { const d = v ? { arqs: [...$('#ixArq').files], lancar: $('#ixLanc').checked } : null; if(v && !d.arqs.length) return; $('#modal').classList.add('hidden'); res(d); }; bt.appendChild(e); });
     $('#modal').classList.remove('hidden');
   });
   if(!ok) return;
-  const res = [];
-  for(const [i, f] of ok.arqs.entries()){
-    $('#recProg').textContent = `Importando ${i + 1} de ${ok.arqs.length}…`;
-    let txt = await f.text(); if(/encoding=["']ISO-8859-1|windows-1252/i.test(txt.slice(0, 200))) txt = new TextDecoder('windows-1252').decode(await f.arrayBuffer());
+  const res = [], arqs = [];
+  for(const f of ok.arqs){ let txt = await f.text(); if(/encoding=["']ISO-8859-1|windows-1252/i.test(txt.slice(0, 200))) txt = new TextDecoder('windows-1252').decode(await f.arrayBuffer()); arqs.push({ f, txt, ev: /<(\w+:)?infEvento[\s>]/.test(txt) }); }
+  arqs.sort((a, b) => a.ev - b.ev);   // cancelamento e carta de correção depois das notas escolhidas junto
+  for(const [i, { f, txt }] of arqs.entries()){
+    $('#recProg').textContent = `Importando ${i + 1} de ${arqs.length}…`;
     const r = await sb.rpc('fiscal_importar_xml', { p_xml: txt, p_lancar: ok.lancar });
     res.push({ arq: f.name, erro: r.error ? erroBanco(r.error) : null, d: r.data || {} });
   }
   $('#recProg').textContent = '';
-  const ACAO = { nova:'entrou', completada:'XML completado', ja_existia:'já estava no ERP' };
+  const ACAO = { nova:'entrou', completada:'XML completado', ja_existia:'já estava no ERP', cancelada:'cancelamento aplicado', carta_correcao:'carta de correção guardada', evento_ignorado:'evento sem efeito no ERP' };
   await aviso('Importação de XML', `<table class="reg" style="font-size:13px"><thead><tr><th>Arquivo</th><th>Nota</th><th>Resultado</th></tr></thead><tbody>${res.map(x => x.erro
       ? `<tr><td>${esc(x.arq)}</td><td>—</td><td style="color:var(--verm)">${esc(x.erro)}</td></tr>`
       : `<tr><td>${esc(x.arq)}</td><td>${TIPO_NF[x.d.tipo] || 'NF-e'} ${esc(x.d.numero || '')} · ${esc(x.d.emitente || '')}<br><span class="muted">${x.d.empresa} · ${R$(x.d.valor || 0)}</span></td>
