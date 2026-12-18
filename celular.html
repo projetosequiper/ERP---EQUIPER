@@ -9,7 +9,8 @@
 <!-- Frente Monitoramento (18/12/2026, pedido do Júlio): página que o técnico abre no celular da empresa para
      instalar e configurar o Traccar Client. O link leva o identificador do celular depois do "#"
      (celular.html#id=eqp-…&n=Nome): o que vem depois do "#" não sai do celular (não vai para o GitHub).
-     O botão do passo 2 usa o link de configuração do próprio Traccar Client (org.traccar.client://…),
+     O botão do passo 2 usa o link de configuração do próprio Traccar Client: no Android, "intent://config?…#Intent;scheme=org.traccar.client;…"
+     (18/12: o "org.traccar.client://…" direto não abriu o app no Xiaomi do Ricardo; o fórum do Traccar indica o intent://),
      lido no código do app (configuration_service.dart, preferences.dart). Se não abrir, a página
      mostra os dados para configurar à mão. Sem nada de fora (sem CDN, sem fonte externa). -->
 <style>
@@ -70,9 +71,11 @@ footer{text-align:center;color:var(--txt2);font-size:15px;margin-top:22px}
       <li>Toque no botão vermelho abaixo. O app <b>Traccar Client</b> vai abrir sozinho.</li>
       <li>Se o celular perguntar se pode abrir o Traccar Client, toque em <b>Abrir</b> (ou <b>Continuar</b>).</li>
       <li>No app, vai aparecer: <b>Aplicar nova configuração?</b> Toque em <b>OK</b>.</li>
+      <li><b>Confira:</b> no app, embaixo de <b>Identificador do dispositivo</b>, tem que aparecer <b id="idConf">o seu código</b>.
+        Se continuar aparecendo só números, a configuração não entrou: use <b>Configurar à mão</b>, no fim da página.</li>
     </ol>
     <a class="btn pri" id="btConfig" href="#">Configurar o Traccar Client</a>
-    <p class="muted">Não abriu o app ou não apareceu a pergunta? Use <a href="#" id="irManual">Configurar à mão</a>, no fim da página.</p>
+    <p class="muted">Não abriu o app, abriu a Play Store ou não apareceu a pergunta? Se a Play Store mostrar <b>Atualizar</b>, atualize e toque no botão de novo. Se ainda assim não der, use <a href="#" id="irManual">Configurar à mão</a>.</p>
   </div>
 
   <div class="card">
@@ -154,7 +157,13 @@ footer{text-align:center;color:var(--txt2);font-size:15px;margin-top:22px}
       url: SERVIDOR, id: id, accuracy: 'high', distance: '0', interval: '300', angle: '0',
       buffer: 'true', wakelock: 'true', stop_detection: 'false'
     });
-    bt.href = 'org.traccar.client://config?' + p.toString();
+    var cfg = 'config?' + p.toString();
+    // Android (Chrome): link "intent://" com o pacote do app; se o celular não souber abrir, vai para a Play Store
+    bt.href = /Android/i.test(navigator.userAgent)
+      ? 'intent://' + cfg + '#Intent;scheme=org.traccar.client;package=org.traccar.client;S.browser_fallback_url=' +
+        encodeURIComponent('https://play.google.com/store/apps/details?id=org.traccar.client') + ';end'
+      : 'org.traccar.client://' + cfg;
+    document.getElementById('idConf').textContent = id;
     document.getElementById('vId').textContent = id;
     document.getElementById('vUrl').textContent = SERVIDOR;
   } else {
