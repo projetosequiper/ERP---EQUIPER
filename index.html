@@ -6040,7 +6040,7 @@ Object.assign(TELAS, { es_series: telaSeriesEstoque });
 /* ================== Financeiro único (script 12) ==================
    A receber (projetos + pedidos + OS + avulsos) · A pagar · Faturamento por CNPJ */
 
-const SIT_REC = { nao_liberado:['Não liberado','#999'], a_cobrar:['A cobrar','#d0151b'], enviado:['Cobrança enviada','#1d4ed8'], agendado:['Pagamento combinado','#7c3aed'], recebido:['Recebido','#1f8a4c'], cancelado:['Cancelado','#999'] };
+const SIT_REC = { nao_liberado:['Não liberado','#999'], a_cobrar:['A cobrar','#d0151b'], enviado:['Cobrança enviada','#1d4ed8'], agendado:['Pagamento combinado','#7c3aed'], recebido:['Recebido','#1f8a4c'], cancelado:['Cancelado','#999'], conferir:['CIGAM · conferir','#b45309'] };   /* conferir: script 180 */
 const ORIG_REC = { projeto:'Projeto', pedido:'Pedido', os:'OS', contrato:'Preventiva', avulso:'Avulso' };
 const tagSit = s => `<span class="tag" style="margin:0;white-space:nowrap;background:${SIT_REC[s]?.[1]}1a;color:${SIT_REC[s]?.[1]}">${SIT_REC[s]?.[0]||s}</span>`;
 ST.rec = { emp:'', sit:'abertos', orig:'' };
@@ -6051,7 +6051,7 @@ async function telaReceber(){
   if(r.error) return aviso('Erro ao carregar', esc(erroBanco(r.error)));
   const nfs = typeof notasPorOrigem === 'function' ? await notasPorOrigem().catch(() => ({})) : {};
   const f = ST.rec, hoje = hojeISO(), mes = hoje.slice(0,7), todos = (r.data || []).filter(x => x.situacao !== 'cancelado');
-  const filtroSit = { abertos: x => x.situacao !== 'recebido', a_cobrar: x => x.situacao === 'a_cobrar', enviado: x => ['enviado','agendado'].includes(x.situacao), vencidos: x => x.situacao !== 'recebido' && x.situacao !== 'nao_liberado' && x.vencimento && x.vencimento < hoje, recebidos: x => x.situacao === 'recebido', todos: () => true };
+  const filtroSit = { abertos: x => x.situacao !== 'recebido' && x.situacao !== 'conferir', a_cobrar: x => x.situacao === 'a_cobrar', enviado: x => ['enviado','agendado'].includes(x.situacao), vencidos: x => x.situacao !== 'recebido' && x.situacao !== 'nao_liberado' && x.situacao !== 'conferir' && x.vencimento && x.vencimento < hoje, conferir: x => x.situacao === 'conferir', recebidos: x => x.situacao === 'recebido', todos: () => true };
   const l = todos.filter(x => (!f.emp || (f.emp === '-' ? !x.empresa : x.empresa === f.emp)) && (!f.orig || x.origem === f.orig) && filtroSit[f.sit](x) && (!ST.busca || norm(x.obra + ' ' + x.descricao + ' ' + (x.cliente || '')).temTudo(ST.busca)))
     .sort((a, b) => f.sit === 'recebidos' ? String(b.recebido_em).localeCompare(String(a.recebido_em)) : String(a.agendado_para || a.vencimento || '9999').localeCompare(String(b.agendado_para || b.vencimento || '9999')));
   const soma = fn => todos.filter(x => !f.emp || x.empresa === f.emp).filter(fn).reduce((s, x) => s + Number(x.valor), 0);
@@ -6065,7 +6065,7 @@ async function telaReceber(){
       <button class="btn pri" id="btnNovo">+ Valor avulso</button></div>
     <div class="barra" style="margin-top:-4px">
       <select id="rEmp" style="max-width:170px"><option value="">EQP + Equiper</option><option ${f.emp==='EQP'?'selected':''}>EQP</option><option ${f.emp==='Equiper'?'selected':''}>Equiper</option><option value="-" ${f.emp==='-'?'selected':''}>Sem empresa definida</option></select>
-      <select id="rSit" style="max-width:200px">${[['abertos','Em aberto'],['a_cobrar','A cobrar'],['enviado','Cobrados, aguardando'],['vencidos','Vencidos'],['recebidos','Recebidos'],['todos','Todos']].map(([k,r]) => `<option value="${k}" ${f.sit===k?'selected':''}>${r}</option>`).join('')}</select>
+      <select id="rSit" style="max-width:200px">${[['abertos','Em aberto'],['a_cobrar','A cobrar'],['enviado','Cobrados, aguardando'],['vencidos','Vencidos'],['conferir','CIGAM a conferir'],['recebidos','Recebidos'],['todos','Todos']].map(([k,r]) => `<option value="${k}" ${f.sit===k?'selected':''}>${r}</option>`).join('')}</select>
       <select id="rOrig" style="max-width:170px"><option value="">Todas as origens</option>${Object.entries(ORIG_REC).map(([k,r]) => `<option value="${k}" ${f.orig===k?'selected':''}>${r}</option>`).join('')}</select></div>
     <div style="overflow:auto"><table class="reg"><thead><tr><th>Vencimento</th><th>Obra · cliente</th><th>Descrição</th><th>Empresa</th><th style="text-align:right">Valor</th><th>Situação</th><th></th></tr></thead><tbody>
     ${l.map(x => `<tr data-sel="${x.origem}|${x.id}|${x.situacao==='recebido'?0:1}"><td style="${x.situacao!=='recebido'&&x.situacao!=='nao_liberado'&&x.vencimento&&x.vencimento<hoje?'color:var(--verm);font-weight:600':''}">${x.situacao==='recebido'?'✓ '+dataBR(x.recebido_em):x.agendado_para?'📅 '+dataBR(x.agendado_para):dataBR(x.vencimento)||'—'}</td>
@@ -6081,10 +6081,12 @@ async function telaReceber(){
 function acoesReceber(x){
   if(x.situacao === 'recebido') return '';
   const b = (a, r) => `<button class="btn peq" data-rec="${x.id}" data-acao="${a}">${r}</button>`;
+  if(x.situacao === 'conferir') return b('cig_pago', 'Já pago') + b('cig_cobrar', 'Cobrar');      // conta do CIGAM a conferir (script 180)
   return (x.situacao === 'nao_liberado' ? b('cobrar','Liberar') : x.situacao === 'a_cobrar' ? b('enviar','Cobrança enviada') : '') + (['enviado','agendado'].includes(x.situacao) ? b('agendar','Data combinada') : '') + b('receber','Recebido') + (x.origem !== 'pedido' && x.origem !== 'projeto' ? b('editar','✎') : '');
 }
 async function mudarReceber(x, acao){
   if(acao === 'editar') return formAvulso(x.id);
+  if(acao === 'cig_pago' || acao === 'cig_cobrar') return conferirCigam([x], acao === 'cig_pago' ? 'pago' : 'cobrar', () => telaReceber());
   if(acao === 'receber' && typeof baixarTitulo === 'function' && x.lancamento !== undefined){ await carregaFin(); if(temFin()) return baixarTitulo(x.origem, x, () => telaReceber()); }
   let data = null;
   if(acao === 'receber' || acao === 'agendar'){
@@ -6107,6 +6109,35 @@ async function mudarReceber(x, acao){
     }
     toast('Atualizado.'); telaReceber();
   }catch(e){}
+}
+/* script 180: conta do CIGAM a conferir. No CIGAM a conta a receber nunca é baixada (o pagamento entra como Entrada), então a
+   Eliane confirma: "Já pago" (fica recebida, SEM lançar no caixa do ERP — o dinheiro entrou no caixa do CIGAM) ou "Cobrar" (volta
+   para a lista normal). "Voltar" desfaz. ts = títulos { id, valor, vencimento, descricao }. */
+async function conferirCigam(ts, acao, depois){
+  const tot = ts.reduce((s, x) => s + Number(x.valor || 0), 0), um = ts.length === 1;
+  let data = null;
+  if(acao === 'pago'){
+    data = await new Promise(ok => { $('#mTit').textContent = um ? 'Já pago (entrou no CIGAM)' : `Marcar ${ts.length} contas como já pagas`;
+      $('#mTxt').innerHTML = (um ? `${esc(ts[0].descricao || '')} · <b>${R$(tot)}</b>` : `<b>${R$(tot)}</b> no total`) +
+        `<p class="muted" style="font-size:13px;margin:8px 0 4px">Fica como recebida, sem lançar no caixa do ERP (o dinheiro já entrou no CIGAM).</p>` +
+        `<label class="campo">Data do pagamento ${um ? '' : '(em branco: o vencimento de cada uma)'}<input id="mData" type="date" value="${um ? (ts[0].vencimento || hojeISO()) : ''}"></label>`;
+      const bt = $('#mBtns'); bt.innerHTML = ''; [['Cancelar', 0, ''], ['Confirmar', 1, 'pri']].forEach(([r, v, c]) => { const e = document.createElement('button'); e.className = 'btn ' + c; e.textContent = r;
+        e.onclick = () => { const d = $('#mData').value; $('#modal').classList.add('hidden'); ok(v ? { d } : null); }; bt.appendChild(e); });
+      $('#modal').classList.remove('hidden'); });
+    if(!data) return false;
+    data = data.d || null;
+  } else if(!um && acao !== 'voltar'){
+    const ok = await new Promise(res => { $('#mTit').textContent = `Cobrar ${ts.length} contas`; $('#mTxt').innerHTML = `<b>${R$(tot)}</b> vão para a lista de cobrança.`;
+      const bt = $('#mBtns'); bt.innerHTML = ''; [['Cancelar', 0, ''], ['Confirmar', 1, 'pri']].forEach(([r, v, c]) => { const e = document.createElement('button'); e.className = 'btn ' + c; e.textContent = r;
+        e.onclick = () => { $('#modal').classList.add('hidden'); res(!!v); }; bt.appendChild(e); });
+      $('#modal').classList.remove('hidden'); });
+    if(!ok) return false;
+  }
+  const r = await sb.rpc('fin_conferir_cigam', { p_ids: ts.map(x => x.id), p_acao: acao, p_data: data });
+  if(r.error){ aviso('Não foi possível alterar', esc(erroBanco(r.error))); return false; }
+  toast(acao === 'pago' ? `${r.data} marcada(s) como já paga(s).` : acao === 'cobrar' ? `${r.data} foi(ram) para a cobrança.` : `${r.data} voltou(aram) para conferir.`);
+  if(depois) await depois(r.data);
+  return r.data;
 }
 async function formAvulso(id){
   let T = { origem:'avulso', situacao:'a_cobrar', vencimento: hojeISO() };
@@ -6467,7 +6498,7 @@ async function telaPosicao(){
   const r = await sb.from('receber_geral').select('pagador_id,valor,situacao,vencimento');
   if(r.error) return $('#posLista').innerHTML = `<div class="vazio">${esc(erroBanco(r.error))}</div>`;
   const ag = {}, hoje = hojeISO();
-  (r.data || []).filter(x => x.pagador_id && x.situacao !== 'cancelado').forEach(x => { const a = ag[x.pagador_id] ||= { aberto:0, vencido:0, n:0 }; a.n++; if(x.situacao !== 'recebido'){ a.aberto += Number(x.valor); if(x.situacao !== 'nao_liberado' && x.vencimento && x.vencimento < hoje) a.vencido += Number(x.valor); } });
+  (r.data || []).filter(x => x.pagador_id && x.situacao !== 'cancelado' && x.situacao !== 'conferir').forEach(x => { const a = ag[x.pagador_id] ||= { aberto:0, vencido:0, n:0 }; a.n++; if(x.situacao !== 'recebido'){ a.aberto += Number(x.valor); if(x.situacao !== 'nao_liberado' && x.vencimento && x.vencimento < hoje) a.vencido += Number(x.valor); } });
   const l = Object.entries(ag).map(([id, a]) => ({ id, nome: pessoa(id)?.nome || '—', ...a })).filter(x => !ST.busca || norm(x.nome).temTudo(ST.busca)).sort((a, b) => b.vencido - a.vencido || b.aberto - a.aberto || a.nome.localeCompare(b.nome));
   $('#posLista').innerHTML = `<table class="reg"><thead><tr><th>Cliente</th><th style="text-align:right">Em aberto</th><th style="text-align:right">Vencido</th><th>Lançamentos</th></tr></thead><tbody>
     ${l.slice(0, 300).map(x => `<tr data-pp="${x.id}" style="cursor:pointer"><td><b>${esc(x.nome)}</b></td><td style="text-align:right">${R$(x.aberto)}</td><td style="text-align:right;${x.vencido ? 'color:var(--verm);font-weight:600' : ''}">${R$(x.vencido)}</td><td>${x.n}</td></tr>`).join('') || '<tr><td colspan="4" class="vazio">Nenhum cliente.</td></tr>'}</tbody></table>`;
@@ -7234,19 +7265,19 @@ async function quadroSaldosBancos(){
 /* ================== Contas a receber único (script 68) ==================
    Uma tela só para projetos, obras/pedidos, OS, manutenções e preventivas (docs/analise_financeiro_apps.md).
    Abas: Precisa de você · Por cliente · Lista (a tabela de sempre, com lote, boleto e renegociação) ·
-         Previsão e calendário · Recebido por mês.
+         Previsão e calendário · Recebido por mês · Conferir CIGAM (script 180, só quando há conta do CIGAM a conferir).
    Toda parcela, de qualquer origem, tem os mesmos botões: Liberar · Cobrança enviada · Data combinada · Recebido · Nota.
    Este módulo vem depois do 30 e do 33 (que montam e embrulham a telaReceber): a aba "Lista" é a tela deles. */
 (function(){
   const lista0 = window.telaReceber;
   if(typeof lista0 !== 'function') return;
   const ABAS = [['precisa', 'Precisa de você'], ['clientes', 'Por cliente'], ['lista', 'Lista'], ['previsao', 'Previsão e calendário'], ['recebido', 'Recebido por mês']];
-  const RU = { dados: [], nfs: {} };
+  const RU = { dados: [], nfs: {}, conf: [], ent: new Map(), entOk: false, ultimo: null };
   // script 70: os títulos dos aplicativos (visão receber_apps) entram com a mesma origem dos do ERP; "Manutenção" só existe no app de Serviços
   const ORIG = Object.assign({}, ORIG_REC, { pedido: 'Obra/Pedido', manut: 'Manutenção' });
   const ORIG_APP = { app_obra: 'pedido', app_manut: 'manut', app_os: 'os', app_prev: 'contrato', app_projeto: 'projeto' };
   const FONTE = { servicos: 'app de Serviços', projetos: 'app de Projetos' };
-  Object.assign(ST.rec, { fonte: '', aba: 'precisa', alerta: '', cliSit: 'saldo', cliAberto: '', prevPer: 'mes', prevRef: '', prevAntes: true, recMes: '' });
+  Object.assign(ST.rec, { fonte: '', aba: 'precisa', alerta: '', cliSit: 'saldo', cliAberto: '', prevPer: 'mes', prevRef: '', prevAntes: true, recMes: '', confSit: 'todos', confAberto: '' });
 
   if(!document.getElementById('ruCss')){ const st = document.createElement('style'); st.id = 'ruCss'; st.textContent = `
     .ruAbas{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px}
@@ -7309,8 +7340,9 @@ async function quadroSaldosBancos(){
     ['semligacao', '#6e6e73', 'Cliente do aplicativo sem ligação com o cadastro', 'ligue em Administração → Vínculos para juntar com o cadastro de empresas', x => aberto(x) && x.app && !x.pessoa_id]
   ];
 
-  function abasHtml(){ const h = hoje(), n = filtrados().filter(x => ALERTAS.slice(0, 5).some(a => a[4](x, h))).length;
-    return `<div class="ruAbas">${ABAS.map(([k, r]) => `<button data-ruaba="${k}" class="${ST.rec.aba === k ? 'ativo' : ''}">${r}${k === 'precisa' && n ? `<span class="n">${n}</span>` : ''}</button>`).join('')}</div>`; }
+  function abasHtml(){ const h = hoje(), n = filtrados().filter(x => ALERTAS.slice(0, 5).some(a => a[4](x, h))).length, nc = RU.conf.length;
+    const abas = ABAS.concat(nc ? [['conferir', 'Conferir CIGAM']] : []);
+    return `<div class="ruAbas">${abas.map(([k, r]) => `<button data-ruaba="${k}" class="${ST.rec.aba === k ? 'ativo' : ''}">${r}${k === 'precisa' && n ? `<span class="n">${n}</span>` : k === 'conferir' ? `<span class="n">${nc}</span>` : ''}</button>`).join('')}</div>`; }
   function ligaAbas(){ document.querySelectorAll('[data-ruaba]').forEach(b => b.onclick = () => { ST.rec.aba = b.dataset.ruaba; window.telaReceber(); }); }
   function filtrosHtml(extra){ const f = ST.rec;
     return `<div class="barra ruF"><input type="search" id="ruBusca" placeholder="Buscar cliente, obra, pedido…" value="${esc(ST.busca || '')}">
@@ -7370,7 +7402,7 @@ async function quadroSaldosBancos(){
         <div class="kpi"><span class="muted">Recebido hoje</span><b style="color:var(--verde)">${R$(rec(h))}</b></div>
         <div class="kpi"><span class="muted">Recebido no mês</span><b style="color:var(--verde)">${R$(rec(mes))}</b></div>
         <div class="kpi v"><span class="muted">Em aberto já liberado</span><b>${R$(soma(l.filter(cobravel)))}</b></div></div>
-      <div class="card"><h2>Precisa de você <span class="muted" style="font-weight:400">· só o que pede uma ação, de todas as origens</span></h2>${filtrosHtml()}
+      ${avisoConferir()}<div class="card"><h2>Precisa de você <span class="muted" style="font-weight:400">· só o que pede uma ação, de todas as origens</span></h2>${filtrosHtml()}
       ${grupos.length ? `<div class="ruAl">${grupos.map(g => `<button data-rual="${g.k}" class="${f.alerta === g.k ? 'ativo' : ''}" style="border-left-color:${g.cor}"><b class="q" style="color:${g.cor}">${g.l.length}</b><div><span>${g.t}</span><small>${R$(soma(g.l))} · ${g.sub}</small></div></button>`).join('')}</div>` : '<p class="vazio">Nada pendente. 👏</p>'}
       ${sel ? `<h3 style="margin:16px 0 6px">${sel.t} <span class="muted" style="font-weight:400">· ${sel.l.length} · ${R$(soma(sel.l))}</span></h3>${tabela(sel.l.slice().sort(ordData), true)}` : grupos.length ? '<p class="muted" style="margin-top:12px;font-size:13px">Toque num aviso para ver os títulos e resolver ali mesmo.</p>' : ''}</div>`; }
 
@@ -7453,8 +7485,75 @@ async function quadroSaldosBancos(){
           <div style="width:100%;max-width:44px;height:${Math.round(tot[i] / mx * 92)}px;min-height:2px;border-radius:6px 6px 0 0;background:${m === mes ? 'var(--verm,#d0151b)' : '#c9c9cf'}"></div><small class="muted" style="font-size:10px">${m.slice(5)}/${m.slice(2, 4)}</small></div>`).join('')}</div>
       ${[...porCli.entries()].sort((a, b) => a[0].localeCompare(b[0], 'pt')).map(([n, ts]) => `<div class="ruGrp">${esc(n)} <span class="muted" style="font-weight:400">· ${R$(soma(ts))}</span></div>${tabela(ts, false)}`).join('') || '<p class="vazio">Nada recebido neste mês.</p>'}</div>`; }
 
+  /* ---------- Conferir CIGAM (script 180) ----------
+     No CIGAM a conta a receber nunca é baixada: o pagamento entra como Entrada (Vale/Adiantamento). As notas vencidas do CIGAM sem
+     pagamento achado ficam aqui, FORA dos números das outras abas, até a Eliane conferir cliente a cliente. Ao lado: o que o cliente
+     pagou no CIGAM desde 01/01/2026 e as parcelas dele nos aplicativos. "Já pago" não lança no caixa do ERP. */
+  const SUG = { tudo: ['pagou em 2026 o total ou mais', '#1f8a4c'], parte: ['pagou parte em 2026', '#b45309'], nada: ['não pagou nada em 2026', '#d0151b'] };
+  const tagCor = (t, c) => `<span class="tag" style="background:${c}1a;color:${c}">${t}</span>`;
+  function avisoConferir(){ if(!RU.conf.length) return '';
+    return `<div class="card" style="border-left:4px solid #b45309;margin-bottom:14px;display:flex;gap:12px;align-items:center;flex-wrap:wrap">
+      <div style="flex:1;min-width:220px"><b>${RU.conf.length} conta${RU.conf.length === 1 ? '' : 's'} do CIGAM esperando conferência · ${R$(soma(RU.conf))}</b>
+      <div class="muted" style="font-size:13px">Notas vencidas do CIGAM sem pagamento achado. Ficam fora dos números desta tela até alguém conferir.</div></div>
+      <button class="btn pri" data-ruaba="conferir">Conferir</button></div>`; }
+  function clientesConferir(){ const f = ST.rec, b = norm(ST.busca || '');
+    const l = RU.conf.filter(x => (!f.emp || (f.emp === '-' ? !x.empresa : x.empresa === f.emp)) && (!b || norm(nomesCli(x) + ' ' + x.descricao).temTudo(b)));
+    const mapa = new Map(); for(const x of l){ const k = chaveCli(x); if(!mapa.has(k)) mapa.set(k, []); mapa.get(k).push(x); }
+    return [...mapa.entries()].map(([chave, ts]) => { const pid = ts[0].pagador_id, ent = RU.ent.get(pid) || [], deve = soma(ts), pago = soma(ent);
+      return { chave, pid, nome: nomeCli(ts[0]), razao: razaoCli(ts[0]), ts: ts.slice().sort(ordData), deve, pago, ent, apps: pid ? RU.dados.filter(x => x.app && x.pessoa_id === pid) : [],
+               sug: !RU.entOk ? '' : pago >= deve - 0.01 ? 'tudo' : pago > 0.004 ? 'parte' : 'nada' }; }); }
+  function abaConferir(){ const f = ST.rec, h = hoje(), todos = clientesConferir();
+    const fs = { todos: () => true, tudo: c => c.sug === 'tudo', parte: c => c.sug === 'parte', nada: c => c.sug === 'nada' };
+    const cs = todos.filter(fs[f.confSit] || fs.todos).sort((a, b) => b.deve - a.deve || a.nome.localeCompare(b.nome, 'pt'));
+    const kp = k => { const g = todos.filter(fs[k]); return `${g.length} cliente${g.length === 1 ? '' : 's'} · ${R$(soma(g.map(c => ({ valor: c.deve }))))}`; };
+    const linhaT = x => `<tr><td style="white-space:nowrap">${dataBR(x.vencimento) || '—'}</td><td>${esc(x.descricao)}${x.lancamento ? ' <span class="muted" style="font-size:11px">lanç. ' + x.lancamento + '</span>' : ''}</td><td>${x.empresa || ''}</td>
+      <td style="text-align:right;white-space:nowrap">${R$(x.valor)}</td><td style="white-space:nowrap">${pode ? `<button class="btn peq" data-cf="${x.id}" data-acao="pago">Já pago</button><button class="btn peq" data-cf="${x.id}" data-acao="cobrar">Cobrar</button>` : ''}</td></tr>`;
+    const pode = nivelTela('fn_receber') >= 3;
+    const det = c => `${pode ? `<div class="barra" style="margin:10px 0 4px"><button class="btn" data-cfall="${esc(c.chave)}" data-acao="pago">✓ Tudo já pago</button><button class="btn" data-cfall="${esc(c.chave)}" data-acao="cobrar">Cobrar tudo</button></div>` : ''}
+      <div class="ruGrp">Contas do CIGAM a conferir <span class="muted" style="font-weight:400">· ${c.ts.length} · ${R$(c.deve)}</span></div>
+      <div style="overflow:auto"><table class="reg"><thead><tr><th>Vencimento</th><th>Descrição</th><th>Empresa</th><th style="text-align:right">Valor</th><th></th></tr></thead><tbody>${c.ts.map(linhaT).join('')}</tbody></table></div>
+      <div class="ruGrp">Pagamentos no CIGAM desde 01/01/2026 <span class="muted" style="font-weight:400">· ${c.ent.length} · ${R$(c.pago)}</span></div>
+      ${c.ent.length ? `<div style="overflow:auto"><table class="reg"><thead><tr><th>Data</th><th>Histórico</th><th style="text-align:right">Valor</th></tr></thead><tbody>${c.ent.map(e => `<tr><td>${dataBR(e.data)}</td><td>${esc(e.historico || '')} <span class="muted" style="font-size:11px">lanç. ${e.lancamento}</span></td><td style="text-align:right">${R$(e.valor)}</td></tr>`).join('')}</tbody></table></div>` : `<p class="muted" style="font-size:13px">${RU.entOk ? 'Nenhuma entrada deste cliente no CIGAM em 2026.' : 'Não foi possível ler as entradas do CIGAM.'}</p>`}
+      ${c.apps.length ? `<div class="ruGrp">Parcelas nos aplicativos <span class="muted" style="font-weight:400">· recebido ${R$(soma(c.apps.filter(x => x.situacao === 'recebido')))} · em aberto ${R$(soma(c.apps.filter(x => x.situacao !== 'recebido')))}</span></div>
+        <div style="overflow:auto"><table class="reg"><thead><tr><th>Data</th><th>Parcela</th><th style="text-align:right">Valor</th><th>Situação</th></tr></thead><tbody>${c.apps.slice().sort(ordCli).map(x => `<tr><td>${x.situacao === 'recebido' ? '✓ ' + dataBR(x.recebido_em) : dataBR(dataDe(x)) || '—'}</td><td>${esc(x.descricao || x.parcela || '')} <span class="tag">${FONTE[x.app]}</span></td><td style="text-align:right">${R$(x.valor)}</td><td>${tagSit(x.situacao)}</td></tr>`).join('')}</tbody></table></div>` : ''}`;
+    return `${RU.ultimo ? `<div class="card" style="margin-bottom:12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span style="flex:1;min-width:200px">Última conferência: ${esc(RU.ultimo.txt)}</span>${pode ? '<button class="btn peq" id="cfDesf">Desfazer</button>' : ''}</div>` : ''}
+      <div class="kpis ruK" style="margin-bottom:14px"><div class="kpi v"><span class="muted">A conferir</span><b>${R$(soma(RU.conf))}</b><span class="muted" style="font-size:12px">${RU.conf.length} contas · ${todos.length} clientes</span></div>
+        <div class="kpi"><span class="muted">Pagaram em 2026 o total ou mais</span><b style="color:var(--verde);font-size:15px">${kp('tudo')}</b></div>
+        <div class="kpi"><span class="muted">Pagaram parte</span><b style="color:#b45309;font-size:15px">${kp('parte')}</b></div>
+        <div class="kpi"><span class="muted">Não pagaram nada em 2026</span><b style="color:var(--verm);font-size:15px">${kp('nada')}</b></div></div>
+      <div class="card"><h2>Conferir CIGAM <span class="muted" style="font-weight:400">· notas vencidas do CIGAM sem pagamento achado</span></h2>
+      <p class="muted" style="font-size:13px;margin:-4px 0 10px">No CIGAM a conta a receber nunca é baixada: o pagamento do cliente entra como Entrada. Compare as contas com o que o cliente pagou e marque
+        <b>Já pago</b> (fica recebida, sem lançar no caixa do ERP) ou <b>Cobrar</b> (vai para a lista de cobrança). Estas contas ficam fora dos números das outras abas até serem conferidas.</p>
+      ${filtrosHtml(`<select id="ruConfSit" style="max-width:240px">${[['todos', 'Todos os clientes'], ['tudo', 'Pagaram em 2026 o total ou mais'], ['parte', 'Pagaram parte'], ['nada', 'Não pagaram nada em 2026']].map(([k, r]) => `<option value="${k}" ${f.confSit === k ? 'selected' : ''}>${r}</option>`).join('')}</select>`)}
+      ${cs.slice(0, 150).map(c => { const ab = f.confAberto === c.chave;
+        return `<div class="ruCli"><div class="ruCliCab" data-cfcli="${esc(c.chave)}">
+          <div class="nm">${esc(c.nome)} ${c.sug ? tagCor(SUG[c.sug][0], SUG[c.sug][1]) : ''}${c.razao && norm(c.razao) !== norm(c.nome) ? `<div class="muted" style="font-weight:400;font-size:12px;white-space:normal">${esc(c.razao)}</div>` : ''}</div>
+          <div class="v"><small>A conferir · ${c.ts.length}</small><b>${R$(c.deve)}</b></div>
+          <div class="v"><small>Pagou no CIGAM em 2026</small><span style="color:var(--verde)">${R$(c.pago)}</span></div>
+          <div class="v"><small>Nos apps: recebido</small>${R$(soma(c.apps.filter(x => x.situacao === 'recebido')))}</div>
+          <div class="v px"><small>Mais antiga</small>${dataBR(c.ts[0].vencimento) || '—'}</div></div>
+          ${ab ? `<div class="ruCliDet">${det(c)}</div>` : ''}</div>`; }).join('') || '<p class="vazio">Nenhuma conta a conferir neste filtro.</p>'}
+      ${cs.length > 150 ? `<p class="muted">Mostrando 150 de ${cs.length} clientes. Use a busca.</p>` : ''}</div>`; }
+  async function acaoConferir(ts, acao, nome){
+    const n = await conferirCigam(ts, acao);
+    if(!n) return;
+    RU.ultimo = { ids: ts.map(x => x.id), txt: `${n} conta${n === 1 ? '' : 's'}${nome ? ' de ' + nome : ''} · ${R$(soma(ts))} · ${acao === 'pago' ? 'marcadas como já pagas' : 'foram para a cobrança'}` };
+    await window.telaReceber(); }
+  function ligaConferir(){ const f = ST.rec;
+    document.querySelectorAll('[data-cfcli]').forEach(b => b.onclick = () => { f.confAberto = f.confAberto === b.dataset.cfcli ? '' : b.dataset.cfcli; desenha(); });
+    if($('#ruConfSit')) $('#ruConfSit').onchange = e => { f.confSit = e.target.value; desenha(); };
+    document.querySelectorAll('[data-cf]').forEach(b => b.onclick = ev => { ev.stopPropagation(); const x = RU.conf.find(y => y.id === b.dataset.cf); if(x) acaoConferir([x], b.dataset.acao, nomeCli(x)); });
+    document.querySelectorAll('[data-cfall]').forEach(b => b.onclick = ev => { ev.stopPropagation(); const c = clientesConferir().find(y => y.chave === b.dataset.cfall); if(c) acaoConferir(c.ts, b.dataset.acao, c.nome); });
+    if($('#cfDesf')) $('#cfDesf').onclick = async () => { const u = RU.ultimo; if(!u) return;
+      const r = await sb.rpc('fin_conferir_cigam', { p_ids: u.ids, p_acao: 'voltar', p_data: null });
+      if(r.error) return aviso('Não foi possível desfazer', esc(erroBanco(r.error)));
+      toast(`${r.data} voltaram para conferir.`); RU.ultimo = null; await window.telaReceber(); };
+  }
+
   function desenha(){ const f = ST.rec;
-    $('#conteudo').innerHTML = abasHtml() + (f.aba === 'clientes' ? abaClientes() : f.aba === 'previsao' ? abaPrevisao() : f.aba === 'recebido' ? abaRecebido() : abaPrecisa());
+    if(f.aba === 'conferir' && !RU.conf.length) f.aba = 'precisa';
+    $('#conteudo').innerHTML = abasHtml() + (f.aba === 'clientes' ? abaClientes() : f.aba === 'previsao' ? abaPrevisao() : f.aba === 'recebido' ? abaRecebido() : f.aba === 'conferir' ? abaConferir() : abaPrecisa());
+    if(f.aba === 'conferir') ligaConferir();
     ligaAbas(); ligaFiltros(); ligaAcoes();
     document.querySelectorAll('[data-rual]').forEach(b => b.onclick = () => { f.alerta = f.alerta === b.dataset.rual ? '' : b.dataset.rual; desenha(); });
     document.querySelectorAll('[data-rucli]').forEach(b => b.onclick = () => { f.cliAberto = f.cliAberto === b.dataset.rucli ? '' : b.dataset.rucli; desenha(); });
@@ -7478,7 +7577,11 @@ async function quadroSaldosBancos(){
     if(r.error) return aviso('Erro ao carregar', esc(erroBanco(r.error)));
     const dosApps = ap.error ? [] : (ap.data || []).map(x => Object.assign({}, x, { app: x.fonte, origem: ORIG_APP[x.origem] || x.origem, obra: null }));   // sem o script 70: só o ERP
     RU.temApps = dosApps.length > 0;
-    RU.dados = (r.data || []).filter(x => x.situacao !== 'cancelado').concat(dosApps);
+    RU.conf = (r.data || []).filter(x => x.situacao === 'conferir');            // script 180: contas do CIGAM a conferir ficam numa aba só delas
+    RU.dados = (r.data || []).filter(x => x.situacao !== 'cancelado' && x.situacao !== 'conferir').concat(dosApps);
+    if(ST.rec.aba === 'conferir' && RU.conf.length && !RU.entOk){      // o que os clientes pagaram no CIGAM em 2026 (uma vez por sessão)
+      try{ const e = await tudo(() => sb.rpc('fin_cigam_entradas', { p_de: '2026-01-01' }));
+        if(!e.error){ RU.ent = new Map(); (e.data || []).forEach(x => { if(!RU.ent.has(x.pessoa_id)) RU.ent.set(x.pessoa_id, []); RU.ent.get(x.pessoa_id).push(x); }); RU.entOk = true; } }catch(e){} }
     try{ RU.nfs = typeof notasPorOrigem === 'function' ? await notasPorOrigem() : {}; }catch(e){ RU.nfs = {}; }
     if(ST.aba !== 'fn_receber') return;
     desenha();
