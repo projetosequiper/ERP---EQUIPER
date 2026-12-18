@@ -5735,26 +5735,100 @@ async function equipamentosObra(oid, alvo){
       for(let k = 0; k < Math.max(1, Math.min(20, Math.round(Number(x.quantidade) || 1))); k++) linhas.push({ obra_id: oid, pedido_id: ped?.id || null, produto_id: x.produto_id || null, descricao: x.descricao, sistema: g?.titulo || null, instalado_em: dt, garantia_ate: gar }); });
     if(!linhas.length) return; try{ await exec(sb.from('equipamentos_instalados').insert(linhas), linhas.length + ' equipamento(s) registrado(s).'); recarrega(); }catch(e){} };
 }
-async function formEquipInstalado(E, oid, depois){
-  const novo = !E.id;
+async function formEquipInstalado(E, oid, depois, pid){
+  const novo = !E.id, dono = E.pessoa_id || pid || (oid && typeof pagadorPadrao === 'function' ? pagadorPadrao(oid) : null);
+  /* 17/12 (script 170): equipamento pode ficar só no cliente (sem local); mostra a origem (CIGAM/ERP), as notas e as OS com o mesmo nº de série */
+  const osq = E.numero_serie ? await sb.from('os_cigam_itens').select('os_numero,item,descricao,data_solicitada,situacao').ilike('serie', E.numero_serie.trim()).order('os_numero', { ascending: false }).limit(20) : { data: [] };
+  const hist = (osq.data || []);
   const pr = modal(novo ? 'Equipamento instalado' : E.descricao, `<div class="grade" style="grid-template-columns:1fr 1fr;gap:8px">
       <label class="campo" style="grid-column:1/-1">Equipamento *<input id="eiD" value="${esc(E.descricao || '')}" placeholder="ex.: Bomba Grundfos CR 5-8"></label>
+      ${dono && typeof opcoesObraDe === 'function' ? `<label class="campo" style="grid-column:1/-1">Local<select id="eiL">${opcoesObraDe(dono, E.obra_id || oid || '', '— só no cliente (sem local) —')}</select></label>` : ''}
       <label class="campo">Marca<input id="eiMa" value="${esc(E.marca || '')}"></label><label class="campo">Modelo<input id="eiMo" value="${esc(E.modelo || '')}"></label>
       <label class="campo">Nº de série<input id="eiS" value="${esc(E.numero_serie || '')}"></label><label class="campo">Sistema<input id="eiSi" value="${esc(E.sistema || '')}" placeholder="ex.: Pressurização"></label>
       <label class="campo">Instalado em<input id="eiI" type="date" value="${E.instalado_em || ''}"></label><label class="campo">Garantia até<input id="eiG" type="date" value="${E.garantia_ate || ''}"></label>
       <label class="campo">Nota fiscal<input id="eiN" value="${esc(E.nota_fiscal || '')}"></label>
       <label class="campo">Situação<select id="eiA"><option value="1" ${E.ativo !== false ? 'selected' : ''}>Instalado</option><option value="0" ${E.ativo === false ? 'selected' : ''}>Retirado / substituído</option></select></label>
-      <label class="campo" style="grid-column:1/-1">Observação<input id="eiO" value="${esc(E.observacao || '')}"></label></div>`, novo ? [['Cancelar', false], ['Salvar', true, 'pri']] : [['Cancelar', false], ['Excluir', 'x'], ['Salvar', true, 'pri']]);
+      <label class="campo" style="grid-column:1/-1">Observação<input id="eiO" value="${esc(E.observacao || '')}"></label></div>
+      ${E.origem === 'cigam' || E.nf_entrada || E.produto_codigo ? `<div class="muted" style="font-size:12px;margin-top:6px;text-align:left">${E.origem === 'cigam' ? 'Veio do CIGAM. ' : ''}${E.produto_codigo ? 'Material ' + esc(E.produto_codigo) + '. ' : ''}${E.nf_entrada ? 'Entrou na nota ' + esc(E.nf_entrada) + (E.entrada_em ? ' em ' + dataBR(E.entrada_em) : '') + '. ' : ''}</div>` : ''}
+      ${hist.length ? `<div style="margin-top:8px;text-align:left;font-size:13px"><b>OS com este nº de série</b>${hist.map(h => `<div style="margin:2px 0"><a href="#" data-eios="${h.os_numero}">OS ${h.os_numero}</a> item ${h.item} · ${dataBR(h.data_solicitada) || '—'} · ${esc(String(h.descricao || '').slice(0, 60))} <span class="muted">${esc(h.situacao || '')}</span></div>`).join('')}</div>` : ''}`, novo ? [['Cancelar', false], ['Salvar', true, 'pri']] : [['Cancelar', false], ['Excluir', 'x'], ['Salvar', true, 'pri']]);
+  document.querySelectorAll('[data-eios]').forEach(a => a.onclick = ev => { ev.preventDefault(); $('#modal').classList.add('hidden'); if(typeof verOSCigam === 'function') verOSCigam(+a.dataset.eios); });
   const v = await pr; if(!v) return;
   try{
     if(v === 'x'){ if(!await confirmaDuplo('Excluir equipamento', 'Excluir este registro?', 'Excluir')) return; await exec(sb.from('equipamentos_instalados').delete().eq('id', E.id), 'Excluído.'); return depois(); }
-    const d = { obra_id: oid, descricao: $('#eiD').value.trim(), marca: $('#eiMa').value.trim() || null, modelo: $('#eiMo').value.trim() || null, numero_serie: $('#eiS').value.trim() || null, sistema: $('#eiSi').value.trim() || null,
+    const loc = $('#eiL') ? ($('#eiL').value || null) : oid;
+    if(!loc && !dono) return aviso('Falta o local', 'Escolha o local ou registre o equipamento pela ficha do cliente.');
+    const d = { obra_id: loc, pessoa_id: dono || null, descricao: $('#eiD').value.trim(), marca: $('#eiMa').value.trim() || null, modelo: $('#eiMo').value.trim() || null, numero_serie: $('#eiS').value.trim() || null, sistema: $('#eiSi').value.trim() || null,
       instalado_em: $('#eiI').value || null, garantia_ate: $('#eiG').value || null, nota_fiscal: $('#eiN').value.trim() || null, ativo: $('#eiA').value === '1', observacao: $('#eiO').value.trim() || null, atualizado_em: new Date().toISOString() };
     if(!d.descricao) return aviso('Falta o equipamento', 'Escreva qual é o equipamento.');
     if(novo) await exec(sb.from('equipamentos_instalados').insert(d), 'Registrado.'); else await exec(sb.from('equipamentos_instalados').update(d).eq('id', E.id), 'Salvo.');
     depois();
   }catch(e){}
 }
+
+/* =================== 22e — Equipamentos do cliente (17/12, Júlio respondeu "Tudo" ao estudo das telas do CIGAM; script 170) ===================
+   Os nºs de série que o CIGAM vendeu viraram equipamentos do cliente (cigam/importar_numeros_serie.py). Quem ainda não tem local fica
+   ligado só ao cliente. Aqui: o quadro "Equipamentos do cliente" na ficha da empresa (todos os locais + os sem local, com filtro) e a
+   escolha do equipamento no item da OS (botão "📦 do cliente", em mod/45b). A ficha de cada equipamento é a de mod/22 (formEquipInstalado). */
+async function equipDoCliente(pid){
+  const locs = typeof obrasDaEmpresa === 'function' ? obrasDaEmpresa(pid).map(o => o.id) : [];
+  const q = sb.from('equipamentos_instalados').select('*').order('instalado_em', { ascending: false, nullsFirst: false }).order('descricao');
+  const r = await (locs.length ? q.or(`pessoa_id.eq.${pid},obra_id.in.(${locs.join(',')})`) : q.eq('pessoa_id', pid));
+  return r.error ? null : (r.data || []);
+}
+const eqLocalRot = id => { const o = id && typeof obra === 'function' ? obra(id) : null; return o ? (typeof rotuloObra === 'function' ? rotuloObra(o) : o.nome) : ''; };
+
+/* quadro na ficha da empresa */
+async function equipamentosCliente(pid, alvo){
+  const l = await equipDoCliente(pid); if(l === null || !alvo) return;
+  const pode = nivelTela('sv_agenda') >= 2 || nivelTela('sv_pedidos') >= 3, hoje = hojeISO();
+  if(!l.length && !pode) { alvo.innerHTML = ''; return; }
+  const linha = e => `<tr data-eqc="${e.id}" style="${e.ativo ? '' : 'opacity:.5'}"><td><b>${esc(e.descricao)}</b><div class="muted" style="font-size:12px">${esc([e.produto_codigo, e.marca, e.modelo].filter(Boolean).join(' · '))}${e.ativo ? '' : ' · retirado'}${e.origem === 'cigam' ? ' · CIGAM' : ''}</div></td>
+      <td>${esc(e.numero_serie || '—')}</td><td>${e.obra_id ? esc(eqLocalRot(e.obra_id)) : '<span class="muted">sem local</span>'}</td><td>${dataBR(e.instalado_em) || '—'}${e.nota_fiscal ? `<div class="muted" style="font-size:11px">NF ${esc(e.nota_fiscal)}</div>` : ''}</td>
+      <td>${e.garantia_ate ? (e.garantia_ate >= hoje ? `<span class="tag ok">até ${dataBR(e.garantia_ate)}</span>` : `<span class="muted">venceu ${dataBR(e.garantia_ate)}</span>`) : '—'}</td>
+      <td>${e.os_numero ? `<a href="#" data-eqos="${e.os_numero}">OS ${e.os_numero}</a>` : ''}</td></tr>`;
+  const semLocal = l.filter(e => !e.obra_id).length;
+  alvo.innerHTML = `<div class="secao-sens" data-nao-suja="1"><h3 style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">Equipamentos do cliente <span class="muted" style="font-weight:400;font-size:12px">· ${l.length} · nº de série, local e garantia${semLocal ? ` · ${semLocal} sem local` : ''}</span>
+      ${pode ? '<button class="btn peq pri" type="button" id="eqcNovo" style="margin-left:auto">+ Equipamento</button>' : ''}</h3>
+    ${l.length > 8 ? '<input id="eqcBusca" placeholder="Filtrar por equipamento, nº de série ou local" style="margin-bottom:6px">' : ''}
+    ${l.length ? `<div style="overflow-x:auto;max-height:420px;overflow-y:auto"><table class="reg" data-sem-ordem><thead><tr><th>Equipamento</th><th>Nº de série</th><th>Local</th><th>Instalado</th><th>Garantia</th><th>OS</th></tr></thead><tbody id="eqcLin">${l.map(linha).join('')}</tbody></table></div>
+      <p class="muted" style="font-size:12px;margin:4px 0 0">Clique no equipamento para ver as OS com o mesmo nº de série${pode ? ', mudar o local ou corrigir' : ''}.</p>` : '<p class="muted" style="margin:0">Nenhum equipamento registrado.</p>'}</div>`;
+  const recarrega = () => equipamentosCliente(pid, alvo);
+  alvo.querySelectorAll('[data-eqc]').forEach(tr => tr.onclick = ev => { if(ev.target.closest('[data-eqos]')) return; const e = l.find(x => x.id === tr.dataset.eqc); if(e) formEquipInstalado(e, e.obra_id, recarrega, pid); });
+  alvo.querySelectorAll('[data-eqos]').forEach(a => a.onclick = ev => { ev.preventDefault(); if(typeof verOSCigam === 'function') verOSCigam(+a.dataset.eqos); });
+  if($('#eqcNovo')) $('#eqcNovo').onclick = () => formEquipInstalado({}, null, recarrega, pid);
+  if($('#eqcBusca')) $('#eqcBusca').oninput = e => { const t = e.target.value.trim().toLowerCase();
+    alvo.querySelectorAll('[data-eqc]').forEach(tr => tr.style.display = !t || tr.textContent.toLowerCase().includes(t) ? '' : 'none'); };
+}
+
+/* escolher um equipamento do cliente (item da OS): os do local da OS primeiro */
+async function escolherEquipCliente(pid, oid, aoEscolher){
+  const l = await equipDoCliente(pid);
+  if(l === null) return aviso('Sem acesso', 'Seu perfil não vê os equipamentos dos clientes.');
+  const ativos = l.filter(e => e.ativo !== false).sort((a, b) => (b.obra_id === oid) - (a.obra_id === oid));
+  if(!ativos.length) return aviso('Nenhum equipamento', 'Este cliente ainda não tem equipamento registrado. Registre na ficha do cliente (Equipamentos do cliente) ou na do local.');
+  const pr = modal('Equipamentos do cliente', `${ativos.length > 8 ? '<input id="eqeBusca" placeholder="Filtrar por equipamento ou nº de série" style="margin-bottom:6px">' : ''}
+    <div style="max-height:360px;overflow:auto;text-align:left">${ativos.map((e, i) => `<button type="button" class="btn" data-eqe="${i}" style="display:block;width:100%;text-align:left;margin:4px 0;padding:6px 10px">
+      <b>${esc(e.descricao)}</b> · nº de série <b>${esc(e.numero_serie || '—')}</b><div class="muted" style="font-size:12px">${esc(e.obra_id ? eqLocalRot(e.obra_id) : 'sem local')}${e.instalado_em ? ' · instalado em ' + dataBR(e.instalado_em) : ''}${e.obra_id && e.obra_id === oid ? ' · <b>local desta OS</b>' : ''}</div></button>`).join('')}</div>`, [['Cancelar', false]]);
+  document.querySelectorAll('[data-eqe]').forEach(b => b.onclick = () => { $('#modal').classList.add('hidden'); aoEscolher(ativos[+b.dataset.eqe]); });
+  if($('#eqeBusca')) $('#eqeBusca').oninput = ev => { const t = ev.target.value.trim().toLowerCase(); document.querySelectorAll('[data-eqe]').forEach(b => b.style.display = !t || b.textContent.toLowerCase().includes(t) ? '' : 'none'); };
+  await pr;
+}
+
+/* a ficha da empresa ganha o quadro, logo depois dos endereços e locais */
+(() => {
+  if(typeof formPessoa !== 'function' || formPessoa._eqc) return;
+  const orig = formPessoa;
+  formPessoa = async function(p){
+    const r = await orig.apply(this, arguments);
+    try{
+      const ends = $('#pEnds'), pid = p && p.id;
+      if(pid && ends && !$('#pEquipCli') && (nivelTela('sv_agenda') >= 1 || nivelTela('sv_pedidos') >= 1 || nivelTela('obras') >= 1)){
+        ends.insertAdjacentHTML('afterend', '<div id="pEquipCli"></div>'); equipamentosCliente(pid, $('#pEquipCli')); }
+    }catch(e){ console.error(e); }
+    return r;
+  };
+  formPessoa._eqc = true;
+})();
 
 /* ================== Financeiro único (script 12) ==================
    A receber (projetos + pedidos + OS + avulsos) · A pagar · Faturamento por CNPJ */
@@ -12668,7 +12742,7 @@ async function verOSCigam(numero){
         ${i.observacao ? `<div class="campo largo"><span>Observação</span><div>${esc(i.observacao)}</div></div>` : ''}</div>`
       : `<div class="grade">
         <div class="campo largo"><span>Equipamento / serviço</span>${inp('itDesc', i.descricao)}</div>
-        <div class="campo"><span>Nº de série</span>${inp('itSerie', i.serie)}</div>
+        <div class="campo"><span style="display:flex;align-items:center;gap:6px">Nº de série${O.pessoa_id && typeof escolherEquipCliente === 'function' ? '<button type="button" class="btn peq itEqCli" style="padding:1px 8px;font-size:11.5px" title="Escolher entre os equipamentos deste cliente (nº de série do CIGAM e do ERP)">📦 do cliente</button>' : ''}</span>${inp('itSerie', i.serie)}</div>
         <div class="campo"><span>Cód. produto</span>${inp('itCod', i.cod_produto, app ? 'disabled' : '')}</div>
         <div class="campo"><span>Tipo de OS</span><select class="itTipo"><option value="">—</option>${opts(osCadTipos(), i.tipo_os)}</select></div>
         ${app ? '' : `<div class="campo"><span>Equipe</span><select class="itEq">${eqOpts(i.equipe)}</select></div>
@@ -12748,6 +12822,9 @@ async function verOSCigam(numero){
         tr.dataset.cod = ''; const b = OSC_ATIV.find(z => z[0] === x.value); if(b && b[1] && v && !v.value) v.value = num(b[1]); });
       const sol = c.querySelector('.itSolCod'); if(sol) sol.onchange = () => { const d = (osCadCods('solucao').find(z => z.codigo === sol.value) || {}).descricao, t = c.querySelector('.itSol'); if(d && t && !t.value.trim()) t.value = d; };
       const pedi = c.querySelector('.itSolic'); if(pedi) pedi.onchange = () => { const d = (osCadCods('solicitado').find(z => z.codigo === pedi.value) || {}).descricao, t = c.querySelector('.itRec'); if(d && t && !t.value.trim()) t.value = d; };
+      /* 17/12 (script 170): escolher o equipamento do cliente preenche o equipamento, o nº de série e o código do produto */
+      const eqc = c.querySelector('.itEqCli'); if(eqc) eqc.onclick = () => escolherEquipCliente(O.pessoa_id, O.obra_id, e => { const d = c.querySelector('.itDesc'), s = c.querySelector('.itSerie'), cd = c.querySelector('.itCod');
+        if(d) d.value = e.descricao || d.value; if(s) s.value = e.numero_serie || ''; if(cd && !cd.disabled && e.produto_codigo) cd.value = e.produto_codigo; });
       const enc = c.querySelector('.itEnc'); if(enc) enc.onclick = () => { const st = c.querySelector('.itSit'), dc = c.querySelector('.itDCon');
         if(st){ if(![...st.options].some(o => o.value === 'Encerrada')) st.insertAdjacentHTML('beforeend', '<option>Encerrada</option>'); st.value = 'Encerrada'; }
         if(dc && !dc.value) dc.value = hojeISO(); c.dataset.enc = '1'; $('#oscSalvar').click(); };
