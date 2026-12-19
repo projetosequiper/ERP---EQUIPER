@@ -16739,7 +16739,9 @@ const MAN_REC = { ciencia:'Ciência', confirmacao:'Operação confirmada', desco
 ST.rec2 = { emp:'', tipo:'', sit:'' };
 const tagRec = n => n.situacao !== 'autorizada' ? `<span class="tag" style="background:#d0151b1a;color:#d0151b">${n.situacao === 'cancelada' ? 'Cancelada pelo fornecedor' : 'Denegada'}</span>`
   : `<span class="tag" style="background:${SIT_NR[n.status][1]}1a;color:${SIT_NR[n.status][1]}">${SIT_NR[n.status][0]}</span>`
-    + (/^Lida do DANFE/.test(n.mensagem || '') ? ' <span class="tag" style="background:#f59e0b22;color:#b45309" title="Lida do PDF: o XML completa quando chegar">do DANFE</span>' : '');
+    + (/^Lida do DANFE/.test(n.mensagem || '') ? ' <span class="tag" style="background:#f59e0b22;color:#b45309" title="Lida do PDF: o XML completa quando chegar">do DANFE</span>' : '')
+    + (n.status === 'lancada' && (n.fatura_pagar_id || /^Combustível fora do A pagar do ERP:/.test(n.mensagem || ''))   // 19/12 (script 198)
+      ? ` <span class="tag" style="background:#0ea5e91a;color:#0369a1" title="${n.fatura_pagar_id ? 'Combustível pago na fatura do posto' : 'Combustível pago fora do A pagar do ERP'}">⛽ ${n.fatura_pagar_id ? 'na fatura do posto' : 'fora do A pagar'}</span>` : '');
 const semScript21 = e => /notas_recebidas|fiscal_sincronia|recebidas|does not exist|schema cache/i.test(erroBanco(e));
 /* 18/12 (script 196): o que gera conta a pagar e o que o ERP lança sozinho — igual a _recebida_compra e _recebida_auto_motivo do banco */
 const CFOP_PAGA = c => /^([567][14]\d\d|[56]65[1-6]|[56]667|[56]9(22|29|33)|[56]551)$/.test(c || '') && !/^[567]11[67]$/.test(c || '');
@@ -16761,7 +16763,7 @@ const recAutoMotivo = d => {
 async function telaRecebidas(){
   carregandoTela();
   const [r, s, ag] = await Promise.all([
-    tudo(() => sb.from('notas_recebidas').select('id,empresa,tipo,chave,numero,serie,emitente_doc,emitente_nome,valor,data_emissao,situacao,manifestacao,status,mensagem,lancada_em,completa').order('data_emissao', { ascending:false }).order('id')),
+    tudo(() => sb.from('notas_recebidas').select('id,empresa,tipo,chave,numero,serie,emitente_doc,emitente_nome,valor,data_emissao,situacao,manifestacao,status,mensagem,lancada_em,completa,fatura_pagar_id').order('data_emissao', { ascending:false }).order('id')),
     sb.from('fiscal_sincronia').select('*'), sb.rpc('fiscal_recebidas_agenda'), ST.fiscal ? null : carregaFiscal() ]);
   if(r.error) return $('#conteudo').innerHTML = `<div class="card"><h2>Notas recebidas</h2><div class="vazio">${semScript21(r.error) ? 'Falta rodar o script <b>21_notas_recebidas.sql</b> no Supabase.' : esc(erroBanco(r.error))}</div></div>`;
   const f = ST.rec2, todas = r.data || [], mes = hojeISO().slice(0, 7), agenda = ag.data || {};
@@ -16777,7 +16779,7 @@ async function telaRecebidas(){
   $('#conteudo').innerHTML = `<div class="card"><h2>Notas recebidas <span class="muted" style="font-weight:400">· compras, serviços e fretes (CT-e) emitidos contra o CNPJ da EQP e da Equiper</span></h2>
       ${emits.length ? emits.map(linhaEmp).join('') : '<p class="muted">Configure a EQP e a Equiper em <a href="#" data-ir="adm_fiscal">Administração → Configuração fiscal</a> e guarde o token de produção da Focus.</p>'}
       <p class="muted" style="font-size:12px;margin:6px 0 0">${!emits.some(e => e.recebe_notas) ? 'A busca fica desligada até a virada: a SEFAZ não aceita o CIGAM e o ERP buscando as notas do mesmo CNPJ ao mesmo tempo.' : agenda.cron && agenda.ativo ? '🔄 O ERP busca sozinho a cada 30 minutos: dá ciência, guarda o XML, cadastra o fornecedor e lança as contas a pagar.' : '⚠ A busca automática (pg_cron) não está ligada no Supabase — use “Buscar agora” ou ligue em Database → Extensions → pg_cron e rode o script 21 de novo.'}</p>
-      <div style="display:flex;gap:10px;align-items:center;margin-top:10px"><button class="btn pri" id="recBuscar" ${emits.some(e => e.recebe_notas) ? '' : 'disabled title="A busca está desligada nas duas empresas"'}>Buscar agora</button><button class="btn" id="recXml" title="Importar o XML de uma nota (do e-mail do fornecedor ou do CIGAM) — passa pelo mesmo caminho da busca automática">📂 Importar XML</button><button class="btn" id="recDanfe" title="Ler o PDF do DANFE quando não tiver o XML — você confere tudo antes de gravar">📄 Importar DANFE (PDF)</button><span class="muted" id="recProg" style="font-size:13px"></span></div></div>
+      <div style="display:flex;gap:10px;align-items:center;margin-top:10px"><button class="btn pri" id="recBuscar" ${emits.some(e => e.recebe_notas) ? '' : 'disabled title="A busca está desligada nas duas empresas"'}>Buscar agora</button><button class="btn" id="recXml" title="Importar o XML de uma nota (do e-mail do fornecedor ou do CIGAM) — passa pelo mesmo caminho da busca automática">📂 Importar XML</button><button class="btn" id="recDanfe" title="Ler o PDF do DANFE quando não tiver o XML — você confere tudo antes de gravar">📄 Importar DANFE (PDF)</button><button class="btn" id="recComb" title="Depois de lançar a fatura do posto no A pagar: tira de Para conferir, de uma vez, as notas de combustível do posto no período">⛽ Combustível dos postos</button><span class="muted" id="recProg" style="font-size:13px"></span></div></div>
     <div class="kpis" style="margin-bottom:14px">
       <div class="kpi v" data-rk="nova"><span class="muted">Para conferir</span><b>${conferir.length}</b><span class="muted" style="font-size:12px">${R$(conferir.reduce((x, n) => x + Number(n.valor || 0), 0))}</span></div>
       <div class="kpi" data-rk="lancada"><span class="muted">Lançadas no mês</span><b style="color:var(--verde)">${R$(lancMes.reduce((x, n) => x + Number(n.valor || 0), 0))}</b><span class="muted" style="font-size:12px">${lancMes.length} nota(s)</span></div>
@@ -16804,6 +16806,7 @@ async function telaRecebidas(){
   document.querySelectorAll('[data-ir]').forEach(a => a.onclick = async ev => { ev.preventDefault(); ST.aba = a.dataset.ir; await carregar(); desenhar(); });
   if($('#recXml')) $('#recXml').onclick = importarXmlRecebidas;
   if($('#recDanfe')) $('#recDanfe').onclick = importarDanfeRecebidas;
+  if($('#recComb')) $('#recComb').onclick = () => combustivelPostos();
   $('#recBuscar').onclick = buscarRecebidas;
 }
 async function buscarRecebidas(){
@@ -16842,6 +16845,9 @@ async function verRecebida(id){
   const mercadoria = n.tipo === 'nfe' && String(d.tipo_nf ?? '1') === '1' && its.some(i => /^[567][14]\d\d$/.test(i.cfop || ''));   // inclui a remessa da entrega futura
   const cfops = [...new Set(its.map(i => i.cfop).filter(Boolean))].join(', ');
   const motivoAuto = n.tipo === 'nfe' ? recAutoMotivo(d) : null;
+  // 19/12 (script 198): nota de combustível — tirar junto com as outras do posto, ou ver a fatura do posto em que ela entrou
+  const ehComb = n.tipo === 'nfe' && its.some(i => CFOP_COMBUSTIVEL(i.cfop));
+  const naFatura = n.status === 'lancada' && (!!n.fatura_pagar_id || /^Combustível (na fatura do posto|fora do A pagar do ERP):/.test(n.mensagem || ''));
   const confirmaLancar = async () => {
     if(!compra) return await modal('Esta nota não parece compra', `Os produtos vêm com CFOP <b>${esc(cfops || '—')}</b> (remessa, conserto, bonificação, devolução…), que normalmente não vira conta a pagar.<br><br>Lançar no a pagar mesmo assim?`, [['Cancelar', false], ['Lançar mesmo assim', true, 'pri']]);
     if(motivoAuto) return await modal('Confira antes de lançar', `O ERP não lançou esta nota sozinho porque ${esc(motivoAuto)}.<br><br>Lançar no a pagar agora?`, [['Cancelar', false], ['Lançar', true, 'pri']]);
@@ -16877,11 +16883,14 @@ async function verRecebida(id){
     ${dups.length || tits.length ? `<div class="card"><h2 style="font-size:15px">Parcelas e contas a pagar</h2>
       ${dups.length ? `<div class="muted" style="font-size:12px;margin-bottom:6px">Na nota: ${dups.map(x => `${esc(x.numero || '')} · ${x.vencimento ? dataBR(x.vencimento) : '—'} · ${R$(x.valor || 0)}`).join(' &nbsp;|&nbsp; ')}</div>` : ''}
       ${tits.length ? `<table class="reg"><tbody>${tits.map(x => `<tr><td>${dataBR(x.vencimento)}</td><td>${esc(x.descricao || '')}</td><td style="text-align:right">${R$(x.valor)}</td><td>${x.situacao === 'aberto' ? '<span class="tag">em aberto</span>' : x.situacao === 'pago' ? '<span class="tag ok">paga</span>' : '<span class="tag inat">cancelada</span>'}</td></tr>`).join('')}</tbody></table>` : '<p class="muted" style="font-size:13px">Nenhuma conta a pagar lançada para esta nota.</p>'}</div>` : ''}
+    ${naFatura ? `<div class="card"><h2 style="font-size:15px">⛽ Fatura do posto</h2><div id="rvFatura" style="font-size:13px">${n.fatura_pagar_id ? 'Carregando…' : 'Esta nota saiu de Para conferir sem conta no A pagar do ERP (o motivo está na mensagem acima).'}</div></div>` : ''}
     ${cartas.length ? `<div class="card"><h2 style="font-size:15px">Cartas de correção do fornecedor</h2>${cartas.map(c => `<div style="font-size:13px;margin:4px 0"><b>nº ${esc(c.seq || '')}</b>${c.data ? ' · ' + fmtData(c.data) : ''}: ${esc(c.texto || '')}</div>`).join('')}</div>` : ''}
     ${d.info ? `<div class="card"><h2 style="font-size:15px">Informações complementares</h2><div style="white-space:pre-wrap;font-size:13px">${esc(d.info)}</div></div>` : ''}
     <div class="rodape">
       ${n.dados ? '<button class="btn" id="rvXml">Baixar XML</button>' : ''}
       ${n.status === 'nova' ? '<button class="btn" id="rvIgnorar">Ignorar</button>' : n.status === 'ignorada' ? '<button class="btn" id="rvReabrir">Reabrir</button>' : ''}
+      ${n.status === 'nova' && ehComb && n.dados && n.situacao === 'autorizada' ? '<button class="btn" id="rvComb" title="Abre a ferramenta “Combustível dos postos” já com este posto e o mês desta nota">⛽ Tirar com as outras do posto</button>' : ''}
+      ${naFatura ? '<button class="btn" id="rvTirarFat" title="A nota volta para Para conferir">Tirar da fatura</button>' : ''}
       ${n.tipo === 'nfe' && n.situacao === 'autorizada' ? '<button class="btn" id="rvManif">Manifestar…</button>' : ''}
       ${n.conferida_em !== undefined ? (n.tipo === 'nfe' && n.dados && !n.conferida_em && n.situacao === 'autorizada' && typeof conferirRecebimento === 'function' ? '<button class="btn" id="rvConferir">Conferir recebimento</button>' : n.conferida_em ? '<span class="tag ok" style="align-self:center">conferida</span>' : '')
         : n.tipo === 'nfe' && n.dados && pend.length && n.situacao === 'autorizada' ? `<button class="btn" id="rvEstoque">Dar entrada no estoque${entrou.size ? ` (${pend.length})` : ''}</button>` : ''}
@@ -16906,6 +16915,11 @@ async function verRecebida(id){
   if($('#rvIgnorar')) $('#rvIgnorar').onclick = async () => { const mot = await pedirTexto('Ignorar a nota', 'Ela fica na lista como ignorada e não vai para o “a pagar”. Motivo (opcional):', ''); if(mot === null) return;
     const x = await sb.rpc('fiscal_ignorar_recebida', { p_id: id, p_motivo: mot }); if(x.error) return aviso('Erro', esc(erroBanco(x.error))); depois(); };
   if($('#rvReabrir')) $('#rvReabrir').onclick = async () => { const x = await sb.rpc('fiscal_reabrir_recebida', { p_id: id }); if(x.error) return aviso('Erro', esc(erroBanco(x.error))); depois(); };
+  if($('#rvComb')) $('#rvComb').onclick = () => combustivelPostos({ emp: n.empresa, doc: n.emitente_doc, dia: n.data_emissao ? cbDia(new Date(n.data_emissao)) : null });
+  if($('#rvTirarFat')) $('#rvTirarFat').onclick = async () => {
+    if(!await modal('Tirar da fatura', `A nota ${esc(n.numero || '')} volta para <b>Para conferir</b> e deixa de estar ligada à fatura do posto.`, [['Cancelar', false], ['Tirar da fatura', true, 'pri']])) return;
+    const x = await sb.rpc('fiscal_combustivel_desfazer', { p_ids: [id] }); if(x.error) return aviso('Não foi possível tirar da fatura', esc(erroBanco(x.error)));
+    toast('A nota voltou para Para conferir.'); depois(); };
   if($('#rvXml')) $('#rvXml').onclick = async () => { const x = await sb.from('notas_recebidas_xml').select('xml').eq('nota_id', id).single(); if(x.error || !x.data) return aviso('XML', 'O XML não foi encontrado.');
     const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([x.data.xml], { type:'application/xml' })); a.download = `${n.chave}.xml`; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500); };
   if($('#rvConferir')) $('#rvConferir').onclick = () => conferirRecebimento(n.id, n.ordem_id || null);
@@ -16923,6 +16937,16 @@ async function verRecebida(id){
     if(x.error) return aviso('Não foi possível manifestar', esc(erroBanco(x.error)));
     toast(x.data.mensagem || 'Manifestação registrada.'); depois();
   };
+  if(n.fatura_pagar_id && $('#rvFatura')){   // a conta da fatura do posto e quantas notas estão ligadas a ela
+    const [ft, lg] = await Promise.all([ sb.from('titulos_pagar').select('id,favorecido,descricao,valor,vencimento,situacao').eq('id', n.fatura_pagar_id).limit(1),
+      sb.from('notas_recebidas').select('id,valor').eq('fatura_pagar_id', n.fatura_pagar_id) ]);
+    const f = (ft.data || [])[0], l = lg.data || [], s = l.reduce((a, x) => a + Number(x.valor || 0), 0), dif = f ? Number(f.valor || 0) - s : 0;
+    if($('#rvFatura')) $('#rvFatura').innerHTML = ft.error ? `<span class="muted">${esc(erroBanco(ft.error))}</span>`
+      : !f ? '<span class="muted">A conta da fatura não foi encontrada no A pagar (pode ter sido apagada). Use “Tirar da fatura” para a nota voltar a Para conferir.</span>'
+      : `<b>${esc(f.descricao || f.favorecido || '')}</b> · vence ${dataBR(f.vencimento)} · ${R$(f.valor)} ${cbSit(f.situacao)}
+         <div class="muted" style="margin-top:4px">${l.length} nota(s) de combustível ligada(s) a esta fatura, somando ${R$(s)}${Math.abs(dif) < 0.005 ? ' — bate com a fatura.' : ` — diferença de ${R$(Math.abs(dif))} (${dif > 0 ? 'a fatura é maior' : 'as notas são maiores'}).`}</div>
+         ${f.situacao === 'cancelado' ? '<div style="color:var(--verm);margin-top:4px"><b>A conta da fatura foi cancelada no A pagar:</b> tire a nota da fatura e ligue-a à conta certa.</div>' : ''}`;
+  }
 }
 
 /* ---------- entrada no estoque: escolhe o item de cada produto e lembra para as próximas notas ---------- */
@@ -16954,6 +16978,238 @@ async function formEstoqueRecebida(n, so){
     if(x.error) return aviso('Não foi possível dar entrada', esc(erroBanco(x.error)));
     toast('Entrada no estoque feita.'); verRecebida(n.id);
   };
+}
+
+/* ---------- 19/12 (script 198): combustível dos postos ----------
+   Decisão do Júlio (18/12): cada nota de combustível fica "Para conferir" e a fatura do posto é lançada à mão no a pagar.
+   Depois de lançar a fatura, esta ferramenta tira de uma vez as notas do posto no período: ficam "Lançadas, na fatura do posto"
+   (ligadas à conta da fatura), continuam indo para o contador e dá para desfazer.
+   Etapas: empresa e período → posto → notas (marcar/desmarcar) → fatura → conferência → tirar e conferir no banco → PDF/Excel. */
+const cbDia = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const cbMes = ym => { const [a, m] = String(ym).split('-').map(Number); return [cbDia(new Date(a, m - 1, 1)), cbDia(new Date(a, m, 0))]; };
+const cbMais = (iso, n) => { const d = new Date(iso + 'T12:00:00'); d.setDate(d.getDate() + n); return cbDia(d); };
+const cbMesTxt = ym => { const [a, m] = String(ym).split('-'); return ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'][+m - 1] + '/' + a; };
+const cbLitros = v => Number(v || 0).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + ' L';
+const cbSit = s => s === 'pago' ? '<span class="tag ok">paga</span>' : s === 'aberto' ? '<span class="tag">em aberto</span>'
+  : s === 'conferir' ? '<span class="tag" style="background:#f59e0b22;color:#b45309">a conferir</span>' : s === 'cancelado' ? '<span class="tag inat">cancelada</span>' : '';
+const cbPosto = () => { const C = ST.comb; return C && C.res ? (C.res.postos || []).find(p => p.doc === C.doc) || null : null; };
+const cbFatura = () => { const C = ST.comb, p = cbPosto(); return !C || !C.fat || C.fat === '__nenhuma' ? null : [...(p ? p.faturas || [] : []), ...(C.achadas || [])].find(f => f.id === C.fat) || null; };
+const cbSoma = (l, k) => l.reduce((s, n) => s + Number(n[k] || 0), 0);
+
+async function combustivelPostos(pre){
+  pre = pre || {};
+  const h = hojeISO().split('-').map(Number), passado = cbDia(new Date(h[0], h[1] - 2, 1)).slice(0, 7);
+  const [de, ate] = cbMes(pre.dia ? String(pre.dia).slice(0, 7) : passado);
+  ST.comb = { emp: pre.emp || ST.rec2.emp || 'Equiper', de, ate, doc: pre.doc || null, res: null, marc: null, fat: null, achadas: [], procurar: false, motivo: '', feito: null, seq: 0, seqB: 0 };
+  abrirPainel(`<div class="cab"><h2>⛽ Combustível dos postos</h2><button class="btn peq" style="margin-left:auto" data-fechar>Fechar</button></div>
+    <div id="cbCorpo" data-nao-suja><div class="vazio">Carregando…</div></div>`);
+  $('#folha').style.width = 'min(940px,100%)';
+  await combCarregar();
+}
+async function combCarregar(manter){
+  const C = ST.comb, seq = ++C.seq, antes = manter ? { doc: C.doc, marc: C.marc, fat: C.fat, motivo: C.motivo } : null;
+  if($('#cbCorpo') && !manter) $('#cbCorpo').innerHTML = '<div class="vazio">Carregando…</div>';
+  const r = await sb.rpc('fiscal_combustivel_resumo', { p_empresa: C.emp, p_de: C.de, p_ate: C.ate });
+  if(seq !== C.seq || ST.comb !== C || !$('#cbCorpo')) return;
+  if(r.error) return $('#cbCorpo').innerHTML = `<div class="card"><div class="vazio">${esc(erroBanco(r.error))}</div></div>`;
+  C.res = r.data || { postos: [], meses: [] }; C.feito = null;
+  const ps = C.res.postos || [];
+  if(!ps.some(p => p.doc === C.doc)) C.doc = ps.length === 1 ? ps[0].doc : null;
+  C.marc = null; C.fat = null; C.achadas = []; C.procurar = false; C.motivo = '';
+  const p = cbPosto();
+  if(antes && p && antes.doc === p.doc && antes.marc){   // "Atualizar": mantém o que estava marcado
+    const ids = new Set(p.notas.map(n => n.id)); C.marc = new Set([...antes.marc].filter(i => ids.has(i)));
+    C.fat = antes.fat === '__nenhuma' || (p.faturas || []).some(f => f.id === antes.fat) ? antes.fat : ((p.faturas || []).length === 1 ? p.faturas[0].id : null);
+    C.motivo = antes.motivo || '';
+  }
+  combDesenhar();
+}
+function combTotal(notas, caixas){
+  const C = ST.comb, l = caixas ? notas.filter(n => C.marc && C.marc.has(n.id)) : notas;
+  return `${caixas ? '<td></td>' : ''}<td colspan="3"><b>${caixas ? `Marcadas: ${l.length} de ${notas.length}` : `${l.length} nota(s)`}</b></td>
+    <td style="text-align:right;white-space:nowrap"><b>${cbLitros(cbSoma(l, 'litros'))}</b></td><td></td><td></td><td style="text-align:right"><b>${R$(cbSoma(l, 'valor'))}</b></td>`;
+}
+function combTabela(notas, caixas){
+  const C = ST.comb;
+  return `<table class="reg"><thead><tr>${caixas ? '<th style="width:30px"><input type="checkbox" id="cbTodas" style="width:auto" title="Marcar ou desmarcar todas"></th>' : ''}<th>Emissão</th><th>Nota</th><th>Produto</th>
+      <th style="text-align:right">Litros</th><th>Placa</th><th>Pagamento</th><th style="text-align:right">Valor</th></tr></thead>
+    <tbody>${notas.map(n => `<tr>${caixas ? `<td><input type="checkbox" data-cbn="${n.id}" ${C.marc && C.marc.has(n.id) ? 'checked' : ''} style="width:auto"></td>` : ''}
+      <td>${dataBR(n.dia)}</td><td>${esc(n.numero || '')}</td>
+      <td>${esc(n.produtos || '')}${n.outros ? `<span class="muted"> + ${esc(n.outros)}</span>` : ''}${n.motivo ? `<div style="font-size:11px;color:#b45309">⚠ ${esc(n.motivo)}</div>` : ''}</td>
+      <td style="text-align:right;white-space:nowrap">${cbLitros(n.litros)}</td><td style="white-space:nowrap">${esc(n.placa || '—')}</td>
+      <td style="font-size:12px">${esc((n.formas || []).join(', ') || '—')}</td><td style="text-align:right">${R$(n.valor)}</td></tr>`).join('')}</tbody>
+    <tfoot><tr${caixas ? ' id="cbTot"' : ''}>${combTotal(notas, caixas)}</tr></tfoot></table>`;
+}
+const combRadio = f => `<label style="display:flex;gap:8px;align-items:flex-start;margin:6px 0;font-size:13px;cursor:pointer">
+  <input type="radio" name="cbFat" value="${f.id}" ${ST.comb.fat === f.id ? 'checked' : ''} style="width:auto;margin-top:3px">
+  <span><b>${R$(f.valor)}</b> · vence ${dataBR(f.vencimento)} · ${esc(f.descricao || f.favorecido || '')} ${cbSit(f.situacao)}
+    <br><span class="muted" style="font-size:11px">${esc(f.favorecido || '')}${f.pelo === 'nome' ? ' · achada pelo nome do posto' : f.pelo === 'busca' ? ' · achada na busca' : ''}${Number(f.ligadas_n) ? ` · já tem ${f.ligadas_n} nota(s) ligada(s), ${R$(f.ligadas_valor)}` : ''}</span></span></label>`;
+function combDesenhar(){
+  const C = ST.comb, res = C.res || {}, ps = res.postos || [], meses = res.meses || [], p = cbPosto();
+  if(p && !C.marc){ C.marc = new Set(p.notas.filter(n => !n.motivo).map(n => n.id)); C.fat = (p.faturas || []).length === 1 ? p.faturas[0].id : null; C.achadas = []; C.procurar = false; C.motivo = ''; }
+  const ym = C.de.slice(0, 7), mesSel = cbMes(ym)[0] === C.de && cbMes(ym)[1] === C.ate ? ym : '', fats = p ? p.faturas || [] : [];
+  $('#cbCorpo').innerHTML = `
+    <div class="card" style="font-size:13px">Primeiro lance a <b>fatura do posto</b> em <a href="#" data-cbpagar>Financeiro → Lançamentos</a>. Depois escolha aqui a empresa, o período e o posto:
+      as notas marcadas saem de <b>Para conferir</b> como <b>Lançadas, na fatura do posto</b>. Elas continuam indo para o contador, e dá para desfazer.</div>
+    <div class="card"><h2 style="font-size:15px">1. Empresa e período das notas</h2>
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+        <select id="cbEmp" style="max-width:130px">${['EQP', 'Equiper'].map(e => `<option ${C.emp === e ? 'selected' : ''}>${e}</option>`).join('')}</select>
+        <label style="display:flex;gap:4px;align-items:center;font-size:13px">de <input type="date" id="cbDe" value="${C.de}" style="width:auto"></label>
+        <label style="display:flex;gap:4px;align-items:center;font-size:13px">até <input type="date" id="cbAte" value="${C.ate}" style="width:auto"></label>
+        <button class="btn peq" data-cbp="-1">Mês passado</button><button class="btn peq" data-cbp="0">Este mês</button></div>
+      ${meses.length ? `<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:8px;font-size:12px"><span class="muted">Combustível em Para conferir (${esc(C.emp)}):</span>
+          ${meses.slice(0, 12).map(m => `<button class="btn peq${m.mes === mesSel ? ' pri' : ''}" data-cbmes="${m.mes}" title="${R$(m.valor)}">${cbMesTxt(m.mes)} · ${m.n}</button>`).join('')}</div>`
+        : `<p class="muted" style="font-size:12px;margin:8px 0 0">A ${esc(C.emp)} não tem nota de combustível em Para conferir.</p>`}</div>
+    <div class="card"><h2 style="font-size:15px">2. Posto</h2>
+      ${ps.length ? `<div style="display:flex;gap:8px;flex-wrap:wrap">${ps.map(x => `<button class="btn${x.doc === C.doc ? ' pri' : ''}" data-cbposto="${esc(x.doc || '')}" style="text-align:left;line-height:1.35;white-space:normal;max-width:320px">
+          <b>${esc(x.nome || '—')}</b><br><span style="font-size:12px">${x.n} nota(s) · ${cbLitros(x.litros)} · ${R$(x.valor)}</span></button>`).join('')}</div>${p ? '' : '<p class="muted" style="font-size:12px;margin:8px 0 0">Escolha o posto da fatura.</p>'}`
+        : `<div class="vazio">Nenhuma nota de combustível em Para conferir da ${esc(C.emp)} de ${dataBR(C.de)} a ${dataBR(C.ate)}.</div>`}</div>
+    ${p ? `<div class="card"><h2 style="font-size:15px">3. Notas de ${esc(p.nome || '')} <span class="muted" style="font-weight:400;font-size:12px">· desmarque as que não estão na fatura</span></h2>
+      <div style="overflow:auto">${combTabela(p.notas, true)}</div>
+      ${Number((p.fora || {}).n) ? `<p class="muted" style="font-size:12px;margin:8px 0 0">Este posto tem mais ${p.fora.n} nota(s) de combustível em Para conferir fora do período (de ${dataBR(p.fora.de)} a ${dataBR(p.fora.ate)}, ${R$(p.fora.valor)}). Se a fatura pega dias de outro mês, mude o período.</p>` : ''}</div>
+    <div class="card"><h2 style="font-size:15px">4. Fatura do posto no A pagar</h2>
+      <div id="cbFats">${fats.map(combRadio).join('') || `<p class="muted" style="font-size:13px;margin:0 0 6px">Nenhuma conta deste posto no A pagar com vencimento de ${dataBR(cbMais(C.de, -15))} a ${dataBR(cbMais(C.ate, 75))}. Lance a fatura em <a href="#" data-cbpagar>Financeiro → Lançamentos</a> e clique em “Atualizar”.</p>`}</div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin:6px 0"><button class="btn peq" id="cbProcBt">🔍 Procurar outra conta no A pagar</button><button class="btn peq" id="cbAtual">↻ Atualizar</button></div>
+      <div id="cbProcBox" style="${C.procurar ? '' : 'display:none;'}margin:0 0 8px"><input type="search" id="cbBusca" placeholder="Nome, descrição ou valor (ex.: 1392,55)"><div id="cbAchadas">${(C.achadas || []).map(combRadio).join('')}</div></div>
+      <label style="display:flex;gap:8px;align-items:flex-start;margin:8px 0 0;font-size:13px;cursor:pointer"><input type="radio" name="cbFat" value="__nenhuma" ${C.fat === '__nenhuma' ? 'checked' : ''} style="width:auto;margin-top:3px">
+        <span>A fatura não está no A pagar do ERP <span class="muted" style="font-size:11px">(ex.: paga no CIGAM antes da virada) — escreva o motivo</span></span></label>
+      <div id="cbMotBox" style="${C.fat === '__nenhuma' ? '' : 'display:none;'}margin:4px 0 0 24px"><input id="cbMotivo" placeholder="Motivo (pelo menos 5 letras)" value="${esc(C.motivo)}"></div></div>
+    <div class="card" id="cbConf"></div>
+    <div class="rodape"><button class="btn pri" id="cbSalvar">Tirar de Para conferir</button></div>` : ''}`;
+  combLigar(); combAtualiza();
+}
+function combAtualiza(){
+  const C = ST.comb, p = cbPosto(); if(!p || !$('#cbConf')) return;
+  const l = p.notas.filter(n => C.marc.has(n.id)), soma = cbSoma(l, 'valor'), f = cbFatura();
+  if($('#cbTot')) $('#cbTot').innerHTML = combTotal(p.notas, true);
+  const td = $('#cbTodas'); if(td){ td.checked = l.length > 0 && l.length === p.notas.length; td.indeterminate = l.length > 0 && l.length < p.notas.length; }
+  const ja = f ? Number(f.ligadas_valor || 0) : 0, dif = f ? Number(f.valor || 0) - ja - soma : 0, avis = l.filter(n => n.motivo).length;
+  $('#cbConf').innerHTML = `<h2 style="font-size:15px">5. Conferência</h2>
+    <div class="kpis" style="margin:0">
+      <div class="kpi"><span class="muted">Notas marcadas</span><b>${R$(soma)}</b><span class="muted" style="font-size:12px">${l.length} nota(s) · ${cbLitros(cbSoma(l, 'litros'))}</span></div>
+      ${f ? `<div class="kpi"><span class="muted">Fatura</span><b>${R$(f.valor)}</b><span class="muted" style="font-size:12px">${ja ? `já ligadas a ela: ${R$(ja)}` : `vence ${dataBR(f.vencimento)}`}</span></div>
+      <div class="kpi"><span class="muted">Diferença</span><b style="color:${Math.abs(dif) < 0.005 ? 'var(--verde)' : 'var(--verm)'}">${R$(dif)}</b></div>` : ''}</div>
+    <p style="font-size:13px;margin:8px 0 0">${!f ? (C.fat === '__nenhuma' ? 'Sem conta no A pagar: as notas saem de Para conferir com o motivo escrito.' : 'Escolha a conta da fatura para conferir os valores.')
+      : Math.abs(dif) < 0.005 ? '<b style="color:var(--verde)">✓ A soma das notas bate com a fatura.</b>'
+      : dif > 0 ? `<b style="color:var(--verm)">⚠ A fatura tem ${R$(dif)} a mais que as notas.</b> Pode faltar nota (ainda não chegou da SEFAZ ou é de outro período) ou o posto cobrou algo sem nota.`
+      : `<b style="color:var(--verm)">⚠ As notas somam ${R$(-dif)} a mais que a fatura.</b> Desmarque as que não estão na fatura ou confira o período.`}
+      ${avis ? `<br><span style="color:#b45309">⚠ ${avis} nota(s) marcada(s) com aviso (paga na hora, boleto próprio ou outros produtos).</span>` : ''}</p>`;
+  const b = $('#cbSalvar');
+  if(b){ b.textContent = `Tirar ${l.length} nota(s) de Para conferir`; b.disabled = !l.length || (!f && !(C.fat === '__nenhuma' && C.motivo.trim().length >= 5)); }
+}
+function combRadios(){
+  const C = ST.comb;
+  document.querySelectorAll('#cbCorpo input[name=cbFat]').forEach(r => r.onchange = async () => {
+    C.fat = r.value; if($('#cbMotBox')) $('#cbMotBox').style.display = C.fat === '__nenhuma' ? '' : 'none';
+    const f = cbFatura();
+    if(f && f.ligadas_n === null){   // conta achada na busca: quantas notas já estão ligadas a ela
+      const x = await sb.from('notas_recebidas').select('valor').eq('fatura_pagar_id', f.id);
+      f.ligadas_n = (x.data || []).length; f.ligadas_valor = cbSoma(x.data || [], 'valor');
+    }
+    combAtualiza();
+  });
+}
+async function combProcurar(t){
+  const C = ST.comb, box = $('#cbAchadas'); if(!box) return;
+  t = String(t || '').trim();
+  if(t.length < 3){ C.achadas = C.achadas.filter(f => f.id === C.fat); box.innerHTML = C.achadas.map(combRadio).join(''); combRadios(); return; }
+  const seq = ++C.seqB;
+  let q = sb.from('titulos_pagar').select('id,favorecido,descricao,valor,vencimento,situacao,empresa').neq('situacao', 'cancelado').gte('vencimento', cbMais(C.de, -60)).order('vencimento', { ascending: false }).limit(25);
+  if(/^[\d.,\s]+$/.test(t) && num(t) > 0) q = q.eq('valor', num(t));
+  else { const s = t.replace(/[,()*%\\"]/g, ' ').replace(/\s+/g, ' ').trim(); q = q.or(`favorecido.ilike.*${s}*,descricao.ilike.*${s}*`); }
+  const r = await q; if(seq !== C.seqB || !$('#cbAchadas')) return;
+  if(r.error) return box.innerHTML = `<div style="color:var(--verm);font-size:12px">${esc(erroBanco(r.error))}</div>`;
+  const p = cbPosto(), ja = new Set((p ? p.faturas || [] : []).map(f => f.id));
+  C.achadas = (r.data || []).filter(f => (!f.empresa || f.empresa === C.emp) && !ja.has(f.id)).map(f => ({ ...f, pelo: 'busca', ligadas_n: null, ligadas_valor: 0 }));
+  box.innerHTML = C.achadas.map(combRadio).join('') || '<div class="muted" style="font-size:12px">Nenhuma conta achada.</div>';
+  combRadios();
+}
+function combLigar(){
+  const C = ST.comb;
+  $('#cbEmp').onchange = e => { C.emp = e.target.value; C.doc = null; combCarregar(); };
+  const per = () => { const de = $('#cbDe').value, ate = $('#cbAte').value; if(!de || !ate) return; if(ate < de) return aviso('Período', 'A data final está antes da inicial.'); C.de = de; C.ate = ate; combCarregar(); };
+  $('#cbDe').onchange = per; $('#cbAte').onchange = per;
+  document.querySelectorAll('#cbCorpo [data-cbp]').forEach(b => b.onclick = () => { const h = hojeISO().split('-').map(Number); [C.de, C.ate] = cbMes(cbDia(new Date(h[0], h[1] - 1 + Number(b.dataset.cbp), 1)).slice(0, 7)); combCarregar(); });
+  document.querySelectorAll('#cbCorpo [data-cbmes]').forEach(b => b.onclick = () => { [C.de, C.ate] = cbMes(b.dataset.cbmes); combCarregar(); });
+  document.querySelectorAll('#cbCorpo [data-cbposto]').forEach(b => b.onclick = () => { C.doc = b.dataset.cbposto; C.marc = null; combDesenhar(); });
+  document.querySelectorAll('#cbCorpo [data-cbpagar]').forEach(a => a.onclick = async ev => { ev.preventDefault(); fecharPainel(); ST.aba = 'fn_pagar'; await carregar(); desenhar(); });
+  if(!cbPosto()) return;
+  document.querySelectorAll('#cbCorpo [data-cbn]').forEach(k => k.onchange = () => { k.checked ? C.marc.add(k.dataset.cbn) : C.marc.delete(k.dataset.cbn); combAtualiza(); });
+  $('#cbTodas').onchange = e => { C.marc = new Set(e.target.checked ? cbPosto().notas.map(n => n.id) : []); document.querySelectorAll('#cbCorpo [data-cbn]').forEach(k => k.checked = e.target.checked); combAtualiza(); };
+  combRadios();
+  $('#cbProcBt').onclick = () => { C.procurar = !C.procurar; $('#cbProcBox').style.display = C.procurar ? '' : 'none'; if(C.procurar) $('#cbBusca').focus(); };
+  $('#cbAtual').onclick = () => combCarregar(true);
+  let tm; $('#cbBusca').oninput = e => { clearTimeout(tm); tm = setTimeout(() => combProcurar(e.target.value), 400); };
+  $('#cbMotivo').oninput = e => { C.motivo = e.target.value; combAtualiza(); };
+  $('#cbSalvar').onclick = combSalvar;
+}
+async function combSalvar(){
+  const C = ST.comb, p = cbPosto(); if(!p) return;
+  const l = p.notas.filter(n => C.marc.has(n.id)), ids = l.map(n => n.id), f = cbFatura(), soma = cbSoma(l, 'valor');
+  if(!ids.length) return aviso('Nenhuma nota marcada', 'Marque as notas que estão na fatura do posto.');
+  if(!f && C.fat !== '__nenhuma') return aviso('Falta a fatura', 'Escolha a conta da fatura do posto no A pagar — ou marque “A fatura não está no A pagar do ERP” e escreva o motivo.');
+  if(!f && C.motivo.trim().length < 5) return aviso('Falta o motivo', 'Escreva por que essas notas saem sem a conta da fatura (ex.: “paga no CIGAM antes da virada”).');
+  const dif = f ? Number(f.valor || 0) - Number(f.ligadas_valor || 0) - soma : 0, avis = l.filter(n => n.motivo).length;
+  const txt = `Tirar <b>${ids.length} nota(s)</b> de ${esc(p.nome || '')} (${R$(soma)}) de <b>Para conferir</b>?<br><br>`
+    + (f ? `Elas ficam como <b>Lançadas, na fatura do posto</b>: ${esc(f.descricao || f.favorecido || '')} · vence ${dataBR(f.vencimento)} · ${R$(f.valor)}.`
+         + (Math.abs(dif) >= 0.005 ? `<br><b style="color:var(--verm)">A soma não bate com a fatura: diferença de ${R$(Math.abs(dif))}.</b>` : '')
+       : `Elas ficam como <b>Lançadas, fora do A pagar do ERP</b>, com o motivo: “${esc(C.motivo.trim())}”.`)
+    + (avis ? `<br><br><span style="color:#b45309">⚠ ${avis} delas tem aviso (paga na hora, boleto próprio ou outros produtos).</span>` : '')
+    + '<br><br><span class="muted">Continuam indo para o contador. Dá para desfazer.</span>';
+  if(!await modal('Tirar de Para conferir', txt, [['Voltar', false], [`Tirar ${ids.length} nota(s)`, true, 'pri']])) return;
+  const b = $('#cbSalvar'); if(b) b.disabled = true;
+  const x = await sb.rpc('fiscal_combustivel_fatura', { p_ids: ids, p_fatura: f ? f.id : null, p_motivo: f ? null : C.motivo.trim() });
+  if(x.error){ if(b) b.disabled = false; return aviso('Não foi possível tirar as notas', esc(erroBanco(x.error))); }
+  const v = await sb.from('notas_recebidas').select('id,status,fatura_pagar_id').in('id', ids);   // confere no banco
+  const okN = (v.data || []).filter(n => n.status === 'lancada' && (f ? n.fatura_pagar_id === f.id : !n.fatura_pagar_id)).length;
+  C.feito = { ids, notas: l, posto: p, fat: (x.data || {}).fatura || null, motivo: f ? '' : C.motivo.trim(), r: x.data || {}, okN };
+  ST._painelSujo = false;
+  combResultado();
+  if(ST.aba === 'fn_recebidas') telaRecebidas();
+  atualizaSino();
+}
+function combResultado(){
+  const C = ST.comb, F = C.feito, p = F.posto, soma = cbSoma(F.notas, 'valor'), dif = Number(F.r.diferenca || 0);
+  $('#cbCorpo').innerHTML = `<div class="card" style="border-left:4px solid var(--verde)"><div style="font-weight:600;color:var(--verde);font-size:15px">✓ ${F.ids.length} nota(s) saíram de Para conferir</div>
+      <div style="font-size:13px;margin-top:6px">${esc(p.nome || '')} · ${esc(C.emp)} · notas de ${dataBR(C.de)} a ${dataBR(C.ate)} · ${R$(soma)} · ${cbLitros(cbSoma(F.notas, 'litros'))}</div>
+      <div style="font-size:13px;margin-top:4px">${F.fat ? `Fatura: <b>${esc(F.fat.descricao || F.fat.favorecido || '')}</b> · vence ${dataBR(F.fat.vencimento)} · ${R$(F.fat.valor)}
+        <br>Ligadas a esta fatura: ${F.r.ligadas_n} nota(s), ${R$(F.r.ligadas_valor)} — ${Math.abs(dif) < 0.005 ? '<b style="color:var(--verde)">bate com a fatura</b>'
+          : `<b style="color:var(--verm)">diferença de ${R$(Math.abs(dif))} (${dif > 0 ? 'a fatura é maior' : 'as notas são maiores'})</b>`}`
+        : `Sem conta no A pagar do ERP. Motivo: ${esc(F.motivo)}`}</div>
+      <div class="muted" style="font-size:12px;margin-top:6px">${F.okN === F.ids.length ? `Conferido no banco: as ${F.okN} nota(s) estão como Lançadas${F.fat ? ', na fatura do posto' : ''}.`
+        : `<b style="color:var(--verm)">Atenção: só ${F.okN} de ${F.ids.length} nota(s) aparecem como Lançadas no banco. Atualize a lista e confira.</b>`}</div></div>
+    <div class="card"><h2 style="font-size:15px">Notas tiradas de Para conferir</h2><div style="overflow:auto">${combTabela(F.notas, false)}</div></div>
+    <div class="rodape"><button class="btn" id="cbPdf">📄 Relatório (PDF)</button><button class="btn" id="cbXls">📊 Excel</button><button class="btn" id="cbDesf">Desfazer</button><button class="btn pri" id="cbOutro">Outro posto ou período</button></div>`;
+  $('#cbPdf').onclick = combPdf; $('#cbXls').onclick = combXls;
+  $('#cbDesf').onclick = async () => {
+    if(!await modal('Desfazer', `As ${F.ids.length} nota(s) voltam para <b>Para conferir</b> e saem da fatura do posto.`, [['Cancelar', false], ['Desfazer', true, 'pri']])) return;
+    const x = await sb.rpc('fiscal_combustivel_desfazer', { p_ids: F.ids }); if(x.error) return aviso('Não foi possível desfazer', esc(erroBanco(x.error)));
+    toast(`${x.data} nota(s) voltaram para Para conferir.`); await combCarregar(); if(ST.aba === 'fn_recebidas') telaRecebidas(); atualizaSino();
+  };
+  $('#cbOutro').onclick = () => { C.doc = null; combCarregar(); };
+}
+function combPdf(){
+  const C = ST.comb, F = C.feito, p = F.posto, l = F.notas, soma = cbSoma(l, 'valor'), lit = cbSoma(l, 'litros'), dif = Number(F.r.diferenca || 0);
+  const linhas = l.map(n => [dataBR(n.dia), n.numero || '', (n.produtos || '') + (n.outros ? ' + ' + n.outros : ''), cbLitros(n.litros), n.placa || '—', (n.formas || []).join(', '), R$(n.valor)].map(pdfEsc));
+  pdfJanela({ titulo: 'Combustível na fatura do posto', sub: pdfEsc(`${p.nome || ''} · ${docFmt(p.doc || '')}`), empresa: C.emp, arquivo: `Combustivel ${p.nome || ''} ${C.de} a ${C.ate}`,
+    faixa: pdfFaixa([['Empresa', C.emp], ['Notas de', `${dataBR(C.de)} a ${dataBR(C.ate)}`],
+      ['Fatura', F.fat ? (F.fat.descricao || F.fat.favorecido || '') : 'sem conta no A pagar do ERP', pdfEsc(F.fat ? `vence ${dataBR(F.fat.vencimento)} · ${R$(F.fat.valor)}` : F.motivo)]]),
+    corpo: pdfResumo([['Notas', String(l.length), 'g'], ['Litros', cbLitros(lit), 'g'], ['Soma das notas', R$(soma), 'g'],
+        ...(F.fat ? [['Fatura', R$(F.fat.valor), 'g'], ['Diferença', R$(dif), Math.abs(dif) < 0.005 ? 'g' : 'v']] : [])])
+      + pdfTabela(['Emissão', 'Nota', 'Produto', { t: 'Litros', num: true }, 'Placa', 'Pagamento', { t: 'Valor', num: true }], linhas,
+          ['Total', null, pdfEsc(`${l.length} nota(s)`), pdfEsc(cbLitros(lit)), '', '', pdfEsc(R$(soma))]),
+    imprimir: true });
+}
+function combXls(){
+  const C = ST.comb, F = C.feito, p = F.posto, l = F.notas, soma = cbSoma(l, 'valor'), lit = cbSoma(l, 'litros');
+  const litTxt = v => Number(v || 0).toLocaleString('pt-BR', { minimumFractionDigits: 3, maximumFractionDigits: 3 });
+  const sec = expCols('Notas de combustível', [['Emissão', n => dataBR(n.dia)], ['Nota', n => n.numero], ['Série', n => n.serie], ['Produto', n => (n.produtos || '') + (n.outros ? ' + ' + n.outros : '')],
+    ['Litros', n => litTxt(n.litros)], ['Placa', n => n.placa || ''], ['Pagamento', n => (n.formas || []).join(', ')], ['Valor', n => R$(n.valor)]], l,
+    [['Total', '', '', `${l.length} nota(s)`, litTxt(lit), '', '', R$(soma)]]);
+  const info = `Gerado em ${new Date().toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })} por ${ST.eu?.nome || ''} · Empresa: ${C.emp} · Posto: ${p.nome || ''} (${docFmt(p.doc || '')})`
+    + ` · Notas de ${dataBR(C.de)} a ${dataBR(C.ate)} · ${F.fat ? `Fatura: ${F.fat.descricao || F.fat.favorecido || ''}, vence ${dataBR(F.fat.vencimento)}, ${R$(F.fat.valor)}` : 'Sem conta no A pagar do ERP: ' + F.motivo}`;
+  const resumo = [['Notas', String(l.length)], ['Litros', cbLitros(lit)], ['Soma das notas', R$(soma)], ...(F.fat ? [['Fatura', R$(F.fat.valor)], ['Diferença', R$(F.r.diferenca)]] : [])];
+  baixarBlob(expXlsx('Combustível na fatura do posto', info, [sec], resumo), expArquivo('Combustivel ' + (p.nome || ''), 'xlsx')); toast('Planilha gerada.');
 }
 
 /* ---------- aviso no sino ---------- */
